@@ -1,0 +1,69 @@
+# APNA — Session Handoff
+
+## Date & Session
+- **Date:** Dec 25, 2026 (Asia/Kolkata) — Day 1 Kickoff
+- **Primary tool:** Antigravity
+- **Workspace:** `c:/Users/RUPAK/Desktop/Sarvam-Hackathon/apna` (sibling to `APNA-Kit/` and `assets/`, kept outside the repo)
+- **Branch:** `main`
+- **Remote:** Not configured yet (pending user GitHub repo URL & push authorization)
+
+## Completed Flow (Day 1)
+1. Scaffolded Next.js 15 App Router + TypeScript strict + Vitest + ESLint + Zod + Lucide (`package-lock.json` committed).
+2. Integrated **exact approved official APNA brand assets** from parent `assets/`:
+   - `public/brand/apna-logo.svg` (header / light surfaces)
+   - `public/brand/apna-logo-light.svg` (dark surfaces)
+   - `public/brand/icon-192.png`, `public/brand/icon-512.png` (manifest icons)
+   - `src/app/favicon.ico`, `src/app/icon.svg`, `src/app/apple-icon.png` (browser & iOS icons)
+3. Built the approved visual system matching `01-Ghar.png`, `04-Record.png`, `05-Review.png`, `06-Dadi.png`, `07-Radio.png`:
+   - Warm ivory `#FFFAF1`, ink `#203C32`, deep green `#165846`, terracotta `#B33C20`, sunlight `#FFDB94`
+   - Self-hosted Fraunces, DM Sans, and Noto Sans Devanagari via `next/font/google`
+   - Original flat vintage transistor SVG illustration & circular illustrated family portraits
+   - 5-tab bottom nav (`Ghar`, `Yaadein`, prominent mic, `Calls`, `Family`), hidden during record/review/playback
+4. Implemented server-only Sarvam AI API adapters & route handlers:
+   - `POST /api/notes/transcribe` → `saaras:v4` (`src/lib/server/sarvam/transcribe.ts`)
+   - `POST /api/edition` → `sarvam-105b` (`src/lib/server/sarvam/edition.ts`) with Zod validation & source-ID grounding check
+   - `POST /api/narrate` → `bulbul:v4-flash` (`src/lib/server/sarvam/narrate.ts`) returning playable WAV audio
+   - `GET /api/health` → safe configuration boolean & model IDs (never exposes secret values)
+5. Implemented full Day 1 vertical flow UI:
+   - `Ghar` (today's edition hero, Adhuri baat prompt, Ghar se recent notes)
+   - `Record` (`MediaRecorder`, 30s cap, real level meter, denied-mic text/sample fallback)
+   - `Review` (actual clip replay, editable transcript with edit label, certainty callout, retry transcription)
+   - `Radio` (play/pause/replay, progress bar, original voice toggle, language switch, text fallback)
+   - `Dadi` Simple view preview (`नमस्ते दादी`, 3 large Hindi actions) via Family role switch in sandbox
+
+## File Map
+- `src/app/layout.tsx`, `src/app/globals.css`, `src/app/page.tsx`
+- `src/app/api/health/route.ts`
+- `src/app/api/notes/transcribe/route.ts`
+- `src/app/api/edition/route.ts`
+- `src/app/api/narrate/route.ts`
+- `src/components/BrandLogo.tsx`, `FamilyAvatar.tsx`, `TransistorHero.tsx`, `WaveformBars.tsx`, `BottomNav.tsx`
+- `src/features/ApnaApp.tsx`, `RecordView.tsx`, `ReviewView.tsx`, `RadioView.tsx`
+- `src/lib/contracts.ts`, `sample-data.ts`, `audio.ts`
+- `src/lib/server/sarvam/client.ts`, `transcribe.ts`, `edition.ts`, `narrate.ts`
+- `tests/sarvam-contracts.test.ts`
+
+## Environment Variables (Names Only)
+- `SARVAM_API_KEY` — **NOT SET** in `.env.local` yet (live Sarvam calls gracefully fall back to text/sample mode until added privately)
+- `NEXT_PUBLIC_SUPABASE_URL` — pending Day 2
+- `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — pending Day 2
+
+## Migrations
+- None applied yet (Day 1 uses tab-scoped Sharma family sandbox mode; Supabase migrations planned for Day 2).
+
+## Verification Results
+- `npm run typecheck`: PASS
+- `npm run lint`: PASS (0 errors)
+- `npm run test`: PASS (6/6 deterministic unit tests)
+- `npm run build`: PASS (compiled cleanly, 11/11 static pages generated, 4 dynamic API routes, `/icon.svg` & `/apple-icon.png` emitted)
+- Live Sarvam API verification: **Not run yet** because `SARVAM_API_KEY` is not present in `.env.local`.
+
+## Pending / Blockers
+1. **Add `SARVAM_API_KEY` privately** in `apna/.env.local` to run and verify live end-to-end Saaras → Sarvam 105B → Bulbul playback with a real voice clip.
+2. **GitHub remote & push authorization:** Confirm target repo (`https://github.com/rupakbera21/apna.git`) before pushing `main`.
+3. **Deployment:** Not deployed yet (planned after live voice verification & repo push).
+
+## Next Three Tasks (Day 2 · Dec 26)
+1. Add `SARVAM_API_KEY` in `.env.local` and verify a fresh live English recording → Hindi edition (`mayura:v1` language bridge) → Bulbul spoken playback → Dadi reply.
+2. Complete Dadi's dedicated reply flow (`08-Reply.png`) and consent-gated save (`09-Save.png`).
+3. Connect isolated Supabase persistence (or retain explicit disposable sandbox if cloud setup is deferred) and run Playwright visual/flow checks at 320, 390, 430, and 1280 px.

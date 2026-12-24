@@ -1,0 +1,23 @@
+{
+  "name": "APNA — Ghar ki awaaz, jahaan bhi ho",
+  "short_name": "APNA",
+  "description": "Hear your family in your own language, keep stories in their real voice, and carry one good question into your next call.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#FFFAF1",
+  "theme_color": "#165846",
+  "icons": [
+    {
+      "src": "/brand/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/brand/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

@@ -1,0 +1,87 @@
+import { NextResponse } from "next/server";
+import { isAcceptedAudioMime, MAX_AUDIO_BYTES } from "@/lib/audio";
+import { SarvamApiError } from "@/lib/server/sarvam/client";
+import { transcribeWithSaaras } from "@/lib/server/sarvam/transcribe";
+
+export const runtime = "nodejs";
+
+export async function POST(request: Request) {
+  try {
+    const contentType = request.headers.get("content-type") ?? "";
+    if (!contentType.toLowerCase().includes("multipart/form-data")) {
+      return NextResponse.json(
+        {
+          error: "Expected multipart/form-data with an audio file.",
+          code: "BAD_REQUEST",
+          retryable: false,
+        },
+        { status: 400 }
+      );
+    }
+
+    const formData = await request.formData();
+    const file = formData.get("file");
+    const rawLocale = formData.get("language_code");
+
+    if (!(file instanceof Blob) || file.size === 0) {
+      return NextResponse.json(
+        {
+          error: "Please record or attach a non-empty audio clip.",
+          code: "BAD_REQUEST",
+          retryable: false,
+        },
+        { status: 400 }
+      );
+    }
+
+    if (file.size > MAX_AUDIO_BYTES) {
+      return NextResponse.json(
+        {
+          error: "Audio clip is too large. Please keep it under 30 seconds.",
+          code: "BAD_REQUEST",
+          retryable: false,
+        },
+        { status: 413 }
+      );
+    }
+
+    if (!isAcceptedAudioMime(file.type)) {
+      return NextResponse.json(
+        {
+          error: `Unsupported audio format (${file.type || "unknown"}).`,
+          code: "BAD_REQUEST",
+          retryable: false,
+        },
+        { status: 400 }
+      );
+    }
+
+    const languageCode =
+      rawLocale === "hi-IN" || rawLocale === "en-IN" ? rawLocale : "unknown";
+
+    const filename =
+      file instanceof File && file.name ? file.name : "note.webm";
+
+    const result = await transcribeWithSaaras({
+      file,
+      filename,
+      languageCode,
+    });
+
+    return NextResponse.json(result, { status: 200 });
+  } catch (error) {
+    if (error instanceof SarvamApiError) {
+      return NextResponse.json(error.toResponseBody(), {
+        status: error.status,
+      });
+    }
+    return NextResponse.json(
+      {
+        error: "Could not transcribe the recording right now.",
+        code: "UPSTREAM_ERROR",
+        retryable: true,
+      },
+      { status: 500 }
+    );
+  }
+}

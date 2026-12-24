@@ -5,7 +5,7 @@
 - **Primary tool:** Antigravity
 - **Workspace:** `c:/Users/RUPAK/Desktop/Sarvam-Hackathon/apna` (sibling to `APNA-Kit/` and `assets/`, kept outside the repo)
 - **Branch:** `main`
-- **Remote:** Not configured yet (pending user GitHub repo URL & push authorization)
+- **Remote:** `https://github.com/rupakbera21/apna.git` (`origin`, tracking `main`)
 
 ## Completed Flow (Day 1)
 1. Scaffolded Next.js 15 App Router + TypeScript strict + Vitest + ESLint + Zod + Lucide (`package-lock.json` committed).
@@ -44,7 +44,7 @@
 - `tests/sarvam-contracts.test.ts`
 
 ## Environment Variables (Names Only)
-- `SARVAM_API_KEY` — **NOT SET** in `.env.local` yet (live Sarvam calls gracefully fall back to text/sample mode until added privately)
+- `SARVAM_API_KEY` — **CONFIGURED** locally in ignored `apna/.env.local` (never committed or logged)
 - `NEXT_PUBLIC_SUPABASE_URL` — pending Day 2
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` — pending Day 2
 
@@ -54,14 +54,18 @@
 ## Verification Results
 - `npm run typecheck`: PASS
 - `npm run lint`: PASS (0 errors)
-- `npm run test`: PASS (6/6 deterministic unit tests)
+- `npm run test`: PASS (7/7 deterministic unit tests)
 - `npm run build`: PASS (compiled cleanly, 11/11 static pages generated, 4 dynamic API routes, `/icon.svg` & `/apple-icon.png` emitted)
-- Live Sarvam API verification: **Not run yet** because `SARVAM_API_KEY` is not present in `.env.local`.
+- **Live Sarvam API round-trip test:** **PASS (all 3 core models verified live)**
+  - `GET /api/health` → `200 OK` (`sarvamConfigured: true`)
+  - `POST /api/edition` (`sarvam-105b`) → `200 OK` (`certainty: "tentative"`, `sourceIds: ["note-smoke-1"]`, Devanagari Hindi `spokenScript`)
+  - `POST /api/narrate` (`bulbul:v4-flash`, `kavya_hi_conversational`) → `200 OK` (`411,200` bytes real `RIFF`/WAV audio)
+  - `POST /api/notes/transcribe` (`saaras:v4`) → `200 OK` (word-for-word Hindi transcription of the generated WAV audio)
 
 ## Pending / Blockers
-1. **Add `SARVAM_API_KEY` privately** in `apna/.env.local` to run and verify live end-to-end Saaras → Sarvam 105B → Bulbul playback with a real voice clip.
-2. **GitHub remote & push authorization:** Confirm target repo (`https://github.com/rupakbera21/apna.git`) before pushing `main`.
-3. **Deployment:** Not deployed yet (planned after live voice verification & repo push).
+1. **Deployment:** Not deployed to Vercel yet (planned once target URL & env vars are authorized).
+2. **Supabase persistence:** Pending Day 2 (currently using tab-scoped Sharma family sandbox mode).
+3. **Minor polish for Day 2:** Add `mayura:v1` dedicated translation bridge so `headline` is always pure Devanagari Hindi (observed slight mixed script `"रohan"` in the first live smoke test).
 
 ## Next Three Tasks (Day 2 · Dec 26)
 1. Add `SARVAM_API_KEY` in `.env.local` and verify a fresh live English recording → Hindi edition (`mayura:v1` language bridge) → Bulbul spoken playback → Dadi reply.

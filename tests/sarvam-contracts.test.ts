@@ -35,6 +35,28 @@ describe("Sarvam edition grounding validation", () => {
     expect(result.sourceIds).toEqual(["note-1"]);
   });
 
+  it("normalizes short language codes and null optional fields from sarvam-105b", () => {
+    const result = validateEditionAgainstSources(
+      {
+        headline: "Rohan Might Visit on Friday",
+        spokenScript: "Rohan might come home on Friday.",
+        speaker: "Rohan",
+        certainty: "tentative",
+        certaintyNote: null,
+        openDetail: null,
+        suggestedQuestion: null,
+        sourceIds: ["note-1"],
+        languageCode: "en",
+      },
+      ["note-1"],
+      "en-IN"
+    );
+
+    expect(result.languageCode).toBe("en-IN");
+    expect(result.certaintyNote).toBeUndefined();
+    expect(result.sourceIds).toEqual(["note-1"]);
+  });
+
   it("rejects an edition containing an invented source ID", () => {
     expect(() =>
       validateEditionAgainstSources(

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import {
   ArrowLeft,
   CheckCircle2,
@@ -20,94 +20,49 @@ import { TransistorHero } from "@/components/TransistorHero";
 interface RadioViewProps {
   speakerMember: FamilyMember;
   edition: StoredEdition;
-  originalAudioUrl: string | null;
-  narrationAudioUrl: string | null;
+  activeSource: "narration" | "original";
+  hasOriginalAudio: boolean;
+  hasActiveAudio: boolean;
+  isPlaying: boolean;
+  isCompleted: boolean;
+  currentTime: number;
+  duration: number;
   narrationError: string | null;
   isGeneratingAudio: boolean;
   onBack: () => void;
   onSwitchLanguage: (lang: "en-IN" | "hi-IN") => void;
-  onGenerateNarration: () => void;
+  onToggleSource: () => void;
+  onTogglePlay: () => void;
+  onSeek: (time: number) => void;
+  onReplay: () => void;
   onReply: () => void;
 }
 
 export function RadioView({
   speakerMember,
   edition,
-  originalAudioUrl,
-  narrationAudioUrl,
+  activeSource,
+  hasOriginalAudio,
+  hasActiveAudio,
+  isPlaying,
+  isCompleted,
+  currentTime,
+  duration,
   narrationError,
   isGeneratingAudio,
   onBack,
   onSwitchLanguage,
-  onGenerateNarration,
+  onToggleSource,
+  onTogglePlay,
+  onSeek,
+  onReplay,
   onReply,
 }: RadioViewProps) {
-  const [activeSource, setActiveSource] = useState<"narration" | "original">(
-    "narration"
+  const safeDuration = duration > 0 ? duration : 12;
+  const progressPct = Math.min(
+    100,
+    Math.round((Math.min(currentTime, safeDuration) / safeDuration) * 100)
   );
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [isCompleted, setIsCompleted] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(12);
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-
-  const activeUrl =
-    activeSource === "original" ? originalAudioUrl : narrationAudioUrl;
-
-  useEffect(() => {
-    setIsPlaying(false);
-    setIsCompleted(false);
-    setCurrentTime(0);
-    if (audioRef.current) {
-      audioRef.current.pause();
-      audioRef.current.currentTime = 0;
-    }
-  }, [activeSource, activeUrl]);
-
-  useEffect(() => {
-    const audioEl = audioRef.current;
-    return () => {
-      if (audioEl) {
-        audioEl.pause();
-      }
-    };
-  }, []);
-
-  const handleTogglePlay = () => {
-    if (!activeUrl) {
-      if (activeSource === "narration") {
-        onGenerateNarration();
-      }
-      return;
-    }
-    const el = audioRef.current;
-    if (!el) return;
-    if (isPlaying) {
-      el.pause();
-      setIsPlaying(false);
-    } else {
-      el.play()
-        .then(() => {
-          setIsCompleted(false);
-          setIsPlaying(true);
-        })
-        .catch(() => setIsPlaying(false));
-    }
-  };
-
-  const handleReplay = () => {
-    const el = audioRef.current;
-    if (!el) return;
-    el.currentTime = 0;
-    setCurrentTime(0);
-    setIsCompleted(false);
-    el.play()
-      .then(() => setIsPlaying(true))
-      .catch(() => setIsPlaying(false));
-  };
-
-  const progressPct =
-    duration > 0 ? Math.min(100, Math.round((currentTime / duration) * 100)) : 0;
 
   const nextLang = edition.languageCode === "hi-IN" ? "en-IN" : "hi-IN";
   const nextLangLabel = nextLang === "hi-IN" ? "हिन्दी" : "English";
@@ -188,23 +143,6 @@ export function RadioView({
         )}
       </div>
 
-      {activeUrl && (
-        <audio
-          ref={audioRef}
-          src={activeUrl}
-          preload="metadata"
-          onLoadedMetadata={(e) => {
-            const d = e.currentTarget.duration;
-            if (Number.isFinite(d) && d > 0) setDuration(d);
-          }}
-          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-          onEnded={() => {
-            setIsPlaying(false);
-            setIsCompleted(true);
-          }}
-        />
-      )}
-
       <div className="apna-progress-row">
         <button
           type="button"
@@ -212,33 +150,43 @@ export function RadioView({
           aria-label={
             isPlaying
               ? "Pause audio"
-              : activeUrl
+              : hasActiveAudio
                 ? "Play audio"
                 : "Generate spoken radio audio"
           }
           disabled={isGeneratingAudio}
-          onClick={handleTogglePlay}
+          onClick={onTogglePlay}
         >
           {isPlaying ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
         </button>
 
         <div className="apna-progress-track">
-          <div className="apna-progress-bar">
-            <div
-              className="apna-progress-fill"
-              style={{ width: `${progressPct}%` }}
+          <div className="apna-scrubber-wrap">
+            <input
+              type="range"
+              min={0}
+              max={safeDuration}
+              step={0.1}
+              value={Math.min(currentTime, safeDuration)}
+              disabled={!hasActiveAudio}
+              aria-label="Seek playback position"
+              className="apna-scrubber"
+              onChange={(e) => onSeek(Number(e.target.value))}
+              style={{
+                background: `linear-gradient(to right, var(--primary) 0%, var(--primary) ${progressPct}%, var(--rule-strong) ${progressPct}%, var(--rule-strong) 100%)`,
+              }}
             />
           </div>
           <div className="apna-progress-meta">
             <span>
-              {formatClock(currentTime)} / {formatClock(duration)}
+              {formatClock(currentTime)} / {formatClock(safeDuration)}
             </span>
             <span className={isGeneratingAudio ? "apna-status-pulse" : undefined}>
               {isGeneratingAudio
                 ? "Generating voice…"
                 : activeSource === "original"
                   ? "Original voice"
-                  : narrationAudioUrl
+                  : hasActiveAudio
                     ? "Generated narration · Bulbul"
                     : "Tap play to generate voice"}
             </span>
@@ -249,8 +197,8 @@ export function RadioView({
           type="button"
           className="apna-replay-circle"
           aria-label="Replay from start"
-          disabled={!activeUrl}
-          onClick={handleReplay}
+          disabled={!hasActiveAudio}
+          onClick={onReplay}
         >
           <RotateCcw size={18} />
         </button>
@@ -275,15 +223,11 @@ export function RadioView({
         </div>
       )}
 
-      {originalAudioUrl && (
+      {hasOriginalAudio && (
         <button
           type="button"
           className="apna-btn-secondary"
-          onClick={() =>
-            setActiveSource((prev) =>
-              prev === "original" ? "narration" : "original"
-            )
-          }
+          onClick={onToggleSource}
         >
           <Ear size={18} />
           {activeSource === "original"

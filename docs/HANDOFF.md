@@ -74,6 +74,19 @@
 - **Balanced Desktop Layout (`>= 960px`):** Centered 2-column layout pairing the primary app surface with a quiet Sharma family companion rail (no stretched mobile UI, no lonely phone mockup).
 - **Accessibility:** Full `prefers-reduced-motion: reduce` support disables animations cleanly across splash, entrances, transitions, signal arcs, loaders, and toasts.
 
+## Day 1 — 25 December 2026
+### UI Refinement V3 — Premium Interaction Enhancements
+- **Checkpoint before V3:** `1ab39b2` (`chore(ui): checkpoint soft breathing splash screen on every reload`).
+- **All 8 upgrades implemented (zero new dependencies, Sarvam backend untouched):**
+  1. **Time-aware greetings (`src/lib/sample-data.ts`):** `getTimeAwareGreeting()` uses local device time and actual member names in both English (`Good morning/afternoon/evening`) and Hindi (`सुप्रभात/नमस्ते/शुभ संध्या`).
+  2. **3D Memoji-inspired portraits (`src/components/FamilyAvatar.tsx`):** Soft-3D dimensional local SVG portraits active as fallback; drop-in raster PNG hook ready at `public/avatars/{rohan,dadi,anjali,papa}.png`. *(Pending asset: AI raster generation via `gemini-nano-banana-3` returned HTTP 503 capacity unavailable.)*
+  3. **Persistent shared-audio Mini-Player (`src/components/MiniPlayer.tsx` + `ApnaApp.tsx`):** Single shared `<audio>` instance owned at app root (no duplicate audio elements), preserves playback position across tabs, expands back to full Radio, and **immediately pauses when entering Record**.
+  4. **Seekable audio scrubber (`src/features/RadioView.tsx`):** Accessible `<input type="range">` scrubber with live filled track, hover/active thumb, accurate `tabular-nums` timestamps, and keyboard seeking.
+  5. **Contextual Radio hero subtitle (`src/features/ApnaApp.tsx`):** Displays actual `edition.headline` / `latestNote.summaryLine` on the Ghar Family Radio card without fabricating facts.
+  6. **Reusable iOS-style Bottom Sheet (`src/components/BottomSheet.tsx`):** Backdrop fade, spring slide-up, drag-handle pill, backdrop & `Escape` dismissal, focus restoration. Wired for safe **Call Preview** (never dials) and **Reset sample family confirmation**.
+  7. **Desktop Rail latest transcript (`src/features/ApnaApp.tsx`):** Shows latest family note speaker, timestamp, language, and quoted transcript beside the primary app view on `>= 960px` screens.
+  8. **Keyboard shortcuts & accessibility:** `Space` toggles Play/Pause on Radio (never hijacking inputs/textareas/buttons), `Escape` closes sheets or navigates back from Record/Review/Radio, polite `aria-live` status announcements, tactile press states, and full `prefers-reduced-motion: reduce` support.
+
 ## Verification Results
 - `npm run typecheck`: PASS
 - `npm run lint`: PASS (0 errors)

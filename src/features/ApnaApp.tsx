@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookHeart,
   ChevronRight,
@@ -24,11 +24,14 @@ import {
   createInitialSampleNotes,
   formatDisplayDate,
   formatRelativeNoteTime,
+  getTimeAwareGreeting,
 } from "@/lib/sample-data";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { TransistorHero } from "@/components/TransistorHero";
 import { BottomNav, type NavTab } from "@/components/BottomNav";
+import { BottomSheet } from "@/components/BottomSheet";
+import { MiniPlayer } from "@/components/MiniPlayer";
 import { SplashScreen } from "@/components/SplashScreen";
 import { ToastNotice } from "@/components/MotionPrimitives";
 import { RecordView, type DraftCapture } from "./RecordView";
@@ -68,6 +71,18 @@ export function ApnaApp() {
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
+
+  // Single shared audio state across the entire app (zero duplicate <audio> instances)
+  const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
+  const [activeAudioSource, setActiveAudioSource] = useState<
+    "narration" | "original"
+  >("narration");
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(12);
+  const [miniDismissed, setMiniDismissed] = useState(false);
+
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
@@ -75,10 +90,17 @@ export function ApnaApp() {
   const [sarvamConfigured, setSarvamConfigured] = useState<boolean | null>(
     null
   );
-  const [callPreviewMsg, setCallPreviewMsg] = useState<string | null>(null);
+
+  // Reusable iOS-style bottom sheets
+  const [callSheetTarget, setCallSheetTarget] = useState<string | null>(null);
+  const [resetSheetOpen, setResetSheetOpen] = useState(false);
+
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [announcement, setAnnouncement] = useState("");
 
   const currentMember = SHARMA_MEMBERS[activeActor];
+  const activeAudioUrl =
+    activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl;
 
   useEffect(() => {
     fetch("/api/health")
@@ -95,58 +117,172 @@ export function ApnaApp() {
     return () => window.clearTimeout(t);
   }, [toastMsg]);
 
-  const dismissSplash = () => {
-    setShowSplash(false);
-  };
-
-  const navigateTo = (next: ActiveScreen, mode: TransitionMode) => {
-    if (next === "ghar") {
-      hasPlayedHomeEntranceRef.current = true;
+  const pauseSharedAudio = useCallback(() => {
+    const el = sharedAudioRef.current;
+    if (el && !el.paused) {
+      el.pause();
     }
-    setTransitionMode(mode);
-    setScreen(next);
-  };
+    setIsPlaying(false);
+  }, []);
 
-  const requestNarration = async (
-    text: string,
-    languageCode: "en-IN" | "hi-IN"
-  ) => {
-    setIsGeneratingAudio(true);
-    setNarrationError(null);
-    try {
-      const res = await fetch("/api/narrate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, languageCode }),
-      });
-      const payload = (await res.json()) as {
-        audioBase64?: string;
-        mimeType?: string;
-        error?: string;
-      };
-      if (!res.ok || !payload.audioBase64) {
-        setNarrationError(
-          payload.error ??
-            "Spoken voice is unavailable right now. You can read the bulletin text below."
+  const navigateTo = useCallback(
+    (next: ActiveScreen, mode: TransitionMode) => {
+      // Never let recording and radio playback compete for audio
+      if (next === "record") {
+        pauseSharedAudio();
+      }
+      if (next === "ghar") {
+        hasPlayedHomeEntranceRef.current = true;
+      }
+      setTransitionMode(mode);
+      setScreen(next);
+    },
+    [pauseSharedAudio]
+  );
+
+  const requestNarration = useCallback(
+    async (text: string, languageCode: "en-IN" | "hi-IN") => {
+      setIsGeneratingAudio(true);
+      setNarrationError(null);
+      setAnnouncement("Generating spoken family radio audio.");
+      try {
+        const res = await fetch("/api/narrate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text, languageCode }),
+        });
+        const payload = (await res.json()) as {
+          audioBase64?: string;
+          mimeType?: string;
+          error?: string;
+        };
+        if (!res.ok || !payload.audioBase64) {
+          setNarrationError(
+            payload.error ??
+              "Spoken voice is unavailable right now. You can read the bulletin text below."
+          );
+          return;
+        }
+        const nextUrl = base64ToBlobUrl(
+          payload.audioBase64,
+          payload.mimeType ?? "audio/wav"
         );
+        setNarrationAudioUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return nextUrl;
+        });
+        setActiveAudioSource("narration");
+        setMiniDismissed(false);
+        setIsCompleted(false);
+        setCurrentTime(0);
+        setAnnouncement("Radio audio ready to play.");
+      } catch {
+        setNarrationError(
+          "Could not reach narration service. Your bulletin text is still ready."
+        );
+      } finally {
+        setIsGeneratingAudio(false);
+      }
+    },
+    []
+  );
+
+  const toggleSharedPlay = useCallback(() => {
+    if (!activeAudioUrl) {
+      if (activeAudioSource === "narration") {
+        void requestNarration(edition.spokenScript, edition.languageCode);
+      }
+      return;
+    }
+    const el = sharedAudioRef.current;
+    if (!el) return;
+    if (isPlaying) {
+      el.pause();
+      setIsPlaying(false);
+      setAnnouncement("Audio paused.");
+    } else {
+      el.play()
+        .then(() => {
+          setIsCompleted(false);
+          setMiniDismissed(false);
+          setIsPlaying(true);
+          setAnnouncement("Playing family radio.");
+        })
+        .catch(() => setIsPlaying(false));
+    }
+  }, [activeAudioSource, activeAudioUrl, edition.languageCode, edition.spokenScript, isPlaying, requestNarration]);
+
+  const handleSeek = useCallback((time: number) => {
+    const el = sharedAudioRef.current;
+    if (!el) return;
+    el.currentTime = time;
+    setCurrentTime(time);
+    setIsCompleted(false);
+  }, []);
+
+  const handleReplay = useCallback(() => {
+    const el = sharedAudioRef.current;
+    if (!el) return;
+    el.currentTime = 0;
+    setCurrentTime(0);
+    setIsCompleted(false);
+    el.play()
+      .then(() => {
+        setIsPlaying(true);
+        setAnnouncement("Replaying from the start.");
+      })
+      .catch(() => setIsPlaying(false));
+  }, []);
+
+  // Reset playback state when source URL changes
+  useEffect(() => {
+    const el = sharedAudioRef.current;
+    if (el) {
+      el.pause();
+      el.currentTime = 0;
+    }
+    setIsPlaying(false);
+    setIsCompleted(false);
+    setCurrentTime(0);
+  }, [activeAudioUrl]);
+
+  // Global keyboard shortcuts (avoid conflicts with text inputs & open sheets)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (showSplash || callSheetTarget || resetSheetOpen) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (
+        tag === "input" ||
+        tag === "textarea" ||
+        tag === "select" ||
+        target?.isContentEditable
+      ) {
         return;
       }
-      const nextUrl = base64ToBlobUrl(
-        payload.audioBase64,
-        payload.mimeType ?? "audio/wav"
-      );
-      setNarrationAudioUrl((prev) => {
-        if (prev) URL.revokeObjectURL(prev);
-        return nextUrl;
-      });
-    } catch {
-      setNarrationError(
-        "Could not reach narration service. Your bulletin text is still ready."
-      );
-    } finally {
-      setIsGeneratingAudio(false);
-    }
-  };
+
+      if (e.code === "Space" && screen === "radio" && tag !== "button") {
+        e.preventDefault();
+        toggleSharedPlay();
+      } else if (e.key === "Escape") {
+        if (screen === "review") {
+          navigateTo("record", "back");
+        } else if (screen === "radio" || screen === "record") {
+          navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back");
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    activeActor,
+    callSheetTarget,
+    navigateTo,
+    resetSheetOpen,
+    screen,
+    showSplash,
+    toggleSharedPlay,
+  ]);
 
   const handleRetryTranscribe = async () => {
     if (!draft?.blob) return;
@@ -242,6 +378,7 @@ export function ApnaApp() {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
+    setActiveAudioSource("narration");
 
     const contextNotes = updatedNotes.slice(0, 3).map((n) => ({
       id: n.id,
@@ -295,6 +432,7 @@ export function ApnaApp() {
         setNarrationError(payload.error ?? null);
       }
       setToastMsg("Shared to Family Radio");
+      setAnnouncement("Your update was shared to Family Radio.");
       navigateTo("radio", "forward");
     } catch {
       setSubmitError(
@@ -306,6 +444,7 @@ export function ApnaApp() {
   };
 
   const handleSwitchLanguage = async (targetLanguage: "en-IN" | "hi-IN") => {
+    pauseSharedAudio();
     setNarrationAudioUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
@@ -346,7 +485,6 @@ export function ApnaApp() {
   };
 
   const handleNav = (tab: NavTab) => {
-    setCallPreviewMsg(null);
     if (tab === "ghar") {
       navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "tab");
     }
@@ -362,11 +500,47 @@ export function ApnaApp() {
     return fallback;
   };
 
+  const confirmResetSampleData = () => {
+    pauseSharedAudio();
+    setNotes(createInitialSampleNotes());
+    setEdition(createInitialSampleEdition());
+    setLatestOriginalUrl(null);
+    setNarrationAudioUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setActiveActor("rohan");
+    setResetSheetOpen(false);
+    setToastMsg("Sample family reset");
+    navigateTo("ghar", "tab");
+  };
+
+  const showBottomNav =
+    screen === "ghar" ||
+    screen === "yaadein" ||
+    screen === "calls" ||
+    screen === "family";
+
+  const showMiniPlayer =
+    showBottomNav && Boolean(activeAudioUrl) && !miniDismissed;
+
+  const activeNavTab: NavTab =
+    screen === "yaadein" || screen === "calls" || screen === "family"
+      ? screen
+      : "ghar";
+
+  const editionSpeakerMember =
+    Object.values(SHARMA_MEMBERS).find(
+      (m) => m.name.toLowerCase() === edition.speaker.toLowerCase()
+    ) ?? currentMember;
+
+  const latestNote = notes[0];
+  const heroSubtitle = edition.headline || latestNote?.summaryLine || "";
+
   const renderGhar = () => {
-    const firstNote = notes[0];
     const recentNotes = notes.slice(1, 3);
-    const activeDurationLabel = firstNote
-      ? `0:${String(firstNote.durationSec).padStart(2, "0")}`
+    const activeDurationLabel = latestNote
+      ? `0:${String(latestNote.durationSec).padStart(2, "0")}`
       : "0:12";
 
     const homeAnimClass = hasPlayedHomeEntranceRef.current
@@ -374,7 +548,9 @@ export function ApnaApp() {
       : "apna-stagger-in";
 
     return (
-      <div className={`apna-content ${homeAnimClass}`}>
+      <div
+        className={`apna-content ${homeAnimClass} ${showMiniPlayer ? "has-mini" : ""}`}
+      >
         <header className="apna-header">
           <button
             type="button"
@@ -398,7 +574,13 @@ export function ApnaApp() {
 
         <section className="apna-greeting-block">
           <p className="apna-kicker">{formatDisplayDate()}</p>
-          <h1 className="apna-heading">Namaste, {currentMember.name}</h1>
+          <h1 className="apna-heading">
+            {getTimeAwareGreeting(
+              currentMember.name,
+              currentMember.hindiName,
+              currentMember.locale
+            )}
+          </h1>
         </section>
 
         <section className="apna-hero-card" aria-label="Family Radio">
@@ -409,6 +591,9 @@ export function ApnaApp() {
               <br />
               khabar
             </h2>
+            {heroSubtitle && (
+              <p className="apna-hero-subtitle">{heroSubtitle}</p>
+            )}
           </div>
 
           <button
@@ -420,7 +605,7 @@ export function ApnaApp() {
             <span>Listen · {activeDurationLabel}</span>
           </button>
 
-          <TransistorHero className="apna-hero-art" />
+          <TransistorHero className="apna-hero-art" isPlaying={isPlaying} />
         </section>
 
         <section>
@@ -524,7 +709,11 @@ export function ApnaApp() {
 
       <div>
         <h1 className="apna-heading apna-hindi" style={{ fontSize: "34px" }}>
-          नमस्ते दादी
+          {getTimeAwareGreeting(
+            SHARMA_MEMBERS.dadi.name,
+            SHARMA_MEMBERS.dadi.hindiName,
+            "hi-IN"
+          )}
         </h1>
         <p
           className="apna-muted apna-hindi"
@@ -556,31 +745,23 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn outline"
-          onClick={() =>
-            setCallPreviewMsg(
-              "Demo preview: this opens your phone dialler to call Rohan. No real call is placed in sandbox mode."
-            )
-          }
+          onClick={() => setCallSheetTarget("Rohan")}
         >
           <Phone size={22} />
           रोहन को फ़ोन करें
         </button>
       </div>
 
-      {callPreviewMsg ? (
-        <div className="apna-callout" role="status">
-          {callPreviewMsg}
-        </div>
-      ) : (
-        <p className="apna-muted apna-hindi" style={{ fontSize: "15px" }}>
-          रोहन ने आपके लिए एक संदेश भेजा है।
-        </p>
-      )}
+      <p className="apna-muted apna-hindi" style={{ fontSize: "15px" }}>
+        रोहन ने आपके लिए एक संदेश भेजा है।
+      </p>
     </div>
   );
 
   const renderYaadein = () => (
-    <div className="apna-content apna-trans-tab">
+    <div
+      className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
+    >
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
         <span className="apna-sandbox-note">{SANDBOX_FAMILY_NAME}</span>
@@ -612,7 +793,9 @@ export function ApnaApp() {
   );
 
   const renderCalls = () => (
-    <div className="apna-content apna-trans-tab">
+    <div
+      className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
+    >
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
         <span className="apna-sandbox-note">{SANDBOX_FAMILY_NAME}</span>
@@ -620,7 +803,10 @@ export function ApnaApp() {
 
       <h1 className="apna-heading">Adhuri baat</h1>
 
-      <div className="apna-empty-card" style={{ justifyContent: "flex-start", paddingTop: "12px" }}>
+      <div
+        className="apna-empty-card"
+        style={{ justifyContent: "flex-start", paddingTop: "12px" }}
+      >
         <FamilyAvatar member={SHARMA_MEMBERS.dadi} size={74} />
         <h2 className="apna-empty-title">
           {edition.suggestedQuestion ??
@@ -630,15 +816,18 @@ export function ApnaApp() {
           A gentle question saved from your family’s latest note for your next
           real call with Dadi.
         </p>
-        <div style={{ display: "grid", gap: "10px", width: "100%", marginTop: "8px" }}>
+        <div
+          style={{
+            display: "grid",
+            gap: "10px",
+            width: "100%",
+            marginTop: "8px",
+          }}
+        >
           <button
             type="button"
             className="apna-btn-primary"
-            onClick={() =>
-              setCallPreviewMsg(
-                "Dialler preview: APNA hands you off to your phone app to call Dadi. No real number is dialled in sandbox mode."
-              )
-            }
+            onClick={() => setCallSheetTarget("Dadi")}
           >
             <Phone size={18} />
             Call Dadi (preview)
@@ -652,17 +841,14 @@ export function ApnaApp() {
             Listen to Family Radio
           </button>
         </div>
-        {callPreviewMsg && (
-          <div className="apna-callout" role="status" style={{ textAlign: "left", width: "100%" }}>
-            {callPreviewMsg}
-          </div>
-        )}
       </div>
     </div>
   );
 
   const renderFamily = () => (
-    <div className="apna-content apna-trans-tab">
+    <div
+      className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
+    >
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
         <span className="apna-sandbox-note">Sample sandbox</span>
@@ -684,7 +870,6 @@ export function ApnaApp() {
               className="apna-person-row"
               onClick={() => {
                 setActiveActor(id);
-                setCallPreviewMsg(null);
                 setToastMsg(`Viewing as ${m.name}`);
                 navigateTo(id === "dadi" ? "dadi-home" : "ghar", "tab");
               }}
@@ -705,15 +890,7 @@ export function ApnaApp() {
       <button
         type="button"
         className="apna-btn-secondary"
-        onClick={() => {
-          setNotes(createInitialSampleNotes());
-          setEdition(createInitialSampleEdition());
-          setLatestOriginalUrl(null);
-          setNarrationAudioUrl(null);
-          setActiveActor("rohan");
-          setToastMsg("Sample family reset");
-          navigateTo("ghar", "tab");
-        }}
+        onClick={() => setResetSheetOpen(true)}
       >
         <RotateCcw size={16} />
         Reset sample data
@@ -721,25 +898,33 @@ export function ApnaApp() {
     </div>
   );
 
-  const showBottomNav =
-    screen === "ghar" ||
-    screen === "yaadein" ||
-    screen === "calls" ||
-    screen === "family";
-
-  const activeNavTab: NavTab =
-    screen === "yaadein" || screen === "calls" || screen === "family"
-      ? screen
-      : "ghar";
-
-  const editionSpeakerMember =
-    Object.values(SHARMA_MEMBERS).find(
-      (m) => m.name.toLowerCase() === edition.speaker.toLowerCase()
-    ) ?? currentMember;
-
   return (
     <div className="apna-viewport">
-      {showSplash && <SplashScreen onDone={dismissSplash} />}
+      {/* Screen-reader live announcements */}
+      <div className="apna-sr-only" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </div>
+
+      {/* Single shared audio element for persistent playback */}
+      {activeAudioUrl && (
+        <audio
+          ref={sharedAudioRef}
+          src={activeAudioUrl}
+          preload="metadata"
+          onLoadedMetadata={(e) => {
+            const d = e.currentTarget.duration;
+            if (Number.isFinite(d) && d > 0) setDuration(d);
+          }}
+          onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+          onEnded={() => {
+            setIsPlaying(false);
+            setIsCompleted(true);
+            setAnnouncement("Finished playing family radio.");
+          }}
+        />
+      )}
+
+      {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
       <div className="apna-desktop-layout">
         <main className="apna-shell">
@@ -774,23 +959,55 @@ export function ApnaApp() {
             <RadioView
               speakerMember={editionSpeakerMember}
               edition={edition}
-              originalAudioUrl={latestOriginalUrl}
-              narrationAudioUrl={narrationAudioUrl}
+              activeSource={activeAudioSource}
+              hasOriginalAudio={Boolean(latestOriginalUrl)}
+              hasActiveAudio={Boolean(activeAudioUrl)}
+              isPlaying={isPlaying}
+              isCompleted={isCompleted}
+              currentTime={currentTime}
+              duration={duration}
               narrationError={narrationError}
               isGeneratingAudio={isGeneratingAudio}
               onBack={() =>
                 navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back")
               }
               onSwitchLanguage={(lang) => void handleSwitchLanguage(lang)}
-              onGenerateNarration={() =>
-                void requestNarration(edition.spokenScript, edition.languageCode)
-              }
+              onToggleSource={() => {
+                pauseSharedAudio();
+                setActiveAudioSource((prev) =>
+                  prev === "original" ? "narration" : "original"
+                );
+              }}
+              onTogglePlay={toggleSharedPlay}
+              onSeek={handleSeek}
+              onReplay={handleReplay}
               onReply={() => navigateTo("record", "forward")}
             />
           )}
           {screen === "yaadein" && renderYaadein()}
           {screen === "calls" && renderCalls()}
           {screen === "family" && renderFamily()}
+
+          {showMiniPlayer && (
+            <MiniPlayer
+              speakerMember={editionSpeakerMember}
+              title={edition.headline || "Ghar ki khabar"}
+              subtitle={
+                activeAudioSource === "original"
+                  ? `${edition.speaker}’s original voice`
+                  : `${edition.speaker} · Family Radio`
+              }
+              isPlaying={isPlaying}
+              currentTime={currentTime}
+              duration={duration}
+              onTogglePlay={toggleSharedPlay}
+              onExpand={() => navigateTo("radio", "forward")}
+              onDismiss={() => {
+                pauseSharedAudio();
+                setMiniDismissed(true);
+              }}
+            />
+          )}
 
           {showBottomNav && (
             <BottomNav
@@ -803,22 +1020,46 @@ export function ApnaApp() {
 
         {/* Quiet desktop companion rail (visible >= 960px) */}
         <aside className="apna-desktop-rail" aria-label="Sharma family overview">
-          <div className="apna-rail-card">
-            <h2 className="apna-rail-title">Ghar ki awaaz</h2>
-            <p className="apna-muted">
-              A quiet voice radio for families living apart. Share a short
-              update, hear it in your own language, and carry one warm question
-              into your next call.
-            </p>
-            <button
-              type="button"
-              className="apna-btn-primary"
-              onClick={() => navigateTo("record", "forward")}
-            >
-              <Mic size={18} />
-              Record a family note
-            </button>
-          </div>
+          {latestNote && (
+            <div className="apna-rail-card">
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: "10px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <FamilyAvatar
+                    member={
+                      SHARMA_MEMBERS[latestNote.authorId] ?? SHARMA_MEMBERS.rohan
+                    }
+                    size={36}
+                  />
+                  <div>
+                    <p className="apna-person-name" style={{ fontSize: "14px" }}>
+                      Latest from {latestNote.authorName}
+                    </p>
+                    <p className="apna-muted" style={{ fontSize: "12px" }}>
+                      {formatRelativeNoteTime(latestNote.createdAt)} ·{" "}
+                      {latestNote.locale === "hi-IN" ? "Hindi" : "English"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+              <p className="apna-rail-transcript">“{latestNote.transcript}”</p>
+              <button
+                type="button"
+                className="apna-btn-secondary"
+                style={{ minHeight: "44px", fontSize: "14px" }}
+                onClick={() => navigateTo("radio", "forward")}
+              >
+                <Play size={15} fill="currentColor" />
+                Open in Family Radio
+              </button>
+            </div>
+          )}
 
           <div className="apna-rail-card">
             <h2 className="apna-rail-title">{SANDBOX_FAMILY_NAME}</h2>
@@ -840,7 +1081,10 @@ export function ApnaApp() {
                   >
                     <FamilyAvatar member={m} size={38} />
                     <div className="apna-person-body">
-                      <p className="apna-person-name" style={{ fontSize: "14.5px" }}>
+                      <p
+                        className="apna-person-name"
+                        style={{ fontSize: "14.5px" }}
+                      >
                         {m.name} {isCurrent ? "· Active" : ""}
                       </p>
                       <p className="apna-person-text" style={{ fontSize: "12.5px" }}>
@@ -854,6 +1098,59 @@ export function ApnaApp() {
           </div>
         </aside>
       </div>
+
+      {/* Reusable Bottom Sheet: Call Preview (safe — never dials a real number) */}
+      <BottomSheet
+        open={Boolean(callSheetTarget)}
+        title={`Call ${callSheetTarget ?? ""}`}
+        onClose={() => setCallSheetTarget(null)}
+      >
+        <p className="apna-muted" style={{ fontSize: "15px" }}>
+          In real household mode, tapping below hands off to your phone app so
+          you can call {callSheetTarget} directly. No real number is dialled in
+          this sandbox preview.
+        </p>
+        <div className="apna-callout" style={{ fontSize: "13.5px" }}>
+          APNA never records phone calls or dials automatically.
+        </div>
+        <button
+          type="button"
+          className="apna-btn-primary"
+          onClick={() => {
+            setCallSheetTarget(null);
+            setToastMsg("Call preview dismissed");
+          }}
+        >
+          Got it
+        </button>
+      </BottomSheet>
+
+      {/* Reusable Bottom Sheet: Confirm Sample Reset */}
+      <BottomSheet
+        open={resetSheetOpen}
+        title="Reset sample family?"
+        onClose={() => setResetSheetOpen(false)}
+      >
+        <p className="apna-muted" style={{ fontSize: "15px" }}>
+          This restores the initial Sharma family notes and clears any audio
+          recorded in this browser tab.
+        </p>
+        <button
+          type="button"
+          className="apna-btn-primary"
+          style={{ background: "var(--record)" }}
+          onClick={confirmResetSampleData}
+        >
+          Reset sample data
+        </button>
+        <button
+          type="button"
+          className="apna-btn-secondary"
+          onClick={() => setResetSheetOpen(false)}
+        >
+          Cancel
+        </button>
+      </BottomSheet>
 
       {toastMsg && <ToastNotice message={toastMsg} />}
     </div>

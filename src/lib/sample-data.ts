@@ -192,3 +192,20 @@ export function formatClock(seconds: number): string {
   const secs = safe % 60;
   return `${mins}:${secs.toString().padStart(2, "0")}`;
 }
+
+export function getTimeAwareGreeting(
+  name: string,
+  hindiName: string,
+  locale: "en-IN" | "hi-IN",
+  date: Date = new Date()
+): string {
+  const hour = date.getHours();
+  if (locale === "hi-IN") {
+    if (hour >= 4 && hour < 12) return `सुप्रभात ${hindiName}`;
+    if (hour >= 12 && hour < 17) return `नमस्ते ${hindiName}`;
+    return `शुभ संध्या ${hindiName}`;
+  }
+  if (hour >= 4 && hour < 12) return `Good morning, ${name}`;
+  if (hour >= 12 && hour < 17) return `Good afternoon, ${name}`;
+  return `Good evening, ${name}`;
+}

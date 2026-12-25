@@ -8,6 +8,7 @@ import {
   REFERENCE_INTERVIEW_NOTE,
   REFERENCE_ROHAN_NOTE,
   formatClock,
+  getTimeAwareGreeting,
 } from "@/lib/sample-data";
 import { validateEditionAgainstSources } from "@/lib/server/sarvam/edition";
 import { SarvamApiError } from "@/lib/server/sarvam/client";
@@ -129,5 +130,26 @@ describe("Audio & contract helpers", () => {
     expect(formatClock(0)).toBe("0:00");
     expect(formatClock(12)).toBe("0:12");
     expect(formatClock(65)).toBe("1:05");
+  });
+
+  it("formats time-aware greetings in English and Hindi", () => {
+    expect(
+      getTimeAwareGreeting("Rohan", "रोहन", "en-IN", new Date(2026, 11, 25, 9, 0))
+    ).toBe("Good morning, Rohan");
+    expect(
+      getTimeAwareGreeting("Rohan", "रोहन", "en-IN", new Date(2026, 11, 25, 14, 0))
+    ).toBe("Good afternoon, Rohan");
+    expect(
+      getTimeAwareGreeting("Rohan", "रोहन", "en-IN", new Date(2026, 11, 25, 19, 0))
+    ).toBe("Good evening, Rohan");
+    expect(
+      getTimeAwareGreeting("Dadi", "दादी", "hi-IN", new Date(2026, 11, 25, 9, 0))
+    ).toBe("सुप्रभात दादी");
+    expect(
+      getTimeAwareGreeting("Dadi", "दादी", "hi-IN", new Date(2026, 11, 25, 14, 0))
+    ).toBe("नमस्ते दादी");
+    expect(
+      getTimeAwareGreeting("Dadi", "दादी", "hi-IN", new Date(2026, 11, 25, 19, 0))
+    ).toBe("शुभ संध्या दादी");
   });
 });

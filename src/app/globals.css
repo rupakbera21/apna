@@ -1593,3 +1593,306 @@ a {
     transform: none !important;
   }
 }
+
+/* ==========================================================================
+   V3 Premium Interaction Enhancements
+   Mini-player, seekable scrubber, iOS bottom sheet, hero subtitle, sr-only.
+   ========================================================================== */
+
+.apna-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.apna-content.has-mini {
+  padding-bottom: calc(172px + var(--safe-bottom));
+}
+
+.apna-hero-subtitle {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 1.38;
+  color: rgba(255, 250, 241, 0.86);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Seekable range scrubber (Apple Podcasts style) */
+.apna-scrubber-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 22px;
+  margin-bottom: 4px;
+}
+
+.apna-scrubber {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  outline: none;
+  cursor: pointer;
+  margin: 0;
+}
+
+.apna-scrubber:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.apna-scrubber::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2.5px solid var(--paper);
+  box-shadow: 0 2px 6px rgba(22, 88, 70, 0.28);
+  transition: transform 150ms var(--ease-spring);
+}
+
+.apna-scrubber:not(:disabled):hover::-webkit-slider-thumb,
+.apna-scrubber:not(:disabled):active::-webkit-slider-thumb {
+  transform: scale(1.18);
+}
+
+.apna-scrubber::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2.5px solid var(--paper);
+  box-shadow: 0 2px 6px rgba(22, 88, 70, 0.28);
+}
+
+/* Persistent Mini-Player */
+.apna-mini-player {
+  position: fixed;
+  bottom: calc(70px + var(--safe-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  width: calc(100% - 24px);
+  max-width: 396px;
+  z-index: 25;
+  background: rgba(255, 253, 249, 0.94);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--rule-strong);
+  border-radius: 18px;
+  box-shadow: 0 10px 28px rgba(32, 60, 50, 0.14);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 10px 9px 12px;
+  animation: apnaSheetUp 240ms var(--ease-spring) both;
+}
+
+.apna-mini-progress {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2.5px;
+  background: var(--rule);
+}
+
+.apna-mini-progress-fill {
+  height: 100%;
+  background: var(--primary);
+  transition: width 150ms linear;
+}
+
+.apna-mini-expand {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: none;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+}
+
+.apna-mini-copy {
+  min-width: 0;
+  flex: 1;
+}
+
+.apna-mini-title {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apna-mini-sub {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apna-mini-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.apna-mini-play {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: none;
+  background: var(--primary);
+  color: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 140ms var(--ease-spring);
+}
+
+.apna-mini-play:active {
+  transform: scale(0.92);
+}
+
+.apna-mini-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--ink-subtle);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.apna-mini-close:hover {
+  background: var(--surface-hover);
+  color: var(--ink);
+}
+
+/* Reusable iOS Bottom Sheet */
+@keyframes apnaFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.apna-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: rgba(32, 60, 50, 0.34);
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  animation: apnaFadeIn 180ms ease both;
+}
+
+.apna-sheet {
+  width: 100%;
+  max-width: 460px;
+  background: var(--paper);
+  border-radius: 26px 26px 0 0;
+  padding: 10px 20px calc(24px + var(--safe-bottom));
+  box-shadow: 0 -12px 40px rgba(32, 60, 50, 0.18);
+  animation: apnaSheetUp 280ms var(--ease-spring) both;
+}
+
+.apna-sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--rule-strong);
+  margin: 0 auto 12px;
+}
+
+.apna-sheet-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.apna-sheet-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.apna-sheet-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.apna-rail-transcript {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.52;
+  color: var(--ink);
+  font-style: italic;
+}
+
+@media (min-width: 960px) {
+  .apna-mini-player {
+    position: sticky;
+    left: auto;
+    transform: none;
+    bottom: 72px;
+    width: calc(100% - 20px);
+    margin: 0 auto 10px;
+  }
+
+  .apna-content.has-mini {
+    padding-bottom: 20px;
+  }
+
+  .apna-sheet-backdrop {
+    align-items: center;
+  }
+
+  .apna-sheet {
+    border-radius: 26px;
+    padding: 18px 24px 24px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apna-mini-player,
+  .apna-sheet-backdrop,
+  .apna-sheet {
+    animation: none !important;
+    transition: none !important;
+  }
+}

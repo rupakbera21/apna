@@ -21,9 +21,9 @@ Rohan can leave that message in English. Dadi can hear the family news in Hindi,
 
 1. On **Ghar**, tap the centre microphone and choose **Use sample note**. To try speech recognition, record a short fictional update instead (up to 30 seconds). **Or type your note** works without microphone access.
 2. Review the transcript. For a recording, listen to the original before editing. Tap **Share & open radio**.
-3. Switch to **हिन्दी** and tap play. In the sample, listen for the distinction between a possible visit and a confirmed ticket. With a recording, you can also switch back to the original voice.
+3. Switch to **हिन्दी** and tap play once to generate audio. When **Hindi edition · Bulbul** appears, tap play again to listen. In the sample, listen for the distinction between a possible visit and a confirmed ticket. With a recording, you can also switch back to the original voice.
 4. Return to **Ghar** and open **Family → Dadi**. Try **A+** for larger text, **खबरें सुनें** to open the Hindi radio, or **जवाब भेजें** to record a reply.
-5. Open **Calls** for a question to take into a conversation with Dadi. The call button opens a preview. It never dials a number.
+5. From Dadi’s home, tap **बाहर** to return to Rohan. Open **Calls** for a question to take into a conversation with Dadi. The call button opens a preview. It never dials a number.
 
 **Demo scope.** The Sharma family is fictional. The radio can include up to three recent notes, including sample updates. Sharing changes the current tab only. Reloading clears new notes, recordings and replies. Reading size is saved locally. Cross-device delivery and a saved **Yaadein** collection are still in development.
 

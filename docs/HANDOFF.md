@@ -184,7 +184,7 @@
 
 ### Vercel Production Release (Verified Signed-Out)
 - **Team / Project:** `rupak-bera-s-projects/apna` (connected to `rupakbera21/apna` `main`)
-- **Production URL:** `https://apna-home-radio.vercel.app` *(primary public domain attached to project `apna`; `apna-beige.vercel.app` default alias also active)*
+- **Production URL:** `https://apna-home-radio.vercel.app` *(only active public production domain on project `apna`; `apna-beige.vercel.app` alias removed)*
 - **Deployment ID:** `dpl_GmXhvVMNVAXwhrCH6dwSurc4EQM5` (from commit `d4a7123`)
 - **Fix applied for Vercel build:** Replaced `next/font/google` loader with Google Fonts stylesheet `<link>` in `src/app/layout.tsx` (preserving exact `Fraunces`, `DM Sans`, and `Noto Sans Devanagari` fonts/weights) to resolve a Linux `next@15.5` font loader crash.
 - **Env vars configured on Production:** `SARVAM_API_KEY` (Secret type; never printed or committed).

@@ -68,9 +68,19 @@ export function ApnaApp() {
   const [latestOriginalUrl, setLatestOriginalUrl] = useState<string | null>(
     null
   );
+  const [latestOriginalAuthorId, setLatestOriginalAuthorId] =
+    useState<ActorId | null>(null);
+  const [replyParentNoteId, setReplyParentNoteId] = useState<string | null>(
+    null
+  );
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
+
+  // Stale-request & tab-local edition cache guards (keyed by note revisions + target locale)
+  const editionReqSeqRef = useRef(0);
+  const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
+  const narrationReqSeqRef = useRef(0);
 
   // Single shared audio state across the entire app (zero duplicate <audio> instances)
   const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -186,6 +196,7 @@ export function ApnaApp() {
 
   const requestNarration = useCallback(
     async (text: string, languageCode: "en-IN" | "hi-IN") => {
+      const reqId = ++narrationReqSeqRef.current;
       setIsGeneratingAudio(true);
       setNarrationError(null);
       setAnnouncement("Generating spoken family radio audio.");
@@ -195,6 +206,7 @@ export function ApnaApp() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ text, languageCode }),
         });
+        if (reqId !== narrationReqSeqRef.current) return;
         const payload = (await res.json()) as {
           audioBase64?: string;
           mimeType?: string;
@@ -221,11 +233,14 @@ export function ApnaApp() {
         setCurrentTime(0);
         setAnnouncement("Radio audio ready to play.");
       } catch {
+        if (reqId !== narrationReqSeqRef.current) return;
         setNarrationError(
           "Could not reach narration service. Your bulletin text is still ready."
         );
       } finally {
-        setIsGeneratingAudio(false);
+        if (reqId === narrationReqSeqRef.current) {
+          setIsGeneratingAudio(false);
+        }
       }
     },
     []
@@ -404,6 +419,7 @@ export function ApnaApp() {
         editedTranscript !== draft.originalTranscript,
       durationSec: draft.durationSec,
       createdAt: new Date().toISOString(),
+      parentNoteId: replyParentNoteId ?? undefined,
       isSample: draft.source === "sample",
       source: draft.source,
       summaryLine:
@@ -415,22 +431,37 @@ export function ApnaApp() {
 
     const updatedNotes = [newNote, ...notes].slice(0, 12);
     setNotes(updatedNotes);
+    setReplyParentNoteId(null);
     if (draft.audioUrl) {
       setLatestOriginalUrl(draft.audioUrl);
+      setLatestOriginalAuthorId(activeActor);
+    } else {
+      setLatestOriginalUrl(null);
+      setLatestOriginalAuthorId(null);
     }
+    narrationReqSeqRef.current += 1;
     setNarrationAudioUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
     });
     setActiveAudioSource("narration");
 
+    // Invalidate cached editions when a new note arrives
+    editionCacheRef.current.clear();
+
     const contextNotes = updatedNotes.slice(0, 3).map((n) => ({
       id: n.id,
+      authorId: n.authorId,
       authorName: n.authorName,
       locale: n.locale,
       transcript: n.transcript,
       createdAt: n.createdAt,
     }));
+
+    const cacheKey = `${currentMember.locale}:${contextNotes
+      .map((n) => `${n.id}:${n.transcript}`)
+      .join("|")}`;
+    const reqId = ++editionReqSeqRef.current;
 
     try {
       const res = await fetch("/api/edition", {
@@ -442,14 +473,18 @@ export function ApnaApp() {
           notes: contextNotes,
         }),
       });
+      if (reqId !== editionReqSeqRef.current) return;
       const payload = (await res.json()) as StoredEdition & { error?: string };
 
       if (res.ok && payload.spokenScript) {
-        setEdition({
+        const nextEdition: StoredEdition = {
           ...payload,
+          speakerId: payload.speakerId ?? activeActor,
           isLiveModel: true,
           isLiveAudio: false,
-        });
+        };
+        editionCacheRef.current.set(cacheKey, nextEdition);
+        setEdition(nextEdition);
         setNarrationError(null);
       } else {
         setEdition({
@@ -458,7 +493,8 @@ export function ApnaApp() {
           headline: newNote.summaryLine ?? "New family update",
           spokenScript: editedTranscript,
           speaker: currentMember.name,
-          certainty: /\b(might|maybe|not confirmed|pending)\b/i.test(
+          speakerId: activeActor,
+          certainty: /\b(might|maybe|not confirmed|pending|शायद|पक्का नहीं)\b/i.test(
             editedTranscript
           )
             ? "tentative"
@@ -467,7 +503,7 @@ export function ApnaApp() {
             payload.error ??
             "Showing your reviewed note directly while live radio edition is offline.",
           sourceIds: [newNote.id],
-          languageCode: currentMember.locale,
+          languageCode: draft.languageCode,
           sourceRevisions: [newNote.id],
           createdAt: new Date().toISOString(),
           isLiveModel: false,
@@ -487,46 +523,95 @@ export function ApnaApp() {
     }
   };
 
-  const handleSwitchLanguage = async (targetLanguage: "en-IN" | "hi-IN") => {
-    pauseSharedAudio();
-    setNarrationAudioUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
-    setNarrationError(null);
-    try {
+  const handleSwitchLanguage = useCallback(
+    async (targetLanguage: "en-IN" | "hi-IN") => {
       const contextNotes = notes.slice(0, 3).map((n) => ({
         id: n.id,
+        authorId: n.authorId,
         authorName: n.authorName,
         locale: n.locale,
         transcript: n.transcript,
         createdAt: n.createdAt,
       }));
-      const res = await fetch("/api/edition", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          familyId: SANDBOX_FAMILY_ID,
-          targetLanguage,
-          notes: contextNotes,
-        }),
-      });
-      const payload = (await res.json()) as StoredEdition & { error?: string };
-      if (res.ok && payload.spokenScript) {
-        setEdition({ ...payload, isLiveModel: true, isLiveAudio: false });
-      } else {
-        setEdition((prev) => ({
-          ...prev,
-          languageCode: targetLanguage,
-        }));
-        setNarrationError(
-          payload.error ?? "Spoken translation is temporarily unavailable."
+      const cacheKey = `${targetLanguage}:${contextNotes
+        .map((n) => `${n.id}:${n.transcript}`)
+        .join("|")}`;
+
+      const cached = editionCacheRef.current.get(cacheKey);
+      if (cached) {
+        pauseSharedAudio();
+        narrationReqSeqRef.current += 1;
+        setNarrationAudioUrl((prev) => {
+          if (prev) URL.revokeObjectURL(prev);
+          return null;
+        });
+        setEdition(cached);
+        setNarrationError(null);
+        setAnnouncement(
+          targetLanguage === "hi-IN"
+            ? "Hindi edition ready."
+            : "English edition ready."
         );
+        return;
       }
-    } catch {
-      setNarrationError("Network error switching edition language.");
-    }
-  };
+
+      const reqId = ++editionReqSeqRef.current;
+      setNarrationError(null);
+      setIsGeneratingAudio(true);
+
+      try {
+        const res = await fetch("/api/edition", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            familyId: SANDBOX_FAMILY_ID,
+            targetLanguage,
+            notes: contextNotes,
+          }),
+        });
+        if (reqId !== editionReqSeqRef.current) return;
+        const payload = (await res.json()) as StoredEdition & {
+          error?: string;
+        };
+        if (res.ok && payload.spokenScript) {
+          pauseSharedAudio();
+          narrationReqSeqRef.current += 1;
+          setNarrationAudioUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev);
+            return null;
+          });
+          const nextEdition: StoredEdition = {
+            ...payload,
+            isLiveModel: true,
+            isLiveAudio: false,
+          };
+          editionCacheRef.current.set(cacheKey, nextEdition);
+          setEdition(nextEdition);
+          setAnnouncement(
+            targetLanguage === "hi-IN"
+              ? "Hindi edition ready."
+              : "English edition ready."
+          );
+        } else {
+          // NEVER relabel old text to the failed target language!
+          setNarrationError(
+            payload.error ??
+              "Could not switch language right now. Showing your previous edition."
+          );
+        }
+      } catch {
+        if (reqId !== editionReqSeqRef.current) return;
+        setNarrationError(
+          "Network error switching language. Showing your previous edition."
+        );
+      } finally {
+        if (reqId === editionReqSeqRef.current) {
+          setIsGeneratingAudio(false);
+        }
+      }
+    },
+    [notes, pauseSharedAudio]
+  );
 
   const handleNav = (tab: NavTab) => {
     if (tab === "ghar") {
@@ -546,9 +631,14 @@ export function ApnaApp() {
 
   const confirmResetSampleData = () => {
     pauseSharedAudio();
+    editionReqSeqRef.current += 1;
+    narrationReqSeqRef.current += 1;
+    editionCacheRef.current.clear();
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());
     setLatestOriginalUrl(null);
+    setLatestOriginalAuthorId(null);
+    setReplyParentNoteId(null);
     setNarrationAudioUrl((prev) => {
       if (prev) URL.revokeObjectURL(prev);
       return null;
@@ -574,9 +664,18 @@ export function ApnaApp() {
       : "ghar";
 
   const editionSpeakerMember =
+    (edition.speakerId ? SHARMA_MEMBERS[edition.speakerId] : undefined) ??
     Object.values(SHARMA_MEMBERS).find(
-      (m) => m.name.toLowerCase() === edition.speaker.toLowerCase()
-    ) ?? currentMember;
+      (m) =>
+        m.name.toLowerCase() === edition.speaker.toLowerCase() ||
+        m.hindiName === edition.speaker
+    ) ??
+    currentMember;
+
+  const hasMatchingOriginalAudio =
+    Boolean(latestOriginalUrl) &&
+    latestOriginalAuthorId !== null &&
+    editionSpeakerMember.id === latestOriginalAuthorId;
 
   const latestNote = notes[0];
   const heroSubtitle = edition.headline || latestNote?.summaryLine || "";
@@ -860,7 +959,12 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn primary"
-          onClick={() => navigateTo("radio", "forward")}
+          onClick={() => {
+            navigateTo("radio", "forward");
+            if (edition.languageCode !== "hi-IN") {
+              void handleSwitchLanguage("hi-IN");
+            }
+          }}
         >
           <Play size={22} fill="currentColor" />
           खबरें सुनें
@@ -869,7 +973,10 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn outline"
-          onClick={() => navigateTo("record", "forward")}
+          onClick={() => {
+            setReplyParentNoteId(notes[0]?.id ?? null);
+            navigateTo("record", "forward");
+          }}
         >
           <Mic size={22} />
           जवाब भेजें
@@ -1093,7 +1200,7 @@ export function ApnaApp() {
               speakerMember={editionSpeakerMember}
               edition={edition}
               activeSource={activeAudioSource}
-              hasOriginalAudio={Boolean(latestOriginalUrl)}
+              hasOriginalAudio={hasMatchingOriginalAudio}
               hasActiveAudio={Boolean(activeAudioUrl)}
               isPlaying={isPlaying}
               isCompleted={isCompleted}
@@ -1114,7 +1221,10 @@ export function ApnaApp() {
               onTogglePlay={toggleSharedPlay}
               onSeek={handleSeek}
               onReplay={handleReplay}
-              onReply={() => navigateTo("record", "forward")}
+              onReply={() => {
+                setReplyParentNoteId(edition.sourceIds[0] ?? notes[0]?.id ?? null);
+                navigateTo("record", "forward");
+              }}
             />
           )}
           {screen === "yaadein" && renderYaadein()}
@@ -1146,7 +1256,10 @@ export function ApnaApp() {
             <BottomNav
               active={activeNavTab}
               onNavigate={handleNav}
-              onRecord={() => navigateTo("record", "forward")}
+              onRecord={() => {
+                setReplyParentNoteId(null);
+                navigateTo("record", "forward");
+              }}
             />
           )}
         </main>

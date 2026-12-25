@@ -32,13 +32,14 @@ Preserved unchanged from the approved brand kit:
 - Soft-3D shaded local SVG family portraits in `src/components/FamilyAvatar.tsx` (with automatic drop-in raster hook for `public/avatars/{rohan,dadi,anjali,papa}.png`).
 
 ### 3. Live Verified Sarvam AI Integrations
-All three core Sarvam models are implemented in server-only modules and verified live (`200 OK` round-trip):
+All four core Sarvam models are implemented in server-only modules and verified live (`200 OK`):
 
 | Product | Model ID | Route & Module | Purpose |
 | --- | --- | --- | --- |
 | **Saaras** | `saaras:v4` | `POST /api/notes/transcribe` (`src/lib/server/sarvam/transcribe.ts`) | Speech-to-text transcription |
-| **Sarvam 105B** | `sarvam-105b` | `POST /api/edition` (`src/lib/server/sarvam/edition.ts`) | Grounded structured radio edition (Zod-validated, source-ID checked) |
-| **Bulbul** | `bulbul:v4-flash` | `POST /api/narrate` (`src/lib/server/sarvam/narrate.ts`) | Natural spoken WAV narration (`audio/wav`) |
+| **Mayura** | `mayura:v1` | `POST /api/edition` (`src/lib/server/sarvam/translate.ts`) | Pre-edition EN↔HI translation (`modern-colloquial`, native Hindi script, speaker gender, >1,000-char safe chunking, same-language bypass) |
+| **Sarvam 105B** | `sarvam-105b` | `POST /api/edition` (`src/lib/server/sarvam/edition.ts`) | Grounded structured radio edition (Zod-validated, source-ID checked, script integrity guard) |
+| **Bulbul** | `bulbul:v4-flash` | `POST /api/narrate` (`src/lib/server/sarvam/narrate.ts`) | Natural spoken WAV narration (`hi-IN`: `kavya_hi_conversational`, `en-IN`: `simran_en_customer`, RIFF/WAVE verified) |
 
 Safe server configuration probe: `GET /api/health` (returns boolean config status & model IDs only; never exposes secrets).
 
@@ -72,12 +73,13 @@ See `.env.example` (placeholders only):
 ```bash
 npm run typecheck   # PASS
 npm run lint        # PASS (0 errors)
-npm run test        # PASS (8/8 deterministic unit tests)
+npm run test        # PASS (17/17 deterministic unit tests across 2 files)
 npm run build       # PASS (11/11 static pages, 4 dynamic API routes)
 ```
 
-## Privacy & Security
-- API keys stay strictly server-side in gitignored `.env.local`.
+## Security & Privacy
+- API keys stay strictly server-side in gitignored `.env.local` (and Vercel Production env vars when deployed).
+- Mutating API routes validate same-origin requests, enforce strict payload/file-size/speaker allowlists, apply `Cache-Control: private, no-store, max-age=0`, and use soft in-process rate limiting (pair with project-scoped Vercel Firewall rules for multi-instance public traffic).
 - No personal audio or transcripts are logged by server handlers.
 - APNA never records phone calls or initiates calls automatically.
 

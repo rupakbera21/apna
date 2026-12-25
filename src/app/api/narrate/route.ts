@@ -2,10 +2,21 @@ import { NextResponse } from "next/server";
 import { NarrateRequestSchema } from "@/lib/contracts";
 import { SarvamApiError } from "@/lib/server/sarvam/client";
 import { narrateWithBulbul } from "@/lib/server/sarvam/narrate";
+import {
+  checkSoftRateLimit,
+  PRIVATE_NO_STORE_HEADERS,
+  rejectCrossOrigin,
+} from "@/lib/server/sarvam/security";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const originError = rejectCrossOrigin(request);
+  if (originError) return originError;
+
+  const rateError = checkSoftRateLimit(request, "narrate", 20, 60_000);
+  if (rateError) return rateError;
+
   try {
     const body: unknown = await request.json();
     const parsed = NarrateRequestSchema.safeParse(body);
@@ -16,7 +27,7 @@ export async function POST(request: Request) {
           code: "BAD_REQUEST",
           retryable: false,
         },
-        { status: 400 }
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -26,11 +37,15 @@ export async function POST(request: Request) {
       speaker: parsed.data.speaker,
     });
 
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(result, {
+      status: 200,
+      headers: PRIVATE_NO_STORE_HEADERS,
+    });
   } catch (error) {
     if (error instanceof SarvamApiError) {
       return NextResponse.json(error.toResponseBody(), {
         status: error.status,
+        headers: PRIVATE_NO_STORE_HEADERS,
       });
     }
     return NextResponse.json(
@@ -39,7 +54,7 @@ export async function POST(request: Request) {
         code: "UPSTREAM_ERROR",
         retryable: true,
       },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }

@@ -5,6 +5,7 @@ import {
   SarvamApiError,
   sarvamFetch,
 } from "./client";
+import { ALLOWED_BULBUL_SPEAKERS, isValidWavBuffer } from "./security";
 
 const RawTtsSchema = z.object({
   audios: z.array(z.string().min(1)).min(1),
@@ -17,7 +18,10 @@ export interface NarrateInput {
 }
 
 export async function narrateWithBulbul(input: NarrateInput) {
-  const speaker = input.speaker ?? SARVAM_DEFAULT_SPEAKERS[input.languageCode];
+  const speaker =
+    input.speaker && ALLOWED_BULBUL_SPEAKERS.has(input.speaker)
+      ? input.speaker
+      : SARVAM_DEFAULT_SPEAKERS[input.languageCode];
 
   const res = await sarvamFetch("/text-to-speech", {
     method: "POST",
@@ -30,7 +34,7 @@ export async function narrateWithBulbul(input: NarrateInput) {
       pace: 0.96,
       speech_sample_rate: 22050,
       enable_preprocessing: true,
-      audio_codec: "wav",
+      output_audio_codec: "wav",
     }),
   });
 
@@ -45,11 +49,23 @@ export async function narrateWithBulbul(input: NarrateInput) {
     });
   }
 
+  const audioBase64 = parsed.data.audios[0];
+  const decoded = Buffer.from(audioBase64, "base64");
+  if (!isValidWavBuffer(decoded)) {
+    throw new SarvamApiError({
+      message: "Generated audio was not a valid playable WAV stream.",
+      status: 502,
+      code: "INVALID_MODEL_OUTPUT",
+      retryable: true,
+    });
+  }
+
   return {
-    audioBase64: parsed.data.audios[0],
+    audioBase64,
     mimeType: "audio/wav",
     modelId: SARVAM_MODELS.tts,
     speaker,
+    byteLength: decoded.length,
     isLive: true,
   };
 }

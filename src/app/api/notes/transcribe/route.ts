@@ -2,10 +2,21 @@ import { NextResponse } from "next/server";
 import { isAcceptedAudioMime, MAX_AUDIO_BYTES } from "@/lib/audio";
 import { SarvamApiError } from "@/lib/server/sarvam/client";
 import { transcribeWithSaaras } from "@/lib/server/sarvam/transcribe";
+import {
+  checkSoftRateLimit,
+  PRIVATE_NO_STORE_HEADERS,
+  rejectCrossOrigin,
+} from "@/lib/server/sarvam/security";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const originError = rejectCrossOrigin(request);
+  if (originError) return originError;
+
+  const rateError = checkSoftRateLimit(request, "transcribe", 15, 60_000);
+  if (rateError) return rateError;
+
   try {
     const contentType = request.headers.get("content-type") ?? "";
     if (!contentType.toLowerCase().includes("multipart/form-data")) {
@@ -15,7 +26,7 @@ export async function POST(request: Request) {
           code: "BAD_REQUEST",
           retryable: false,
         },
-        { status: 400 }
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -30,7 +41,7 @@ export async function POST(request: Request) {
           code: "BAD_REQUEST",
           retryable: false,
         },
-        { status: 400 }
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -41,7 +52,7 @@ export async function POST(request: Request) {
           code: "BAD_REQUEST",
           retryable: false,
         },
-        { status: 413 }
+        { status: 413, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -52,7 +63,7 @@ export async function POST(request: Request) {
           code: "BAD_REQUEST",
           retryable: false,
         },
-        { status: 400 }
+        { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
       );
     }
 
@@ -68,11 +79,15 @@ export async function POST(request: Request) {
       languageCode,
     });
 
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(result, {
+      status: 200,
+      headers: PRIVATE_NO_STORE_HEADERS,
+    });
   } catch (error) {
     if (error instanceof SarvamApiError) {
       return NextResponse.json(error.toResponseBody(), {
         status: error.status,
+        headers: PRIVATE_NO_STORE_HEADERS,
       });
     }
     return NextResponse.json(
@@ -81,7 +96,7 @@ export async function POST(request: Request) {
         code: "UPSTREAM_ERROR",
         retryable: true,
       },
-      { status: 500 }
+      { status: 500, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 }

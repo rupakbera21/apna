@@ -124,3 +124,60 @@
 1. Add `SARVAM_API_KEY` in `.env.local` and verify a fresh live English recording → Hindi edition (`mayura:v1` language bridge) → Bulbul spoken playback → Dadi reply.
 2. Complete Dadi's dedicated reply flow (`08-Reply.png`) and consent-gated save (`09-Save.png`).
 3. Connect isolated Supabase persistence (or retain explicit disposable sandbox if cloud setup is deferred) and run Playwright visual/flow checks at 320, 390, 430, and 1280 px.
+
+---
+
+## Day 1 Release Sprint Addendum — 25 December 2026 (IST)
+**UI V4 Design Freeze strictly preserved.** Zero CSS, class-name, DOM hierarchy, or animation changes.
+
+### What Was Added
+1. **Real Mayura (`mayura:v1`) translation adapter (`src/lib/server/sarvam/translate.ts`):**
+   - Runs **BEFORE `sarvam-105b`** inside `POST /api/edition` (no standalone public text translation proxy).
+   - `en-IN → hi-IN`: uses `mode: "modern-colloquial"`, `output_script: "fully-native"`, and speaker gender (`Male` for Rohan/Papa, `Female` for Dadi/Anjali).
+   - `hi-IN → en-IN`: reverses source/target and omits Hindi-specific options.
+   - Safe sentence/word chunking for Mayura's 1,000-character limit (`splitTextForMayura`, max 4 chunks/note).
+   - Same-language bypass (`skipped: true`, 0 network calls).
+   - Script detection (`detectScriptLocale`) and fused mixed-script word guard (`hasMixedScriptWord`, e.g., catching `"रohan"`).
+2. **Edition & Narration Hardening (`edition.ts`, `narrate.ts`, `client.ts`):**
+   - Compatible Bulbul v4 Flash speakers per locale: `hi-IN` → `kavya_hi_conversational`, `en-IN` → `simran_en_customer`.
+   - Switched to `output_audio_codec: "wav"` with `RIFF`/`WAVE` header verification (`isValidWavBuffer`).
+   - Preserves `speakerId` (`authorId`) so family avatars and original-voice matching never break when names appear in Hindi.
+   - Tracks safe metadata on edition responses: `usedModels`, `translatedCount`, `sourceLocales`.
+3. **Route Safety Guards (`src/lib/server/sarvam/security.ts`):**
+   - Same-origin validation (`rejectCrossOrigin`), `Cache-Control: private, no-store, max-age=0`, Bulbul speaker allowlist, soft per-IP rate limiting (defense-in-depth; pair with Vercel Firewall rules for multi-instance production deployments).
+4. **Frontend Hindi & State Hardening (`src/features/ApnaApp.tsx`):**
+   - Fixed `handleSwitchLanguage` rollback bug (never relabels old text on failure).
+   - Stale-response sequence guards (`editionReqSeqRef`, `narrationReqSeqRef`).
+   - Tab-local edition cache keyed by `(targetLanguage + ordered note IDs + transcripts)`.
+   - Dadi's `खबरें सुनें` auto-requests the latest `hi-IN` edition if missing (never auto-plays).
+   - Reply `parentNoteId` preserved from Radio / Dadi's `जवाब भेजें` and cleared for fresh notes.
+   - Original voice toggle scoped strictly to matching `latestOriginalAuthorId`.
+
+### Verified Results (25 Dec 2026)
+- `npm run typecheck`: **PASS**
+- `npm run lint`: **PASS** (0 errors, 1 intentional `<img>` warning in `BrandLogo.tsx`)
+- `npm run test`: **PASS** (**17/17** across `tests/sarvam-contracts.test.ts` & `tests/mayura-and-safety.test.ts`)
+- `npm run build`: **PASS** (11/11 static pages, 4 dynamic API routes, First Load JS `121 kB`)
+- **Live 4-model smoke test (`POST /api/edition`, `POST /api/narrate`, `GET /api/health`):** **ALL 4 CASES PASS (`200 OK`)**
+  - Case 1 (Rohan EN → Dadi HI): `usedModels: ["mayura:v1", "sarvam-105b"]`, `translatedCount: 1`, `speakerId: "rohan"`, `certainty: "tentative"`, pure Devanagari `"रोहन"` headline, masculine `"आ सकता हूँ"`, `3476 ms`
+  - Case 1 Bulbul HI WAV: `kavya_hi_conversational`, `307,760` bytes (`RIFF`), `1087 ms`
+  - Case 2 (Unrelated interview note): `usedModels: ["sarvam-105b"]`, `translatedCount: 0`, `leakDetected: false`, `569 ms`
+  - Case 3A (Dadi HI → HI bypass): `usedModels: ["sarvam-105b"]`, `translatedCount: 0`, `speakerId: "dadi"`, `364 ms`
+  - Case 3B (Dadi HI → EN): `usedModels: ["mayura:v1", "sarvam-105b"]`, `translatedCount: 1`, `speakerId: "dadi"`, `1181 ms`
+  - Case 3B Bulbul EN WAV: `simran_en_customer`, `311,000` bytes (`RIFF`)
+
+### Optional / Future Sarvam Products (Plan Only — Not Built Today)
+- **Sarvam Prism (`sarvam-prism`):** Deferred cleanly until after production URL is live and verified, to protect release stability.
+- **Dictate:** Turn opted-in story interviews into structured recipe steps in Virasat (no invented ingredients). Go/No-Go: Day 3 if archive flow passes.
+- **Token Factory (`embeddinggemma-2`):** Semantic search across saved Virasat stories (*"दादी की रसोई"*). Go/No-Go: only once persisted household memory archive exists.
+- **Document AI:** Optional handwritten family recipe scan import with attribution. Go/No-Go: post-hackathon / Day 4 stretch.
+- **Content Studio:** Optional authorised family video dubbing with stock voices (no cloning). Go/No-Go: defer unless video input flow is approved.
+- **Voice Agents:** Consented user-initiated phone bulletin for non-smartphone relatives. Go/No-Go: defer (requires telephony & cost approval).
+- **Cowork:** Private weekly family digest draft for human review. Go/No-Go: defer if it duplicates Family Radio.
+
+### 45-Second Demo Shot List (Synthetic / Consented Data Only)
+1. **0–6s:** Fresh load → soft breathing splash → `Good morning, Rohan` on Ghar.
+2. **6–16s:** Tap terracotta mic → record Rohan's Friday mango pickle note → review transcript & tap **Share & open radio**.
+3. **16–28s:** Switch to **हिन्दी** → hear Bulbul Hindi edition (`kavya_hi_conversational`) with source pill `Hindi edition · Bulbul` & animated radio glow.
+4. **28–36s:** Tap **Listen to Rohan's original voice** → show honest source pill swap (`Original voice · Rohan`).
+5. **36–45s:** Switch to **Dadi** (`A+` Reading Mode) → tap **जवाब भेजें** → short Hindi reply → end on clean Call Preview bottom sheet.

@@ -10,7 +10,7 @@ export const SARVAM_MODELS = {
 } as const;
 
 export const SARVAM_DEFAULT_SPEAKERS: Record<"en-IN" | "hi-IN", string> = {
-  "en-IN": "kavya_hi_conversational",
+  "en-IN": "simran_en_customer",
   "hi-IN": "kavya_hi_conversational",
 };
 

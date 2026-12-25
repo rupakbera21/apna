@@ -58,6 +58,10 @@ export const StoredEditionSchema = EditionSummarySchema.extend({
   createdAt: z.string(),
   isLiveModel: z.boolean(),
   modelId: z.string().optional(),
+  speakerId: ActorIdSchema.optional(),
+  usedModels: z.array(z.string()).optional(),
+  translatedCount: z.number().int().min(0).optional(),
+  sourceLocales: z.array(SupportedLocaleSchema).optional(),
   audioDataUrl: z.string().optional(),
   audioMimeType: z.string().optional(),
   audioModelId: z.string().optional(),
@@ -82,6 +86,7 @@ export const EditionRequestSchema = z.object({
     .array(
       z.object({
         id: z.string().min(1).max(80),
+        authorId: ActorIdSchema.optional(),
         authorName: z.string().min(1).max(80),
         locale: SupportedLocaleSchema,
         transcript: z.string().min(1).max(2000),

@@ -20,12 +20,12 @@ Rohan can leave that message in English. Dadi can hear the family news in Hindi,
 ## Try both sides in one browser tab
 
 1. On **Ghar**, tap the centre microphone and choose **Use sample note**. To try speech recognition, record a short fictional update instead (up to 30 seconds). **Or type your note** works without microphone access.
-2. Review the transcript. For a recording, listen to the original before editing. Tap **Share & open radio**.
-3. Switch to **हिन्दी** and tap play once to generate audio. When **Hindi edition · Bulbul** appears, tap play again to listen. In the sample, listen for the distinction between a possible visit and a confirmed ticket. With a recording, you can also switch back to the original voice.
+2. Review the transcript, check who it is for and tap **Share & open radio**. Editing the transcript leaves the recording intact. If the radio is unavailable, **Retry radio** rebuilds the edition without adding a second note.
+3. Switch to **हिन्दी**, wait for the edition and tap play. If the browser blocks playback after generation, tap play again. In the sample, listen for a possible visit and a ticket that is still unconfirmed. With a recording, you can also switch back to the original voice.
 4. Return to **Ghar** and open **Family → Dadi**. Try **A+** for larger text, **खबरें सुनें** to open the Hindi radio, or **जवाब भेजें** to record a reply.
-5. From Dadi’s home, tap **बाहर** to return to Rohan. Open **Calls** for a question to take into a conversation with Dadi. The call button opens a preview. It never dials a number.
+5. From Dadi’s home, tap **बाहर** to return to Rohan. Open **Calls** to preview a call with the other person on the selected note. An open question appears only when available. Send-only replies do not create a memory or follow-up prompt. The call button opens a preview. It never dials a number.
 
-**Demo scope.** The Sharma family is fictional. The radio can include up to three recent notes, including sample updates. Sharing changes the current tab only. Reloading clears new notes, recordings and replies. Reading size is saved locally. Cross-device delivery and a saved **Yaadein** collection are still in development.
+**Demo scope.** The Sharma family is fictional. The opening bulletin is a sample roundup. Each new edition uses only the selected note. All roles share one disposable tab, with the latest 12 added notes plus sample data. Role switching simulates delivery and provides no authentication or private access control. Reloading clears new notes, recordings and replies. Reading size is saved locally. Cross-device delivery and a saved **Yaadein** collection are still in development.
 
 ## How the radio works
 
@@ -35,8 +35,10 @@ The browser records audio with `MediaRecorder`. The Next.js server handles the f
 | --- | --- | --- |
 | [Transcribe](src/lib/server/sarvam/transcribe.ts) | Saaras · `saaras:v4` | Turns a microphone recording into an editable transcript through `/api/notes/transcribe`. |
 | [Translate](src/lib/server/sarvam/translate.ts) | Mayura · `mayura:v1` | Translates notes into the listener’s language when needed. Same-language notes skip this step. |
-| [Write the edition](src/lib/server/sarvam/edition.ts) | `sarvam-105b` | Creates a short script and a follow-up question through `/api/edition`. The server validates the output and checks source IDs. |
+| [Write the edition](src/lib/server/sarvam/edition.ts) | `sarvam-105b` | Creates a short script and a follow-up question through `/api/edition`. The server checks structure, script and source aliases, with one correction attempt for invalid model output. Check the reviewed transcript for exact facts. |
 | [Narrate](src/lib/server/sarvam/narrate.ts) | Bulbul · `bulbul:v4-flash` | Produces Hindi or English WAV audio through `/api/narrate` when the listener presses play. |
+
+To check routing, type “Papa, my interview moved from Monday to Wednesday.” Confirm Papa on review, switch languages, then open Calls. The call preview should show Papa and the edition should contain no sample story.
 
 The [radio player](src/features/RadioView.tsx) labels generated narration separately from original recordings. A shared audio player keeps playback available across screens. Press **Space** on Radio to play or pause and **Escape** to go back or close a sheet.
 

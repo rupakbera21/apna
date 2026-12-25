@@ -15,7 +15,13 @@ export interface TranscribeInput {
 
 export async function transcribeWithSaaras(input: TranscribeInput) {
   const formData = new FormData();
-  formData.append("file", input.file, input.filename);
+  // Chrome MediaRecorder adds codec parameters that Saaras can reject.
+  // Keep the original container, bytes and filename on both upload and retry.
+  const baseType = input.file.type.split(";")[0].trim();
+  const audio = baseType && baseType !== input.file.type
+    ? input.file.slice(0, input.file.size, baseType)
+    : input.file;
+  formData.append("file", audio, input.filename);
   formData.append("model", SARVAM_MODELS.stt);
   formData.append("mode", "transcribe");
   if (input.languageCode && input.languageCode !== "unknown") {

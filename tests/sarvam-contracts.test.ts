@@ -5,13 +5,14 @@ import {
   NarrateRequestSchema,
 } from "@/lib/contracts";
 import {
-  REFERENCE_INTERVIEW_NOTE,
   REFERENCE_ROHAN_NOTE,
   formatClock,
   getTimeAwareGreeting,
 } from "@/lib/sample-data";
 import { validateEditionAgainstSources } from "@/lib/server/sarvam/edition";
 import { SarvamApiError } from "@/lib/server/sarvam/client";
+
+const REFERENCE_INTERVIEW_NOTE = "Papa, my interview moved from Monday to Wednesday. I will tell you how it went.";
 
 describe("Sarvam edition grounding validation", () => {
   it("accepts a valid edition citing only allowed source IDs", () => {

@@ -1,5 +1,67 @@
 # APNA — Session Handoff
 
+## PR 1 recording and live QA · 25 December 2026 IST · feature/updates
+
+Test and documentation checkpoint only. App code, dependency lock and V4 are unchanged from `56315b6`. PR #1 was open in draft and main was `7212da3` at the last GitHub check. The current demo is isolated to one tab. No database, deployment settings or secrets changed here.
+
+| Evidence | Result |
+| --- | --- |
+| Owner's Antigravity report on a clean local production build of `56315b6` with live Sarvam | EN and HI returned 200 for all three stories. A kept the visit possible and the ticket unconfirmed. B moved the interview from Monday to Wednesday with no A details. C kept Tuesday definite and Sunday possible. Hindi C had incorrect aggregate certainty (`tentative` instead of `mixed`). |
+| Provider audio in that report | Bulbul produced a 395,644-byte Hindi WAV in 15.48 s on one request. Saaras transcribed that WAV in 839 ms. Browser WebM acceptance by live Saaras is still open. |
+| Local Chromium 158, 390 × 844, synthetic mic, real MediaRecorder and Next production server, mocked Saaras | Recorded about five seconds. Browser sent `audio/webm;codecs=opus`. The serialized provider part was `audio/webm`, `note.webm`, `en-IN`, `saaras:v4`. All 85,441 bytes matched on the forced 400 and manual retry 200. ffprobe identified mono Opus at 48 kHz. The transcript populated and the original played after an edit. |
+| Hosting and device coverage | Antigravity reported the Sarvam variable present only in Production. Preview build success alone cannot confirm live APIs. Authenticated preview recording and physical phone checks remain untested. |
+
+Regression coverage in `tests/transcribe-mime.test.ts` runs the client helper through the actual route, serializes both multipart requests and checks Hindi locale, payload and manual retry with a mocked provider. No credentials are required. Local Node 24 checks passed with 52/52 Vitest cases, typecheck, lint (two existing font/logo warnings) and a production build (123 kB first load on Ghar).
+
+**Next check** — Match the deployed preview to the latest PR head. Use normal authenticated access and a trusted server-side configuration. Record one fictional sentence through the app in Chromium. Confirm the WebM request, live Saaras result, review, edit, recipient, Hindi playback and original replay. If Preview is unavailable, collect live local evidence on the same SHA and keep the hosted result open. Keep protection on and do not use automation bypasses. Record the device type separately. Verify the signed-out demo and previous healthy deployment before promotion.
+
+**Follow-up** — Improve conversational Hindi for weekday names and familiar foods. Check mixed certainty on unseen phrasings. The radio displays the certainty note, which retained both claims in this run. Measure time to first audio again during the next normal demo before attributing a cause. Private pairing and consent remain the next development milestone.
+
+Earlier entries below describe their own revisions.
+
+## PR 1 QA follow-up · 25 December 2026 IST · feature/updates
+
+Base `13e8ca8`. Production remains on `7212da3`. Keep this PR in draft while the new preview awaits a live recording. Older status entries are historical.
+
+- Optional script artifacts no longer discard good speech. A malformed headline uses the opening of the verified narration. Unsafe optional text is dropped. A separate Latin name next to a Hindi danda is valid. Numerals and punctuation alone do not establish language.
+- The editor has one extra 105B call in total, shared between 429/5xx backoff and output correction. Invalid credentials, exhausted credits and timeouts do not trigger automatic retries. Translation is prepared once before the editing loop.
+- If the spoken script remains unusable, the server can return a single checked Mayura translation with the original source ID. This requires valid source aliases, matching language metadata, correct script and a length within the edition limit. Radio names Mayura. No generated question or certainty note is reused. Invalid provenance still fails closed to the reviewed source in the app.
+- Client schema validation now loads in parallel with the first edition request. The V4 layout and controls remain unchanged.
+- Local verification on Node 24.24.0 and Linux: 51 Vitest tests passed, typecheck passed, lint had the two existing font and logo warnings. The production build passed with 123 kB initial JS on Ghar, down from 137 kB on the prior feature commit. The validator still downloads when needed.
+- Local Chromium with synthetic audio and mocked providers: verified the translation label through the Next route, correct source ID and no leaked follow-up. Rechecked mic capture, retry, denial, rapid language changes, original playback, Dadi reply, Papa preview and Ghar widths 360, 390, 430 and 1280. Actual provider behavior and physical devices remain untested on this revision.
+- Owner QA on the previous preview reported that the Sarvam key was production-only and preview authentication blocked live testing. For the next check, use a trusted preview with a scoped server-side key and normal authenticated access. No automation bypass or production changes. Supabase is unnecessary for this tab-only demo. Keep any local real-provider evidence separate from preview results.
+
+## Radio checkpoint · 25 December 2026 IST · feature/updates
+
+This is a tab-only demo. No private delivery, archive or real dialler is enabled. Prior entries are historical.
+
+- Base `29aaf1f`, microphone fix `15444ed` (Vercel check successful), then sync of main's README at `7212da3`. This checkpoint follows that sync. Production is unchanged by the feature branch. Use the latest branch SHA for preview verification.
+- Share, language change and retry now select one note. The cache includes viewer, recipient, family, parent, source, text and target locale. The initial labelled sample roundup is separate. Review requires a recipient, fixes the parent for replies and keeps manual edits on transcription retry. Selecting a person clears the player. Original clips are indexed by note ID. Sample role switching is not an access-control boundary.
+- The server maps compact aliases back to real IDs and permits one correction for invalid model output. No repeat translation on correction. Invalid responses fall back to reviewed text with a radio-only retry. Structural checks cannot guarantee factual accuracy. Verify mixed certainty by ear.
+- Dadi has Hindi recorder and review copy, including send only. Replies have no archive question. Calls uses the selected counterparty and stays preview-only. V4 brand, artwork, navigation and layout retained. Local time text waits for splash dismissal to avoid a server/browser hydration mismatch.
+- Reproduce locally with Node 24, `npm ci`, `npm run test`, `npm run typecheck`, `npm run lint`, `npm run build` then `npm start -- -H 127.0.0.1`. The repo's e2e script still requires separate Playwright tooling.
+- PASS on Linux, Node 24.24.0. 39/39 Vitest tests, typecheck, lint with the two existing font/logo warnings, Next build. Tests include MIME and byte preservation, alias failure, missing credentials, 429, offline, timeout, wrong language, changed audience, mixed claims and locale switching inputs.
+- PASS in local Chromium with simulated microphone and mocked API responses. A failed transcription preserved clip bytes and manual edits through retry. Denied mic left typing available. A stream granted after leaving was released. The interview note retained its ID through radio retry, rapid EN → HI → EN ignored stale output, one play started a synthetic WAV and switching to the original used one player. Papa appeared on Calls. The reduced-motion toast stayed inside the viewport and clear of the mini-player. Dadi A+ could reply to her selected source and send only without a saved question. Checked Ghar at 360, 390, 430 and 1280 px. No physical device or live provider claims.
+- UNTESTED on the new preview with real Sarvam. The feature alias redirected to Vercel SSO. Check that preview deployment matches the PR head. Keep protection enabled. No database writes or new environment variables. Supabase project access confirmed, app environment wiring still unverified.
+
+### Next acceptance check
+
+Use an authenticated preview of the exact branch SHA. Check the configuration boolean at `/api/health`. If enabled, use one fictional 5–8 second recording about a possible visit and an unconfirmed ticket. Confirm transcription, original replay after an edit, recipient, Hindi uncertainty, first play and Dadi reply. Type the unrelated Papa interview update, switch languages twice and confirm the correct date and call preview. Record platform, HTTP statuses, SHA and pass/fail only. Stop on missing configuration, auth failure, quota exhaustion or repeated errors. Never capture keys, cookies, signed URLs or private recordings.
+
+Next engineering milestone is private pairing, two independent sessions, a third excluded session, private audio and consent/revocation. Keep the signed-out demo isolated. Do not enable a private path until access tests pass. For a regression, revert the affected feature commit through a new commit. No database rollback is needed.
+
+## Microphone checkpoint · 25 December 2026 IST · feature/updates
+
+This section supersedes older status claims below. Keep the V4 visuals frozen.
+
+- Base `29aaf1f` includes CODEOWNERS. Production branch `7212da3` has two additional README changes. Both had successful Vercel checks. Public health reported Sarvam configured. This only proves configuration.
+- Mic upload: remove MIME parameters on the outbound Saaras file, preserving bytes, container, filename and language. No change to playback or route validation.
+- PASS on Node 24.24.0, Linux: baseline 17 tests, typecheck, lint (two existing font/logo warnings), Next build. Before the change the new WebM/Opus test failed. After the change 24/24 tests including MP4, AAC, Ogg, WAV and a binary retry passed, as did typecheck and targeted lint. Provider mocked. UNTESTED on physical phones and live preview.
+- Supabase read-only inventory: project healthy, publishable key available. Zero public tables, migrations, buckets or public/storage policies. No database changes. No local credentials here. Preview and production Supabase variables and Auth settings unverified. Demo remains tab-only.
+- Next: verify preview with a fictional mic clip, guard cancellation and edits, then isolate note selection and fix wrong-person Calls. Do not promote an unverified preview.
+
+## Historical notes
+
 ## Date & Session
 - **Date:** Dec 25, 2026 (Asia/Kolkata) — Day 1 Kickoff
 - **Primary tool:** Antigravity

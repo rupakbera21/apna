@@ -14,8 +14,11 @@ import type {
   ActorId,
   FamilyNote,
   StoredEdition,
+  SupportedLocale,
 } from "@/lib/contracts";
-import { base64ToBlobUrl, extensionForMimeType } from "@/lib/audio";
+import { otherPerson, reviewedEdition, selectEdition, visibleNotes } from "@/lib/selection";
+import { transcribeClip } from "@/lib/transcription";
+import { base64ToBlobUrl } from "@/lib/audio";
 import {
   SANDBOX_FAMILY_ID,
   SANDBOX_FAMILY_NAME,
@@ -65,11 +68,14 @@ export function ApnaApp() {
     createInitialSampleEdition()
   );
   const [draft, setDraft] = useState<DraftCapture | null>(null);
-  const [latestOriginalUrl, setLatestOriginalUrl] = useState<string | null>(
-    null
-  );
-  const [latestOriginalAuthorId, setLatestOriginalAuthorId] =
-    useState<ActorId | null>(null);
+  const clips = useRef(new Map<string, string>());
+  const latestOriginalUrl = clips.current.get(edition.sourceIds[0]);
+  const retryRef = useRef<AbortController | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const sending = useRef(false);
+  const autoplayRef = useRef<string | null>(null);
+  const [pendingLanguage, setPendingLanguage] = useState<SupportedLocale | null>(null);
+  const [retryLanguage, setRetryLanguage] = useState<SupportedLocale | null>(null);
   const [replyParentNoteId, setReplyParentNoteId] = useState<string | null>(
     null
   );
@@ -78,7 +84,7 @@ export function ApnaApp() {
   );
 
   // Stale-request & tab-local edition cache guards (keyed by note revisions + target locale)
-  const editionReqSeqRef = useRef(0);
+  const editionController = useRef<AbortController | null>(null);
   const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
   const narrationReqSeqRef = useRef(0);
 
@@ -93,8 +99,6 @@ export function ApnaApp() {
   const [duration, setDuration] = useState(12);
   const [miniDismissed, setMiniDismissed] = useState(false);
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState<string | null>(null);
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
   const [narrationError, setNarrationError] = useState<string | null>(null);
   const [sarvamConfigured, setSarvamConfigured] = useState<boolean | null>(
@@ -153,6 +157,14 @@ export function ApnaApp() {
   }, []);
 
   const currentMember = SHARMA_MEMBERS[activeActor];
+  useEffect(() => {
+    const originals = clips.current;
+    return () => {
+      retryRef.current?.abort();
+      editionController.current?.abort();
+      for (const url of originals.values()) URL.revokeObjectURL(url);
+    };
+  }, []);
   const activeAudioUrl =
     activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl;
 
@@ -182,6 +194,11 @@ export function ApnaApp() {
   const navigateTo = useCallback(
     (next: ActiveScreen, mode: TransitionMode) => {
       // Never let recording and radio playback compete for audio
+      if (next === "record" || (next !== "radio" && !sharedAudioRef.current)) {
+        narrationReqSeqRef.current += 1;
+        autoplayRef.current = null;
+        setIsGeneratingAudio(false);
+      }
       if (next === "record") {
         pauseSharedAudio();
       }
@@ -212,10 +229,10 @@ export function ApnaApp() {
           mimeType?: string;
           error?: string;
         };
+        if (reqId !== narrationReqSeqRef.current) return;
         if (!res.ok || !payload.audioBase64) {
           setNarrationError(
-            payload.error ??
-              "Spoken voice is unavailable right now. You can read the bulletin text below."
+            languageCode === "hi-IN" ? "आवाज़ उपलब्ध नहीं है। आप नीचे पढ़ सकते हैं।" : "Audio unavailable. Read below or try play again."
           );
           return;
         }
@@ -223,6 +240,7 @@ export function ApnaApp() {
           payload.audioBase64,
           payload.mimeType ?? "audio/wav"
         );
+        autoplayRef.current = nextUrl;
         setNarrationAudioUrl((prev) => {
           if (prev) URL.revokeObjectURL(prev);
           return nextUrl;
@@ -235,7 +253,7 @@ export function ApnaApp() {
       } catch {
         if (reqId !== narrationReqSeqRef.current) return;
         setNarrationError(
-          "Could not reach narration service. Your bulletin text is still ready."
+          languageCode === "hi-IN" ? "आवाज़ उपलब्ध नहीं है। नीचे संदेश पढ़ें।" : "Audio unavailable. Read below or try play again."
         );
       } finally {
         if (reqId === narrationReqSeqRef.current) {
@@ -247,6 +265,7 @@ export function ApnaApp() {
   );
 
   const toggleSharedPlay = useCallback(() => {
+    if (pendingLanguage || isGeneratingAudio) return;
     if (!activeAudioUrl) {
       if (activeAudioSource === "narration") {
         void requestNarration(edition.spokenScript, edition.languageCode);
@@ -269,7 +288,7 @@ export function ApnaApp() {
         })
         .catch(() => setIsPlaying(false));
     }
-  }, [activeAudioSource, activeAudioUrl, edition.languageCode, edition.spokenScript, isPlaying, requestNarration]);
+  }, [pendingLanguage, isGeneratingAudio, activeAudioSource, activeAudioUrl, edition.languageCode, edition.spokenScript, isPlaying, requestNarration]);
 
   const handleSeek = useCallback((time: number) => {
     const el = sharedAudioRef.current;
@@ -303,7 +322,18 @@ export function ApnaApp() {
     setIsPlaying(false);
     setIsCompleted(false);
     setCurrentTime(0);
-  }, [activeAudioUrl]);
+    if (el && activeAudioUrl && autoplayRef.current === activeAudioUrl) {
+      autoplayRef.current = null;
+      const id = narrationReqSeqRef.current;
+      void el.play().then(() => {
+        if (id === narrationReqSeqRef.current && !el.paused) setIsPlaying(true);
+      }).catch(() => {
+        if (id === narrationReqSeqRef.current) setNarrationError(
+          edition.languageCode === "hi-IN" ? "सुनने के लिए प्ले दबाएँ।" : "Audio ready. Tap play to listen."
+        );
+      });
+    }
+  }, [activeAudioUrl, edition.languageCode]);
 
   // Global keyboard shortcuts (avoid conflicts with text inputs & open sheets)
   useEffect(() => {
@@ -324,7 +354,9 @@ export function ApnaApp() {
         e.preventDefault();
         toggleSharedPlay();
       } else if (e.key === "Escape") {
-        if (screen === "review") {
+        if (screen === "review" && !retrying) {
+          if (draft?.audioUrl) URL.revokeObjectURL(draft.audioUrl);
+          setDraft(null);
           navigateTo("record", "back");
         } else if (screen === "radio" || screen === "record") {
           navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back");
@@ -335,6 +367,8 @@ export function ApnaApp() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activeActor,
+    draft,
+    retrying,
     callSheetTarget,
     navigateTo,
     resetSheetOpen,
@@ -343,275 +377,158 @@ export function ApnaApp() {
     toggleSharedPlay,
   ]);
 
-  const handleRetryTranscribe = async () => {
-    if (!draft?.blob) return;
-    setDraft((prev) => (prev ? { ...prev, transcribeError: undefined } : prev));
-    try {
-      const formData = new FormData();
-      const ext = extensionForMimeType(draft.mimeType);
-      formData.append("file", draft.blob, `note.${ext}`);
-      formData.append("language_code", draft.languageCode);
+  const discardDraft = () => {
+    if (draft?.audioUrl) URL.revokeObjectURL(draft.audioUrl);
+    setDraft(null);
+    navigateTo("record", "back");
+  };
 
-      const res = await fetch("/api/notes/transcribe", {
-        method: "POST",
-        body: formData,
-      });
-      const payload = (await res.json()) as {
-        transcript?: string;
-        languageCode?: string;
-        modelId?: string;
-        isLive?: boolean;
-        error?: string;
-      };
-      if (!res.ok || typeof payload.transcript !== "string") {
-        setDraft((prev) =>
-          prev
-            ? {
-                ...prev,
-                transcribeError:
-                  payload.error ??
-                  "Transcription still unavailable. You can type your words below.",
-              }
-            : prev
-        );
-        return;
+  const handleRetryTranscribe = async () => {
+    if (!draft?.blob || retryRef.current) return;
+    const controller = new AbortController();
+    retryRef.current = controller;
+    setRetrying(true);
+    setDraft({ ...draft, transcribeError: undefined });
+    const result = await transcribeClip(draft.blob, draft.languageCode, controller.signal);
+    if (controller.signal.aborted) return;
+    retryRef.current = null;
+    setRetrying(false);
+    setDraft(prev => prev?.blob === draft.blob ? { ...prev, ...result } : prev);
+  };
+
+  const clearPlayer = () => {
+    editionController.current?.abort();
+    narrationReqSeqRef.current += 1;
+    autoplayRef.current = null;
+    pauseSharedAudio();
+    setIsGeneratingAudio(false);
+    setDuration(12);
+    setPendingLanguage(null);
+    setRetryLanguage(null);
+    setNarrationError(null);
+    if (narrationAudioUrl) URL.revokeObjectURL(narrationAudioUrl);
+    setNarrationAudioUrl(null);
+    setActiveAudioSource("narration");
+  };
+
+  const showEdition = async (source: FamilyNote, target: SupportedLocale) => {
+    const { key, request } = selectEdition(source, activeActor, target);
+    clearPlayer();
+    const controller = new AbortController();
+    editionController.current = controller;
+    const cached = editionCacheRef.current.get(key);
+    if (cached) {
+      setEdition(cached);
+      return;
+    }
+    setPendingLanguage(target);
+    setEdition(reviewedEdition(source));
+    try {
+      // Load validation alongside the request, keeping Zod off the initial Ghar bundle.
+      const [res, { StoredEditionSchema }] = await Promise.all([
+        fetch("/api/edition", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          signal: controller.signal, body: JSON.stringify(request),
+        }),
+        import("@/lib/contracts"),
+      ]);
+      const next = StoredEditionSchema.parse(await res.json());
+      if (controller.signal.aborted) return;
+      if (!res.ok || next.familyId !== source.familyId || next.sourceIds.length !== 1 ||
+          next.sourceIds[0] !== source.id || next.languageCode !== target) {
+        throw new Error("Unmatched edition");
       }
-      setDraft((prev) =>
-        prev
-          ? {
-              ...prev,
-              transcript: payload.transcript ?? "",
-              originalTranscript: payload.transcript ?? "",
-              isLiveTranscript: Boolean(payload.isLive),
-              sttModelId: payload.modelId,
-              transcribeError: undefined,
-            }
-          : prev
-      );
+      next.speakerId = source.authorId;
+      next.speaker = target === "hi-IN" ? SHARMA_MEMBERS[source.authorId].hindiName : source.authorName;
+      editionCacheRef.current.set(key, next);
+      setEdition(next);
+      setAnnouncement(target === "hi-IN" ? "खबरें तैयार हैं।" : "Family radio ready.");
     } catch {
-      setDraft((prev) =>
-        prev
-          ? {
-              ...prev,
-              transcribeError: "Network error while retrying transcription.",
-            }
-          : prev
-      );
+      if (controller.signal.aborted) return;
+      setRetryLanguage(target);
+    } finally {
+      if (!controller.signal.aborted) setPendingLanguage(null);
     }
   };
 
-  const handleShareNote = async (editedTranscript: string) => {
-    if (!draft || isSubmitting) return;
-    setIsSubmitting(true);
-    setSubmitError(null);
-
-    const newNoteId = `note-${Date.now()}`;
+  const handleShareNote = (editedTranscript: string, recipientId: ActorId) => {
+    if (!draft || sending.current || retryRef.current || activeActor === recipientId) return;
+    sending.current = true;
     const newNote: FamilyNote = {
-      id: newNoteId,
+      id: crypto.randomUUID(),
       familyId: SANDBOX_FAMILY_ID,
       authorId: activeActor,
       authorName: currentMember.name,
-      locale: draft.languageCode,
+      recipientId,
+      locale: /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
+        ? "hi-IN" : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
+          ? "en-IN" : draft.languageCode,
       transcript: editedTranscript,
       originalTranscript: draft.originalTranscript || editedTranscript,
-      edited:
-        Boolean(draft.originalTranscript) &&
-        editedTranscript !== draft.originalTranscript,
+      edited: Boolean(draft.originalTranscript) && editedTranscript !== draft.originalTranscript,
       durationSec: draft.durationSec,
       createdAt: new Date().toISOString(),
       parentNoteId: replyParentNoteId ?? undefined,
       isSample: draft.source === "sample",
       source: draft.source,
-      summaryLine:
-        editedTranscript.length > 56
-          ? `${editedTranscript.slice(0, 56).trim()}…`
-          : editedTranscript,
-      clientRequestId: `req-${Date.now()}`,
+      summaryLine: editedTranscript.length > 56 ? editedTranscript.slice(0, 56).trim() + "…" : editedTranscript,
+      clientRequestId: crypto.randomUUID(),
     };
-
-    const updatedNotes = [newNote, ...notes].slice(0, 12);
-    setNotes(updatedNotes);
-    setReplyParentNoteId(null);
-    if (draft.audioUrl) {
-      setLatestOriginalUrl(draft.audioUrl);
-      setLatestOriginalAuthorId(activeActor);
-    } else {
-      setLatestOriginalUrl(null);
-      setLatestOriginalAuthorId(null);
+    if (draft.audioUrl) clips.current.set(newNote.id, draft.audioUrl);
+    const retained = notes.filter(n => !n.id.startsWith("note-sample-")).slice(0, 11);
+    retained.push(...notes.filter(n => n.id.startsWith("note-sample-")));
+    for (const expired of notes.filter(n => !retained.includes(n))) {
+      const url = clips.current.get(expired.id);
+      if (url) URL.revokeObjectURL(url);
+      clips.current.delete(expired.id);
     }
-    narrationReqSeqRef.current += 1;
-    setNarrationAudioUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
-    setActiveAudioSource("narration");
-
-    // Invalidate cached editions when a new note arrives
+    setNotes([newNote, ...retained]);
+    setDraft(null);
+    setReplyParentNoteId(null);
     editionCacheRef.current.clear();
+    setAnnouncement(activeActor === "dadi" ? "जवाब इस टैब में है" : "Added to this demo tab");
+    navigateTo("radio", "forward");
+    void showEdition(newNote, currentMember.locale);
+  };
 
-    const contextNotes = updatedNotes.slice(0, 3).map((n) => ({
-      id: n.id,
-      authorId: n.authorId,
-      authorName: n.authorName,
-      locale: n.locale,
-      transcript: n.transcript,
-      createdAt: n.createdAt,
-    }));
+  const inbox = visibleNotes(notes, activeActor);
+  const latestNote = inbox.find(n => n.id === edition.sourceIds[0]);
+  const recipient = latestNote && otherPerson(latestNote, activeActor);
+  const contact = recipient && SHARMA_MEMBERS[recipient];
+  const replyParent = inbox.find(n => n.id === replyParentNoteId);
+  const incoming = latestNote && latestNote.authorId !== activeActor ? latestNote : inbox.find(n => n.authorId !== activeActor);
+  const question = latestNote?.parentNoteId ? undefined : edition.suggestedQuestion?.trim();
 
-    const cacheKey = `${currentMember.locale}:${contextNotes
-      .map((n) => `${n.id}:${n.transcript}`)
-      .join("|")}`;
-    const reqId = ++editionReqSeqRef.current;
+  const openNote = (note: FamilyNote) => {
+    navigateTo("radio", "forward");
+    void showEdition(note, currentMember.locale);
+  };
 
-    try {
-      const res = await fetch("/api/edition", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          familyId: SANDBOX_FAMILY_ID,
-          targetLanguage: currentMember.locale,
-          notes: contextNotes,
-        }),
-      });
-      if (reqId !== editionReqSeqRef.current) return;
-      const payload = (await res.json()) as StoredEdition & { error?: string };
-
-      if (res.ok && payload.spokenScript) {
-        const nextEdition: StoredEdition = {
-          ...payload,
-          speakerId: payload.speakerId ?? activeActor,
-          isLiveModel: true,
-          isLiveAudio: false,
-        };
-        editionCacheRef.current.set(cacheKey, nextEdition);
-        setEdition(nextEdition);
-        setNarrationError(null);
-      } else {
-        setEdition({
-          id: `edition-local-${Date.now()}`,
-          familyId: SANDBOX_FAMILY_ID,
-          headline: newNote.summaryLine ?? "New family update",
-          spokenScript: editedTranscript,
-          speaker: currentMember.name,
-          speakerId: activeActor,
-          certainty: /\b(might|maybe|not confirmed|pending|शायद|पक्का नहीं)\b/i.test(
-            editedTranscript
-          )
-            ? "tentative"
-            : "confirmed",
-          certaintyNote:
-            payload.error ??
-            "Showing your reviewed note directly while live radio edition is offline.",
-          sourceIds: [newNote.id],
-          languageCode: draft.languageCode,
-          sourceRevisions: [newNote.id],
-          createdAt: new Date().toISOString(),
-          isLiveModel: false,
-          isLiveAudio: false,
-        });
-        setNarrationError(payload.error ?? null);
-      }
-      setToastMsg("Shared to Family Radio");
-      setAnnouncement("Your update was shared to Family Radio.");
+  const openSelected = () => {
+    if (latestNote && edition.noteTextFallback && !pendingLanguage && !retryLanguage && !activeAudioUrl) {
+      openNote(latestNote);
+    } else {
       navigateTo("radio", "forward");
-    } catch {
-      setSubmitError(
-        "Could not generate the radio edition. Your note is saved in this tab—retry or open it directly."
-      );
-    } finally {
-      setIsSubmitting(false);
     }
   };
 
-  const handleSwitchLanguage = useCallback(
-    async (targetLanguage: "en-IN" | "hi-IN") => {
-      const contextNotes = notes.slice(0, 3).map((n) => ({
-        id: n.id,
-        authorId: n.authorId,
-        authorName: n.authorName,
-        locale: n.locale,
-        transcript: n.transcript,
-        createdAt: n.createdAt,
-      }));
-      const cacheKey = `${targetLanguage}:${contextNotes
-        .map((n) => `${n.id}:${n.transcript}`)
-        .join("|")}`;
-
-      const cached = editionCacheRef.current.get(cacheKey);
-      if (cached) {
-        pauseSharedAudio();
-        narrationReqSeqRef.current += 1;
-        setNarrationAudioUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return null;
-        });
-        setEdition(cached);
-        setNarrationError(null);
-        setAnnouncement(
-          targetLanguage === "hi-IN"
-            ? "Hindi edition ready."
-            : "English edition ready."
-        );
-        return;
-      }
-
-      const reqId = ++editionReqSeqRef.current;
-      setNarrationError(null);
-      setIsGeneratingAudio(true);
-
-      try {
-        const res = await fetch("/api/edition", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            familyId: SANDBOX_FAMILY_ID,
-            targetLanguage,
-            notes: contextNotes,
-          }),
-        });
-        if (reqId !== editionReqSeqRef.current) return;
-        const payload = (await res.json()) as StoredEdition & {
-          error?: string;
-        };
-        if (res.ok && payload.spokenScript) {
-          pauseSharedAudio();
-          narrationReqSeqRef.current += 1;
-          setNarrationAudioUrl((prev) => {
-            if (prev) URL.revokeObjectURL(prev);
-            return null;
-          });
-          const nextEdition: StoredEdition = {
-            ...payload,
-            isLiveModel: true,
-            isLiveAudio: false,
-          };
-          editionCacheRef.current.set(cacheKey, nextEdition);
-          setEdition(nextEdition);
-          setAnnouncement(
-            targetLanguage === "hi-IN"
-              ? "Hindi edition ready."
-              : "English edition ready."
-          );
-        } else {
-          // NEVER relabel old text to the failed target language!
-          setNarrationError(
-            payload.error ??
-              "Could not switch language right now. Showing your previous edition."
-          );
-        }
-      } catch {
-        if (reqId !== editionReqSeqRef.current) return;
-        setNarrationError(
-          "Network error switching language. Showing your previous edition."
-        );
-      } finally {
-        if (reqId === editionReqSeqRef.current) {
-          setIsGeneratingAudio(false);
-        }
-      }
-    },
-    [notes, pauseSharedAudio]
-  );
+  const changeActor = (actor: ActorId) => {
+    clearPlayer();
+    setReplyParentNoteId(null);
+    const allowed = visibleNotes(notes, actor);
+    const source = actor === "dadi"
+      ? allowed.find(n => n.authorId !== actor) ?? allowed[0]
+      : allowed[0];
+    if (source) {
+      const { key } = selectEdition(source, actor, SHARMA_MEMBERS[actor].locale);
+      setEdition(editionCacheRef.current.get(key) ?? reviewedEdition(source));
+    } else {
+      setEdition(createInitialSampleEdition());
+    }
+    setActiveActor(actor);
+    setToastMsg(null);
+    navigateTo(actor === "dadi" ? "dadi-home" : "ghar", "tab");
+  };
 
   const handleNav = (tab: NavTab) => {
     if (tab === "ghar") {
@@ -630,19 +547,13 @@ export function ApnaApp() {
   };
 
   const confirmResetSampleData = () => {
-    pauseSharedAudio();
-    editionReqSeqRef.current += 1;
-    narrationReqSeqRef.current += 1;
+    clearPlayer();
+    for (const url of clips.current.values()) URL.revokeObjectURL(url);
+    clips.current.clear();
     editionCacheRef.current.clear();
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());
-    setLatestOriginalUrl(null);
-    setLatestOriginalAuthorId(null);
     setReplyParentNoteId(null);
-    setNarrationAudioUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
     setActiveActor("rohan");
     setResetSheetOpen(false);
     setToastMsg("Sample family reset");
@@ -672,19 +583,14 @@ export function ApnaApp() {
     ) ??
     currentMember;
 
-  const hasMatchingOriginalAudio =
-    Boolean(latestOriginalUrl) &&
-    latestOriginalAuthorId !== null &&
-    editionSpeakerMember.id === latestOriginalAuthorId;
-
-  const latestNote = notes[0];
+  const hasMatchingOriginalAudio = Boolean(latestNote && latestOriginalUrl);
   const heroSubtitle = edition.headline || latestNote?.summaryLine || "";
 
   const renderGhar = () => {
-    const recentNotes = notes.slice(1, 3);
-    const activeDurationLabel = latestNote
+    const recentNotes = inbox.filter(n => n.id !== latestNote?.id).slice(0, 2);
+    const activeDurationLabel = latestNote?.durationSec
       ? `0:${String(latestNote.durationSec).padStart(2, "0")}`
-      : "0:12";
+      : "Text";
 
     const homeAnimClass = hasPlayedHomeEntranceRef.current
       ? getTransitionClass("apna-trans-tab")
@@ -748,15 +654,15 @@ export function ApnaApp() {
             aria-label="Open family settings"
             onClick={() => navigateTo("family", "tab")}
           >
-            <span className="apna-family-label">{SANDBOX_FAMILY_NAME}</span>
+            <span className="apna-family-label">{SANDBOX_FAMILY_NAME} · Demo</span>
             <FamilyAvatar member={currentMember} size={40} />
           </button>
         </header>
 
         <section className="apna-greeting-block">
-          <p className="apna-kicker">{formatDisplayDate()}</p>
+          <p className="apna-kicker">{!showSplash && formatDisplayDate()}</p>
           <h1 className="apna-heading">
-            {getTimeAwareGreeting(
+            {!showSplash && getTimeAwareGreeting(
               currentMember.name,
               currentMember.hindiName,
               currentMember.locale
@@ -789,7 +695,7 @@ export function ApnaApp() {
                 ? "Family radio is playing, tap to expand player"
                 : `Listen to Family Radio, ${activeDurationLabel}`
             }
-            onClick={() => navigateTo("radio", "forward")}
+            onClick={openSelected}
           >
             {isPlaying ? (
               <>
@@ -829,12 +735,11 @@ export function ApnaApp() {
               className="apna-person-row"
               onClick={() => navigateTo("calls", "forward")}
             >
-              <FamilyAvatar member={SHARMA_MEMBERS.dadi} size={50} />
+              {contact && <FamilyAvatar member={contact} size={50} />}
               <div className="apna-person-body">
-                <p className="apna-person-name">Dadi</p>
+                <p className="apna-person-name">{contact?.name ?? "Family"}</p>
                 <p className="apna-person-text">
-                  {edition.suggestedQuestion ??
-                    "When does the masala go in the mango pickle?"}
+                  {question || "No open question for this note."}
                 </p>
               </div>
               <ChevronRight size={18} className="apna-chevron" />
@@ -848,7 +753,7 @@ export function ApnaApp() {
           </div>
 
           <div className="apna-row-list">
-            {(recentNotes.length > 0 ? recentNotes : notes.slice(0, 2)).map(
+            {recentNotes.map(
               (note) => {
                 const author =
                   SHARMA_MEMBERS[note.authorId] ?? SHARMA_MEMBERS.rohan;
@@ -857,14 +762,14 @@ export function ApnaApp() {
                     key={note.id}
                     type="button"
                     className="apna-person-row"
-                    onClick={() => navigateTo("radio", "forward")}
+                    onClick={() => openNote(note)}
                   >
                     <FamilyAvatar member={author} size={50} />
                     <div className="apna-person-body">
                       <div className="apna-person-head">
                         <p className="apna-person-name">{note.authorName}</p>
                         <span className="apna-person-time">
-                          {formatRelativeNoteTime(note.createdAt)}
+                          {!showSplash && formatRelativeNoteTime(note.createdAt)}
                         </span>
                       </div>
                       <p className="apna-person-text">
@@ -925,8 +830,7 @@ export function ApnaApp() {
             className="apna-btn-danger-link"
             style={{ padding: "6px 10px" }}
             onClick={() => {
-              setActiveActor("rohan");
-              navigateTo("ghar", "back");
+              changeActor("rohan");
             }}
           >
             <X size={18} />
@@ -959,12 +863,8 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn primary"
-          onClick={() => {
-            navigateTo("radio", "forward");
-            if (edition.languageCode !== "hi-IN") {
-              void handleSwitchLanguage("hi-IN");
-            }
-          }}
+          disabled={!incoming}
+          onClick={() => incoming && openNote(incoming)}
         >
           <Play size={22} fill="currentColor" />
           खबरें सुनें
@@ -973,8 +873,9 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn outline"
+          disabled={!incoming}
           onClick={() => {
-            setReplyParentNoteId(notes[0]?.id ?? null);
+            setReplyParentNoteId(incoming?.id ?? null);
             navigateTo("record", "forward");
           }}
         >
@@ -985,15 +886,16 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn outline"
-          onClick={() => setCallSheetTarget("Rohan")}
+          disabled={!incoming}
+          onClick={() => incoming && setCallSheetTarget(SHARMA_MEMBERS[incoming.authorId].hindiName)}
         >
           <Phone size={22} />
-          रोहन को फ़ोन करें
+          {incoming && SHARMA_MEMBERS[incoming.authorId].hindiName} को फ़ोन करें
         </button>
       </div>
 
       <p className="apna-muted apna-hindi" style={{ fontSize: "15px" }}>
-        रोहन ने आपके लिए एक संदेश भेजा है।
+        {incoming ? `${SHARMA_MEMBERS[incoming.authorId].hindiName} का संदेश · डेमो` : "अभी कोई संदेश नहीं है।"}
       </p>
     </div>
   );
@@ -1023,7 +925,7 @@ export function ApnaApp() {
           type="button"
           className="apna-btn-primary"
           style={{ marginTop: "8px", maxWidth: "240px" }}
-          onClick={() => navigateTo("record", "forward")}
+          onClick={() => { setReplyParentNoteId(null); navigateTo("record", "forward"); }}
         >
           <Mic size={18} />
           Record a story
@@ -1047,14 +949,12 @@ export function ApnaApp() {
         className="apna-empty-card"
         style={{ justifyContent: "flex-start", paddingTop: "12px" }}
       >
-        <FamilyAvatar member={SHARMA_MEMBERS.dadi} size={74} />
+        {contact && <FamilyAvatar member={contact} size={74} />}
         <h2 className="apna-empty-title">
-          {edition.suggestedQuestion ??
-            "When does the masala go in the mango pickle?"}
+          {question || "No open question for this note."}
         </h2>
         <p className="apna-empty-body">
-          A gentle question saved from your family’s latest note for your next
-          real call with Dadi.
+          {contact ? `From ${latestNote?.authorName}’s update · For your call with ${contact.name}` : "Choose a note with a recipient first."}
         </p>
         <div
           style={{
@@ -1067,15 +967,16 @@ export function ApnaApp() {
           <button
             type="button"
             className="apna-btn-primary"
-            onClick={() => setCallSheetTarget("Dadi")}
+            disabled={!contact}
+            onClick={() => contact && setCallSheetTarget(contact.name)}
           >
             <Phone size={18} />
-            Call Dadi (preview)
+            Call {contact?.name ?? "family"} (preview)
           </button>
           <button
             type="button"
             className="apna-btn-secondary"
-            onClick={() => navigateTo("radio", "forward")}
+            onClick={openSelected}
           >
             <Play size={16} />
             Listen to Family Radio
@@ -1109,9 +1010,7 @@ export function ApnaApp() {
               type="button"
               className="apna-person-row"
               onClick={() => {
-                setActiveActor(id);
-                setToastMsg(`Viewing as ${m.name}`);
-                navigateTo(id === "dadi" ? "dadi-home" : "ghar", "tab");
+                changeActor(id);
               }}
             >
               <FamilyAvatar member={m} size={48} />
@@ -1167,18 +1066,19 @@ export function ApnaApp() {
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
       <div className="apna-desktop-layout">
-        <main className="apna-shell">
+        <main className={activeActor === "dadi" && dadiLargeText ? "apna-shell apna-dadi-large" : "apna-shell"}>
           {screen === "ghar" && renderGhar()}
           {screen === "dadi-home" && renderDadiHome()}
           {screen === "record" && (
             <RecordView
+              replyTo={replyParent && SHARMA_MEMBERS[replyParent.authorId]}
               member={currentMember}
               onBack={() =>
                 navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back")
               }
               onComplete={(captured) => {
                 setDraft(captured);
-                setSubmitError(null);
+                sending.current = false;
                 navigateTo("review", "forward");
               }}
             />
@@ -1187,12 +1087,12 @@ export function ApnaApp() {
             <ReviewView
               member={currentMember}
               draft={draft}
-              isSubmitting={isSubmitting}
-              submitError={submitError}
-              onBack={() => navigateTo("record", "back")}
-              onRecordAgain={() => navigateTo("record", "back")}
+              replyTo={replyParent?.authorId}
+              retrying={retrying}
+              onBack={discardDraft}
+              onRecordAgain={discardDraft}
               onRetryTranscribe={() => void handleRetryTranscribe()}
-              onShare={(editedText) => void handleShareNote(editedText)}
+              onShare={handleShareNote}
             />
           )}
           {screen === "radio" && (
@@ -1211,8 +1111,15 @@ export function ApnaApp() {
               onBack={() =>
                 navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back")
               }
-              onSwitchLanguage={(lang) => void handleSwitchLanguage(lang)}
+              pendingLanguage={pendingLanguage}
+              retryLanguage={retryLanguage}
+              sample={Boolean(latestNote?.isSample)}
+              canReply={Boolean(latestNote && latestNote.authorId !== activeActor)}
+              onSwitchLanguage={(lang) => latestNote && void showEdition(latestNote, lang)}
               onToggleSource={() => {
+                narrationReqSeqRef.current += 1;
+                setIsGeneratingAudio(false);
+                setNarrationError(null);
                 pauseSharedAudio();
                 setActiveAudioSource((prev) =>
                   prev === "original" ? "narration" : "original"
@@ -1222,7 +1129,8 @@ export function ApnaApp() {
               onSeek={handleSeek}
               onReplay={handleReplay}
               onReply={() => {
-                setReplyParentNoteId(edition.sourceIds[0] ?? notes[0]?.id ?? null);
+                if (!latestNote || latestNote.authorId === activeActor) return;
+                setReplyParentNoteId(latestNote.id);
                 navigateTo("record", "forward");
               }}
             />
@@ -1265,7 +1173,7 @@ export function ApnaApp() {
         </main>
 
         {/* Quiet desktop companion rail (visible >= 960px) */}
-        <aside className="apna-desktop-rail" aria-label="Sharma family overview">
+        <aside inert={screen === "record" || screen === "review"} className="apna-desktop-rail" aria-label="Sharma family overview">
           {latestNote && (
             <div className="apna-rail-card">
               <div
@@ -1285,10 +1193,10 @@ export function ApnaApp() {
                   />
                   <div>
                     <p className="apna-person-name" style={{ fontSize: "14px" }}>
-                      Latest from {latestNote.authorName}
+                      Note from {latestNote.authorName}
                     </p>
                     <p className="apna-muted" style={{ fontSize: "12px" }}>
-                      {formatRelativeNoteTime(latestNote.createdAt)} ·{" "}
+                      {!showSplash && formatRelativeNoteTime(latestNote.createdAt)} ·{" "}
                       {latestNote.locale === "hi-IN" ? "Hindi" : "English"}
                     </p>
                   </div>
@@ -1299,7 +1207,7 @@ export function ApnaApp() {
                 type="button"
                 className="apna-btn-secondary"
                 style={{ minHeight: "44px", fontSize: "14px" }}
-                onClick={() => navigateTo("radio", "forward")}
+                onClick={openSelected}
               >
                 <Play size={15} fill="currentColor" />
                 Open in Family Radio
@@ -1320,9 +1228,7 @@ export function ApnaApp() {
                     className="apna-person-row"
                     style={{ minHeight: "56px", padding: "8px 6px" }}
                     onClick={() => {
-                      setActiveActor(id);
-                      setToastMsg(`Viewing as ${m.name}`);
-                      navigateTo(id === "dadi" ? "dadi-home" : "ghar", "tab");
+                      changeActor(id);
                     }}
                   >
                     <FamilyAvatar member={m} size={38} />

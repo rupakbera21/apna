@@ -75,7 +75,7 @@ function parseRetryAfter(headerValue: string | null): number | undefined {
 export async function sarvamFetch(
   path: string,
   init: RequestInit,
-  options: { timeoutMs?: number; maxRetries?: number } = {}
+  options: { timeoutMs?: number; maxRetries?: number; onRetry?: () => void } = {}
 ): Promise<Response> {
   const apiKey = getSarvamApiKey();
   const timeoutMs = options.timeoutMs ?? 25_000;
@@ -124,6 +124,7 @@ export async function sarvamFetch(
       if (res.status === 429) {
         const retryAfterSec = parseRetryAfter(res.headers.get("retry-after"));
         if (attempt < maxRetries) {
+          options.onRetry?.();
           attempt += 1;
           await new Promise((resolve) =>
             setTimeout(resolve, (retryAfterSec ?? 1.5) * 1000)
@@ -141,6 +142,7 @@ export async function sarvamFetch(
 
       if (res.status >= 500) {
         if (attempt < maxRetries) {
+          options.onRetry?.();
           attempt += 1;
           await new Promise((resolve) => setTimeout(resolve, 600 * attempt));
           continue;

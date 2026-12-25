@@ -2,41 +2,44 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Pause, Play, RefreshCw, Send, Users } from "lucide-react";
-import type { FamilyMember } from "@/lib/contracts";
-import { SANDBOX_FAMILY_NAME, formatClock } from "@/lib/sample-data";
+import type { ActorId, FamilyMember } from "@/lib/contracts";
+import { SHARMA_MEMBERS, formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
+import { suggestedRecipient } from "@/lib/selection";
 import type { DraftCapture } from "./RecordView";
 
 interface ReviewViewProps {
   member: FamilyMember;
   draft: DraftCapture;
-  isSubmitting: boolean;
-  submitError: string | null;
+  replyTo?: ActorId;
+  retrying: boolean;
   onBack: () => void;
   onRecordAgain: () => void;
   onRetryTranscribe: () => void;
-  onShare: (editedTranscript: string) => void;
+  onShare: (editedTranscript: string, recipient: ActorId) => void;
 }
 
 export function ReviewView({
   member,
   draft,
-  isSubmitting,
-  submitError,
+  replyTo,
+  retrying,
   onBack,
   onRecordAgain,
   onRetryTranscribe,
   onShare,
 }: ReviewViewProps) {
-  const [text, setText] = useState(draft.transcript);
+  const hindi = member.locale === "hi-IN";
+  const [edited, setEdited] = useState<string | null>(null);
+  const text = edited ?? draft.transcript;
+  const [choice, setChoice] = useState<ActorId | undefined>();
+  const recipient = replyTo ?? choice ?? suggestedRecipient(text, member.id);
+  const locked = retrying;
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  useEffect(() => {
-    setText(draft.transcript);
-  }, [draft.transcript]);
 
   useEffect(() => {
     const audioEl = audioRef.current;
@@ -73,35 +76,31 @@ export function ReviewView({
         <button
           type="button"
           className="apna-icon-btn"
-          aria-label="Back to recorder"
-          disabled={isSubmitting}
+          aria-label={hindi ? "वापस जाएँ" : "Back to recorder"}
+          disabled={locked}
           onClick={onBack}
         >
           <ArrowLeft size={22} />
         </button>
-        <h1 className="apna-subpage-title">Check your update</h1>
+        <h1 className="apna-subpage-title">{hindi ? "अपना जवाब जाँचें" : "Check your update"}</h1>
         <span aria-hidden="true" />
       </header>
 
-      <h2 className="apna-heading">Ready to share?</h2>
+      <h2 className="apna-heading">{hindi ? "जवाब भेजें?" : "Ready to share?"}</h2>
 
       <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
         <FamilyAvatar member={member} size={50} />
         <div>
           <p className="apna-person-name" style={{ fontSize: "16px" }}>
-            {member.name}
+            {hindi ? member.hindiName : member.name}
           </p>
           <p className="apna-muted" style={{ fontSize: "13px" }}>
             {draft.source === "live-mic"
-              ? "Original recording"
+              ? (hindi ? "मूल रिकॉर्डिंग" : "Original recording")
               : draft.source === "sample"
-                ? "Labelled sample note"
-                : "Typed note"}{" "}
-            · {draft.languageCode === "hi-IN" ? "Hindi" : "English"} ·{" "}
-            {draft.durationSec} sec
-            {draft.isLiveTranscript && draft.sttModelId
-              ? ` · ${draft.sttModelId}`
-              : ""}
+                ? (hindi ? "उदाहरण" : "Labelled sample note")
+                : (hindi ? "लिखा हुआ जवाब" : "Typed note")}
+            {draft.audioUrl && ` · ${formatClock(draft.durationSec)}`}
           </p>
         </div>
       </div>
@@ -118,17 +117,17 @@ export function ReviewView({
             type="button"
             className="apna-play-circle"
             style={{ width: "44px", height: "44px" }}
-            aria-label={isPlaying ? "Pause original clip" : "Play original clip"}
+            aria-label={hindi ? (isPlaying ? "रोकें" : "अपनी आवाज़ सुनें") : isPlaying ? "Pause original clip" : "Play original clip"}
             onClick={togglePlayOriginal}
           >
             {isPlaying ? <Pause size={18} /> : <Play size={18} fill="currentColor" />}
           </button>
           <div style={{ flex: 1 }}>
             <p style={{ margin: 0, fontWeight: 600, fontSize: "14px" }}>
-              Play your original clip
+              {hindi ? "अपनी आवाज़ सुनें" : "Play your original clip"}
             </p>
             <p className="apna-muted" style={{ fontSize: "12px" }}>
-              {formatClock(draft.durationSec)} · Stored in this browser tab only
+              {formatClock(draft.durationSec)} · {hindi ? "सिर्फ़ इस टैब में" : "Stored in this browser tab only"}
             </p>
           </div>
         </div>
@@ -144,10 +143,10 @@ export function ReviewView({
               type="button"
               className="apna-btn-secondary"
               style={{ minHeight: "40px", fontSize: "14px" }}
-              onClick={onRetryTranscribe}
+              onClick={() => { if (!text.trim()) setEdited(null); onRetryTranscribe(); }}
             >
               <RefreshCw size={15} />
-              Retry transcription
+              {hindi ? "फिर से कोशिश करें" : "Retry transcription"}
             </button>
           )}
         </div>
@@ -166,11 +165,11 @@ export function ReviewView({
             htmlFor="review-transcript"
             style={{ fontSize: "14px", fontWeight: 600 }}
           >
-            Transcript
+            {hindi ? "आपका जवाब" : "Transcript"}
           </label>
           {isEdited && (
             <span style={{ fontSize: "12px", color: "var(--record)", fontWeight: 600 }}>
-              Edited from original speech
+              {hindi ? "बदला हुआ पाठ" : "Edited from original speech"}
             </span>
           )}
         </div>
@@ -178,22 +177,30 @@ export function ReviewView({
           id="review-transcript"
           className="apna-textarea"
           value={text}
-          placeholder="Check or edit your words before sharing…"
-          onChange={(e) => setText(e.target.value)}
+          placeholder={hindi ? "भेजने से पहले पढ़ें या बदलें…" : "Check or edit your words before sharing…"}
+          maxLength={2000}
+          onChange={(e) => setEdited(e.target.value)}
         />
       </div>
 
       {hasTentativeWord && (
         <div className="apna-callout">
-          “Might” or pending details stay in the bulletin so your family hears
-          the exact certainty.
+          {hindi ? "कृपया जाँच लें कि क्या अभी तय नहीं हुआ है।" : "Check which details are still uncertain before sharing."}
         </div>
       )}
 
-      {submitError && (
-        <div className="apna-error-callout" role="alert">
-          {submitError}
-        </div>
+      {!replyTo && (
+        <label className="apna-muted">
+          {hindi ? "किसे भेजें?" : "Who is this for?"}
+          <select className="apna-textarea" style={{ minHeight: 46, marginTop: 6 }}
+            disabled={locked} value={recipient ?? ""}
+            onChange={e => setChoice(e.target.value as ActorId)}>
+            <option disabled value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
+            {Object.values(SHARMA_MEMBERS).filter(m => m.id !== member.id).map(m =>
+              <option key={m.id} value={m.id}>{hindi ? m.hindiName : m.name}</option>
+            )}
+          </select>
+        </label>
       )}
 
       <div
@@ -207,35 +214,37 @@ export function ReviewView({
       >
         <Users size={18} />
         <span>
-          {SANDBOX_FAMILY_NAME} ·{" "}
-          {draft.audioUrl ? "Includes your recording" : "Text edition preview"}
+          {hindi
+            ? `डेमो · ${recipient ? SHARMA_MEMBERS[recipient].hindiName : "परिवार"} के लिए · सिर्फ़ इस टैब में। रीलोड पर मिटेगा।`
+            : `Demo · ${recipient ? "For " + SHARMA_MEMBERS[recipient].name : "This tab only"} · Cleared on reload`}
+          {draft.audioUrl && (hindi ? " मूल आवाज़ भी सुनाई देगी।" : " · Includes original audio")}
         </span>
       </div>
 
-      {isSubmitting && (
+      {locked && (
         <div style={{ display: "flex", justifyContent: "center" }}>
-          <ProcessingWave label="Preparing your family update…" />
+          <ProcessingWave label={hindi ? "कृपया रुकें…" : "Listening again…"} />
         </div>
       )}
 
       <button
         type="button"
         className="apna-btn-primary"
-        disabled={isSubmitting || !text.trim()}
-        onClick={() => onShare(text.trim())}
+        disabled={locked || !recipient || !text.trim() || text.trim().length > 2000}
+        onClick={() => recipient && onShare(text.trim(), recipient)}
       >
         <Send size={18} />
-        {isSubmitting ? "Sharing…" : "Share & open radio"}
+        {hindi ? "सिर्फ़ जवाब भेजें" : "Share & open radio"}
       </button>
 
       <div style={{ textAlign: "center" }}>
         <button
           type="button"
           className="apna-btn-danger-link"
-          disabled={isSubmitting}
+          disabled={locked}
           onClick={onRecordAgain}
         >
-          Record again
+          {hindi ? "फिर से रिकॉर्ड करें" : "Record again"}
         </button>
       </div>
     </div>

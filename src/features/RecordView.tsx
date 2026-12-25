@@ -4,16 +4,15 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Mic, Square } from "lucide-react";
 import type { FamilyMember } from "@/lib/contracts";
 import {
-  extensionForMimeType,
   MAX_RECORDING_SECONDS,
   pickSupportedAudioMimeType,
 } from "@/lib/audio";
 import {
-  REFERENCE_INTERVIEW_NOTE,
   REFERENCE_ROHAN_NOTE,
   SANDBOX_FAMILY_NAME,
   formatClock,
 } from "@/lib/sample-data";
+import { transcribeClip } from "@/lib/transcription";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
@@ -34,11 +33,12 @@ export interface DraftCapture {
 
 interface RecordViewProps {
   member: FamilyMember;
+  replyTo?: FamilyMember;
   onBack: () => void;
   onComplete: (draft: DraftCapture) => void;
 }
 
-export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
+export function RecordView({ member, replyTo, onBack, onComplete }: RecordViewProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -46,12 +46,12 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
   const [micError, setMicError] = useState<string | null>(null);
   const [showTypeBox, setShowTypeBox] = useState(false);
   const [typedText, setTypedText] = useState("");
-  const [lastBlob, setLastBlob] = useState<{
-    blob: Blob;
-    audioUrl: string;
-    mimeType: string;
-    durationSec: number;
-  } | null>(null);
+  const [opening, setOpening] = useState(false);
+  const busy = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+  const hindi = member.locale === "hi-IN";
+  const sample = replyTo && !hindi ? `${replyTo.name}, when can we talk about this?` : hindi ? "तेल डालने से पहले आम बिल्कुल सूखे होने चाहिए। मसाला कब डालना है, वो अगली बार बताऊँगी।"
+    : member.id === "rohan" ? REFERENCE_ROHAN_NOTE : "Rohan, shall we catch up this weekend?";
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -85,6 +85,7 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
   useEffect(() => {
     return () => {
       cancelledRef.current = true;
+      pending.current?.abort();
       if (
         mediaRecorderRef.current &&
         mediaRecorderRef.current.state !== "inactive"
@@ -104,74 +105,14 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
     setIsTranscribing(true);
     setMicError(null);
 
-    try {
-      const formData = new FormData();
-      const ext = extensionForMimeType(mimeType);
-      formData.append("file", blob, `note.${ext}`);
-      formData.append("language_code", member.locale);
-
-      const res = await fetch("/api/notes/transcribe", {
-        method: "POST",
-        body: formData,
-      });
-
-      const payload = (await res.json()) as {
-        transcript?: string;
-        languageCode?: string;
-        modelId?: string;
-        isLive?: boolean;
-        error?: string;
-      };
-
-      if (!res.ok || typeof payload.transcript !== "string") {
-        onComplete({
-          blob,
-          audioUrl,
-          mimeType,
-          durationSec,
-          transcript: "",
-          originalTranscript: "",
-          languageCode: member.locale,
-          source: "live-mic",
-          transcribeError:
-            payload.error ??
-            "Could not transcribe right now. Your recording is saved—type or retry.",
-          isLiveTranscript: false,
-        });
-        return;
-      }
-
-      const detectedLang =
-        payload.languageCode === "hi-IN" ? "hi-IN" : "en-IN";
-      onComplete({
-        blob,
-        audioUrl,
-        mimeType,
-        durationSec,
-        transcript: payload.transcript,
-        originalTranscript: payload.transcript,
-        languageCode: detectedLang,
-        source: "live-mic",
-        isLiveTranscript: Boolean(payload.isLive),
-        sttModelId: payload.modelId,
-      });
-    } catch {
-      onComplete({
-        blob,
-        audioUrl,
-        mimeType,
-        durationSec,
-        transcript: "",
-        originalTranscript: "",
-        languageCode: member.locale,
-        source: "live-mic",
-        transcribeError:
-          "Network error while transcribing. Your recording is still here to play or type.",
-        isLiveTranscript: false,
-      });
-    } finally {
-      setIsTranscribing(false);
+    const controller = new AbortController();
+    pending.current = controller;
+    const result = await transcribeClip(blob, member.locale, controller.signal);
+    if (cancelledRef.current || controller.signal.aborted) {
+      URL.revokeObjectURL(audioUrl);
+      return;
     }
+    onComplete({ blob, audioUrl, mimeType, durationSec, source: "live-mic", ...result });
   };
 
   const stopRecording = () => {
@@ -180,9 +121,11 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
       recorder.stop();
     }
     setIsRecording(false);
+    setIsTranscribing(true);
   };
 
   const startRecording = async () => {
+    if (busy.current) return;
     setMicError(null);
     cancelledRef.current = false;
 
@@ -193,14 +136,21 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
       typeof MediaRecorder === "undefined"
     ) {
       setMicError(
-        "Microphone recording isn’t available in this browser. You can type a note or use a sample below."
+        hindi ? "माइक उपलब्ध नहीं है। जवाब लिखें या उदाहरण चुनें।" : "Microphone recording isn’t available in this browser. You can type a note or use a sample below."
       );
       setShowTypeBox(true);
       return;
     }
 
+    busy.current = true;
+    setOpening(true);
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (cancelledRef.current) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+      setOpening(false);
       streamRef.current = stream;
 
       const mimeType = pickSupportedAudioMimeType();
@@ -253,13 +203,15 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
 
         if (cancelledRef.current) return;
 
+        setIsRecording(false);
         const blob = new Blob(chunksRef.current, { type: resolvedMime });
         if (blob.size === 0) {
-          setMicError("No audio was captured. Please try recording again.");
+          busy.current = false;
+          setIsTranscribing(false);
+          setMicError(hindi ? "आवाज़ नहीं मिली। दोबारा कोशिश करें।" : "No audio was captured. Please try recording again.");
           return;
         }
         const audioUrl = URL.createObjectURL(blob);
-        setLastBlob({ blob, audioUrl, mimeType: resolvedMime, durationSec });
         void submitAudioForTranscription(blob, audioUrl, resolvedMime, durationSec);
       };
 
@@ -277,7 +229,10 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
       }, 250);
     } catch {
       cleanupMedia();
-      setMicError(
+      busy.current = false;
+      setOpening(false);
+      setIsRecording(false);
+      setMicError(hindi ? "माइक नहीं खुला। जवाब लिखें या उदाहरण चुनें।" :
         "Microphone permission was denied. You can type your update or use a labelled sample note."
       );
       setShowTypeBox(true);
@@ -292,7 +247,7 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
       durationSec: 12,
       transcript: text,
       originalTranscript: text,
-      languageCode: "en-IN",
+      languageCode: member.locale,
       source: "sample",
       isLiveTranscript: false,
     });
@@ -302,10 +257,10 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
     const clean = typedText.trim();
     if (!clean) return;
     onComplete({
-      blob: lastBlob?.blob ?? null,
-      audioUrl: lastBlob?.audioUrl ?? null,
-      mimeType: lastBlob?.mimeType ?? "text/plain",
-      durationSec: lastBlob?.durationSec ?? Math.max(4, Math.round(clean.split(/\s+/).length * 0.6)),
+      blob: null,
+      audioUrl: null,
+      mimeType: "text/plain",
+      durationSec: 0,
       transcript: clean,
       originalTranscript: clean,
       languageCode: member.locale,
@@ -320,7 +275,7 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
         <button
           type="button"
           className="apna-icon-btn"
-          aria-label="Back to Ghar"
+          aria-label={hindi ? "वापस जाएँ" : "Back to Ghar"}
           onClick={() => {
             cancelledRef.current = true;
             if (isRecording) stopRecording();
@@ -329,7 +284,7 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
         >
           <ArrowLeft size={22} />
         </button>
-        <h1 className="apna-subpage-title">Family update</h1>
+        <h1 className="apna-subpage-title">{hindi ? "अपना जवाब" : "Family update"}</h1>
         <span aria-hidden="true" />
       </header>
 
@@ -338,17 +293,17 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
 
         <div>
           <h2 className="apna-heading" style={{ fontSize: "30px" }}>
-            What’s new at home?
+            {hindi ? "आप क्या कहना चाहेंगी?" : "What’s new at home?"}
           </h2>
           <p className="apna-muted" style={{ marginTop: "6px" }}>
-            For the {SANDBOX_FAMILY_NAME} · Up to {MAX_RECORDING_SECONDS} sec
+            {hindi ? `${replyTo?.hindiName ?? "शर्मा परिवार"} के लिए · ३० सेकंड तक` : `${replyTo ? "For " + replyTo.name : SANDBOX_FAMILY_NAME} · Up to ${MAX_RECORDING_SECONDS} sec`}
           </p>
         </div>
 
         <WaveformBars level={level} active={isRecording} />
 
         <p className="apna-sample-quote">
-          “{REFERENCE_ROHAN_NOTE}”
+          “{sample}”
         </p>
 
         {micError && (
@@ -360,8 +315,8 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
         <button
           type="button"
           className={`apna-record-ring ${isRecording ? "recording" : ""}`}
-          aria-label={isRecording ? "Stop recording" : "Tap to record"}
-          disabled={isTranscribing}
+          aria-label={hindi ? (isRecording ? "रिकॉर्डिंग रोकें" : "रिकॉर्ड करें") : isRecording ? "Stop recording" : "Tap to record"}
+          disabled={isTranscribing || opening}
           onClick={() => {
             if (isRecording) {
               stopRecording();
@@ -376,18 +331,19 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
         </button>
 
         {isTranscribing ? (
-          <ProcessingWave label="Listening to your voice…" />
+          <ProcessingWave label={hindi ? "आपकी आवाज़ सुन रहे हैं…" : "Listening to your voice…"} />
         ) : (
           <div>
             <p className="apna-record-timer">
               {isRecording
-                ? `Recording · ${formatClock(elapsedSec)} / ${formatClock(MAX_RECORDING_SECONDS)}`
-                : "Tap to record"}
+                ? `${hindi ? "रिकॉर्डिंग" : "Recording"} · ${formatClock(elapsedSec)} / ${formatClock(MAX_RECORDING_SECONDS)}`
+                : hindi ? "रिकॉर्ड करें" : "Tap to record"}
             </p>
             <p className="apna-muted" style={{ marginTop: "4px", fontSize: "13px" }}>
               {isRecording
-                ? "Tap again when you finish"
-                : "Mic starts only when you tap"}
+                ? (hindi ? "रोकने के लिए फिर दबाएँ" : "Tap again when you finish")
+                : hindi ? "रिकॉर्डिंग रुकते ही आवाज़ लिखने के लिए Sarvam को भेजी जाएगी।"
+                : "When you stop, Sarvam transcribes the clip. Use fictional details."}
             </p>
           </div>
         )}
@@ -395,22 +351,23 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
         {showTypeBox && (
           <div style={{ width: "100%", textAlign: "left", display: "grid", gap: "10px" }}>
             <label htmlFor="typed-note" style={{ fontSize: "14px", fontWeight: 600 }}>
-              Type your family update instead
+              {hindi ? "अपना जवाब लिखें" : "Type your family update instead"}
             </label>
             <textarea
               id="typed-note"
               className="apna-textarea"
-              placeholder="Write a short note for your family…"
+              maxLength={2000}
+              placeholder={hindi ? "यहाँ लिखें…" : "Write a short note for your family…"}
               value={typedText}
               onChange={(e) => setTypedText(e.target.value)}
             />
             <button
               type="button"
               className="apna-btn-primary"
-              disabled={!typedText.trim()}
+              disabled={!typedText.trim() || isRecording || isTranscribing || opening}
               onClick={handleSubmitTyped}
             >
-              Review update
+              {hindi ? "जवाब जाँचें" : "Review update"}
             </button>
           </div>
         )}
@@ -419,32 +376,23 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
           <button
             type="button"
             className="apna-btn-danger-link"
-            disabled={isRecording || isTranscribing}
-            onClick={() => handleUseSample(REFERENCE_ROHAN_NOTE)}
+            disabled={isRecording || isTranscribing || opening}
+            onClick={() => handleUseSample(sample)}
           >
             <ArrowRight size={16} />
-            Use sample note
+            {hindi ? "उदाहरण चुनें" : "Use sample note"}
           </button>
 
           <button
             type="button"
             className="apna-text-link"
             style={{ color: "var(--ink-muted)", fontSize: "13px", minHeight: "36px" }}
-            disabled={isRecording || isTranscribing}
+            disabled={isRecording || isTranscribing || opening}
             onClick={() => setShowTypeBox((prev) => !prev)}
           >
-            {showTypeBox ? "Hide text input" : "Or type your note"}
+            {hindi ? (showTypeBox ? "छिपाएँ" : "या जवाब लिखें") : showTypeBox ? "Hide text input" : "Or type your note"}
           </button>
 
-          <button
-            type="button"
-            className="apna-text-link"
-            style={{ color: "var(--ink-muted)", fontSize: "12px", minHeight: "32px" }}
-            disabled={isRecording || isTranscribing}
-            onClick={() => handleUseSample(REFERENCE_INTERVIEW_NOTE)}
-          >
-            Try unrelated test note (interview)
-          </button>
         </div>
       </section>
     </div>

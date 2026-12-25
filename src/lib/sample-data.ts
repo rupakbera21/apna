@@ -57,9 +57,6 @@ export const SHARMA_MEMBERS: Record<FamilyMember["id"], FamilyMember> = {
 export const REFERENCE_ROHAN_NOTE =
   "Dadi, I might come home on Friday. My ticket isn’t confirmed yet. Can we make your mango pickle together?";
 
-export const REFERENCE_INTERVIEW_NOTE =
-  "Papa, my interview moved from Monday to Wednesday. I will tell you how it went.";
-
 export function createInitialSampleNotes(): FamilyNote[] {
   const now = new Date();
   const anjaliTime = new Date(now);
@@ -73,6 +70,7 @@ export function createInitialSampleNotes(): FamilyNote[] {
       id: "note-sample-rohan",
       familyId: SANDBOX_FAMILY_ID,
       authorId: "rohan",
+      recipientId: "dadi",
       authorName: "Rohan",
       locale: "en-IN",
       transcript: REFERENCE_ROHAN_NOTE,
@@ -126,10 +124,11 @@ export function createInitialSampleEdition(): StoredEdition {
     spokenScript:
       "Namaste from Ghar ki khabar. Rohan says he might come home on Friday, though his ticket isn’t confirmed yet. He wants to make Dadi’s mango pickle together. Anjali found the old pickle jar, and Papa brought fresh mangoes from the market.",
     speaker: "Rohan",
+    speakerId: "rohan",
     certainty: "tentative",
     certaintyNote: "“Might” stays in the bulletin. The ticket is still pending.",
-    openDetail: "When does the masala go in the mango pickle?",
-    suggestedQuestion: "When does the masala go in the mango pickle?",
+    openDetail: "Dadi, can we make mango pickle together if my ticket comes through?",
+    suggestedQuestion: "Dadi, can we make mango pickle together if my ticket comes through?",
     sourceIds: ["note-sample-rohan", "note-sample-anjali", "note-sample-papa"],
     languageCode: "en-IN",
     sourceRevisions: ["note-sample-rohan"],

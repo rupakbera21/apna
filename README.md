@@ -1,4 +1,10 @@
-# APNA
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/brand/apna-logo-light.svg" />
+    <source media="(prefers-color-scheme: light)" srcset="./public/brand/apna-logo.svg" />
+    <img alt="APNA" src="./public/brand/apna-logo.svg" width="180" />
+  </picture>
+</p>
 
 *Ghar ki awaaz, jahaan bhi ho.*
 

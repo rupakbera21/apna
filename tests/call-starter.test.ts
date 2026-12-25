@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ActorId,
   FamilyNote,
@@ -10,6 +10,12 @@ import {
   resolveCallStarter,
 } from "@/lib/call-starter";
 import { SANDBOX_FAMILY_ID } from "@/lib/sample-data";
+import { validateFieldScript } from "@/lib/server/sarvam/translate";
+import {
+  generateEditionWithSarvam105B,
+  normalizeCertainty,
+  validateEditionAgainstSources,
+} from "@/lib/server/sarvam/edition";
 
 function makeNote(overrides: Partial<FamilyNote> = {}): FamilyNote {
   return {
@@ -445,5 +451,221 @@ describe("resolveCallStarter — grounding and safety", () => {
     expect(result.contactId).toBeNull();
     expect(result.contactName).toBeNull();
     expect(result.sourceNoteId).toBeNull();
+  });
+});
+
+describe("Field-level language validation", () => {
+  it("rejects ANY Devanagari inside en-IN fields (fixes Hinglish leakage)", () => {
+    expect(validateFieldScript("Rohan, क्या Sunday का plan पक्का है?", "en-IN")).toBe(false);
+    expect(validateFieldScript("Have you confirmed your Sunday plans?", "en-IN")).toBe(true);
+    expect(validateFieldScript("12345 ?", "en-IN")).toBe(false);
+  });
+
+  it("allows proper nouns, acronyms and numbers in hi-IN while rejecting fused words and mostly-English text", () => {
+    expect(
+      validateFieldScript("पापा, अब आप कैसा महसूस कर रहे हैं?", "hi-IN")
+    ).toBe(true);
+    expect(
+      validateFieldScript("रोहन का OTP 10:30 बजे आया था।", "hi-IN")
+    ).toBe(true);
+    expect(
+      validateFieldScript("रohan रविवार को आ सकता है।", "hi-IN")
+    ).toBe(false);
+    expect(
+      validateFieldScript("Rohan might visit home on Sunday.", "hi-IN")
+    ).toBe(false);
+  });
+});
+
+describe("Certainty normalization and resilient edition validation", () => {
+  it("fixes declarative rescheduled interview mislabeled as 'question'", () => {
+    expect(
+      normalizeCertainty(
+        "question",
+        "Papa, my interview has been postponed to Tuesday."
+      )
+    ).toBe("confirmed");
+  });
+
+  it("preserves tentative certainty for uncertain Sunday visit", () => {
+    expect(
+      normalizeCertainty(
+        "confirmed",
+        "Dadi, I might visit home on Sunday. My ticket is not confirmed yet."
+      )
+    ).toBe("tentative");
+    expect(
+      normalizeCertainty("question", "I might visit home on Sunday.")
+    ).toBe("tentative");
+  });
+
+  it("keeps 'question' when the source note actually asks a question", () => {
+    expect(
+      normalizeCertainty("question", "Can we make mango pickle together?")
+    ).toBe("question");
+  });
+
+  it("drops invalid/oversized optional fields without failing a valid edition", () => {
+    const summary = validateEditionAgainstSources(
+      {
+        headline: "Rohan's interview moved to Tuesday.",
+        spokenScript: "Rohan's interview has been postponed to Tuesday.",
+        speaker: "Rohan",
+        certainty: "question",
+        deliveryTone: "everyday",
+        suggestedQuestion: "x".repeat(300),
+        openDetail: 12345,
+        sourceIds: ["s1"],
+        languageCode: "en-IN",
+      },
+      ["s1"],
+      "en-IN",
+      "Papa, my interview has been postponed to Tuesday."
+    );
+
+    expect(summary.certainty).toBe("confirmed");
+    expect(summary.suggestedQuestion).toBeUndefined();
+    expect(summary.openDetail).toBeUndefined();
+    expect(summary.spokenScript).toContain("Tuesday");
+  });
+
+  it("upgrades everyday tone to tentative when certainty is tentative", () => {
+    const summary = validateEditionAgainstSources(
+      {
+        headline: "Rohan might visit on Sunday.",
+        spokenScript: "Rohan might visit home on Sunday. His ticket is not confirmed yet.",
+        speaker: "Rohan",
+        certainty: "confirmed",
+        deliveryTone: "everyday",
+        sourceIds: ["s1"],
+        languageCode: "en-IN",
+      },
+      ["s1"],
+      "en-IN",
+      "Dadi, I might visit home on Sunday. My ticket is not confirmed yet."
+    );
+
+    expect(summary.certainty).toBe("tentative");
+    expect(summary.deliveryTone).toBe("tentative");
+  });
+});
+
+describe("generateEditionWithSarvam105B repair and optional-field safety", () => {
+  const originalKey = process.env.SARVAM_API_KEY;
+
+  beforeEach(() => {
+    process.env.SARVAM_API_KEY = "test-placeholder-not-real";
+  });
+
+  afterEach(() => {
+    process.env.SARVAM_API_KEY = originalKey;
+    vi.restoreAllMocks();
+  });
+
+  it("omits a mixed-script suggestedQuestion while preserving a valid en-IN bulletin without wasting a retry", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  headline: "Rohan might visit on Sunday.",
+                  spokenScript: "Rohan might visit home on Sunday.",
+                  speaker: "Rohan",
+                  certainty: "tentative",
+                  deliveryTone: "tentative",
+                  suggestedQuestion: "Rohan, क्या Sunday का plan पक्का है?",
+                  sourceIds: ["s1"],
+                  languageCode: "en-IN",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await generateEditionWithSarvam105B({
+      familyId: SANDBOX_FAMILY_ID,
+      targetLanguage: "en-IN",
+      notes: [
+        {
+          id: "n1",
+          authorId: "rohan",
+          authorName: "Rohan",
+          locale: "en-IN",
+          transcript: "Dadi, I might visit home on Sunday.",
+          createdAt: "2026-12-25T10:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(result.retryCount).toBe(0);
+    expect(result.summary.spokenScript).toBe("Rohan might visit home on Sunday.");
+    expect(result.summary.suggestedQuestion).toBeUndefined();
+  });
+
+  it("performs at most one targeted repair attempt on invalid JSON and succeeds", async () => {
+    const spy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [{ message: { content: "not valid json {" } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    headline: "Rohan might visit on Sunday.",
+                    spokenScript:
+                      "Rohan might visit home on Sunday, and his ticket is not confirmed yet.",
+                    speaker: "Rohan",
+                    certainty: "tentative",
+                    deliveryTone: "tentative",
+                    suggestedQuestion:
+                      "Rohan, have you been able to confirm your Sunday plans?",
+                    sourceIds: ["s1"],
+                    languageCode: "en-IN",
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const result = await generateEditionWithSarvam105B({
+      familyId: SANDBOX_FAMILY_ID,
+      targetLanguage: "en-IN",
+      notes: [
+        {
+          id: "n1",
+          authorId: "rohan",
+          authorName: "Rohan",
+          locale: "en-IN",
+          transcript:
+            "Dadi, I might visit home on Sunday. My ticket is not confirmed yet.",
+          createdAt: "2026-12-25T10:00:00.000Z",
+        },
+      ],
+    });
+
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(result.retryCount).toBe(1);
+    expect(result.summary.certainty).toBe("tentative");
+    expect(result.summary.suggestedQuestion).toBe(
+      "Rohan, have you been able to confirm your Sunday plans?"
+    );
   });
 });

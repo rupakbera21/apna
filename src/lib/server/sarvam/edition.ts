@@ -9,8 +9,8 @@ import {
 import { SARVAM_MODELS, SarvamApiError, sarvamFetch } from "./client";
 import {
   detectScriptLocale,
-  hasMixedScriptWord,
   translateWithMayura,
+  validateFieldScript,
 } from "./translate";
 
 const ChatCompletionResponseSchema = z.object({
@@ -37,33 +37,88 @@ function extractJsonObject(raw: string): string {
   return candidate;
 }
 
+const ALLOWED_DELIVERY_TONES = [
+  "everyday",
+  "positive",
+  "caring",
+  "tentative",
+  "sensitive",
+  "reminder",
+] as const;
+
+const UNCERTAINTY_CUE_RE =
+  /\b(?:might|maybe|perhaps|possibly|not confirmed|unconfirmed|if\b|unsure)\b|शायद|पक्का नहीं|कंफर्म नहीं|हो सकता|अगर/iu;
+
+const QUESTION_CUE_RE =
+  /\?|\b(?:can we|could you|will you|should we|what|when|where|how|why)\b|क्या|कब|कहाँ|कैसे|क्यों/iu;
+
+function cleanOptionalField(value: unknown, maxLen: number): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLen) return undefined;
+  return trimmed;
+}
+
+export function normalizeCertainty(
+  certainty: EditionSummary["certainty"],
+  sourceText?: string
+): EditionSummary["certainty"] {
+  if (!sourceText) return certainty;
+  const hasUncertainty = UNCERTAINTY_CUE_RE.test(sourceText);
+  const hasQuestion = QUESTION_CUE_RE.test(sourceText);
+
+  if (certainty === "question" && !hasQuestion) {
+    return hasUncertainty ? "tentative" : "confirmed";
+  }
+  if (certainty === "confirmed" && hasUncertainty && !hasQuestion) {
+    return "tentative";
+  }
+  return certainty;
+}
+
 export function validateEditionAgainstSources(
   raw: unknown,
   allowedIds: string[],
-  targetLanguage: SupportedLocale
+  targetLanguage: SupportedLocale,
+  sourceText?: string
 ): EditionSummary {
   const normalized =
     raw && typeof raw === "object" && !Array.isArray(raw)
-      ? {
-          ...(raw as Record<string, unknown>),
-          languageCode:
-            (raw as Record<string, unknown>).languageCode === targetLanguage.slice(0, 2)
-              ? targetLanguage : (raw as Record<string, unknown>).languageCode,
-          deliveryTone:
-            typeof (raw as Record<string, unknown>).deliveryTone === "string" &&
-            ["everyday", "positive", "caring", "tentative", "sensitive", "reminder"].includes(
-              String((raw as Record<string, unknown>).deliveryTone)
-            )
-              ? (raw as Record<string, unknown>).deliveryTone
-              : (raw as Record<string, unknown>).certainty === "tentative"
+      ? (() => {
+          const obj = raw as Record<string, unknown>;
+          const rawCertainty = obj.certainty;
+          const rawTone =
+            typeof obj.deliveryTone === "string" &&
+            (ALLOWED_DELIVERY_TONES as readonly string[]).includes(obj.deliveryTone)
+              ? obj.deliveryTone
+              : rawCertainty === "tentative"
                 ? "tentative"
-                : "everyday",
-          certaintyNote:
-            (raw as Record<string, unknown>).certaintyNote ?? undefined,
-          openDetail: (raw as Record<string, unknown>).openDetail ?? undefined,
-          suggestedQuestion:
-            (raw as Record<string, unknown>).suggestedQuestion ?? undefined,
-        }
+                : "everyday";
+          // Preserve a valid spokenScript even if headline is missing or oversized.
+          const spoken =
+            typeof obj.spokenScript === "string" ? obj.spokenScript.trim() : obj.spokenScript;
+          const rawHeadline =
+            typeof obj.headline === "string" && obj.headline.trim().length > 0 && obj.headline.trim().length <= 240
+              ? obj.headline.trim()
+              : typeof spoken === "string" && spoken.length > 0
+                ? headlineFrom(spoken)
+                : obj.headline;
+
+          return {
+            ...obj,
+            headline: rawHeadline,
+            spokenScript: spoken,
+            languageCode:
+              obj.languageCode === targetLanguage.slice(0, 2)
+                ? targetLanguage
+                : obj.languageCode,
+            deliveryTone: rawTone,
+            // Invalid or oversized optional fields are gracefully omitted instead of failing the bulletin.
+            certaintyNote: cleanOptionalField(obj.certaintyNote, 240),
+            openDetail: cleanOptionalField(obj.openDetail, 240),
+            suggestedQuestion: cleanOptionalField(obj.suggestedQuestion, 240),
+          };
+        })()
       : raw;
 
   const parsed = EditionSummarySchema.safeParse(normalized);
@@ -88,8 +143,16 @@ export function validateEditionAgainstSources(
     });
   }
 
+  const certainty = normalizeCertainty(parsed.data.certainty, sourceText);
+  const deliveryTone =
+    certainty === "tentative" && parsed.data.deliveryTone === "everyday"
+      ? "tentative"
+      : parsed.data.deliveryTone;
+
   return {
     ...parsed.data,
+    certainty,
+    deliveryTone,
     languageCode: targetLanguage,
   };
 }
@@ -173,7 +236,7 @@ export async function prepareNotesWithMayura(
 }
 
 function usableText(text: string | undefined, target: SupportedLocale): text is string {
-  return Boolean(text && detectScriptLocale(text) === target && !hasMixedScriptWord(text));
+  return validateFieldScript(text, target);
 }
 
 function headlineFrom(text: string) {
@@ -196,6 +259,7 @@ export async function generateEditionWithSarvam105B(
   translatedCount: number;
   speakerId?: ActorId;
   sourceLocales: SupportedLocale[];
+  retryCount: number;
 }> {
   const { preparedNotes, translatedCount } =
     await prepareNotesWithMayura(request);
@@ -209,8 +273,8 @@ export async function generateEditionWithSarvam105B(
 
   const languageLabel =
     request.targetLanguage === "hi-IN"
-      ? "natural Devanagari Hindi ONLY (hi-IN, no fused Hinglish words like 'रohan')"
-      : "warm, concise Indian English (en-IN)";
+      ? "natural Devanagari Hindi ONLY (hi-IN; allow necessary proper nouns, acronyms, and numbers, never fused Hinglish words like 'रohan')"
+      : "strictly English in Latin script ONLY (en-IN; zero Devanagari characters in any field)";
 
   const quotedNotes = JSON.stringify(Array.from(aliases, ([id, note], index) => ({
     id, speaker: note.authorName, original: request.notes[index].transcript,
@@ -223,22 +287,31 @@ export async function generateEditionWithSarvam105B(
     "Write short, natural spoken sentences for family listening—everyday conversational Hindi in Devanagari or warm Indian English. Avoid news-anchor tone, ad-style excitement (never invent phrases like 'खुशखबरी!' or 'Great news!'), robotic repetition, excessive formal Hindi, or invented greetings/feelings.",
     "Preserve exact names, days, numbers, times, negation, uncertainty (e.g. 'might', 'not confirmed', 'शायद', 'पक्का नहीं'), and the real subject. Never invent facts, foods, trips, or relatives not present in the notes.",
     "Keep each claim separate. A rescheduled event has a new definite date even if a different plan is only possible. Preserve cancellations and corrections. Attribute each speaker separately. Use the original to check translated claims.",
+    "Certainty rules: 'certainty' describes the SOURCE NOTE'S factual status, NOT whether you generate a suggestedQuestion. Use 'confirmed' for definite facts and rescheduled events with a new definite date (never 'question'). Use 'tentative' for uncertain/unconfirmed plans (e.g. 'might visit', 'ticket not confirmed') and set deliveryTone to 'tentative'. Use 'question' ONLY when the source note itself asks a question. Use deliveryTone 'caring' or 'sensitive' for health/doctor visits, 'reminder' for rescheduled dates, 'positive' for joyful everyday updates, and 'everyday' for routine news.",
     "Include suggestedQuestion when the note contains a meaningful explicit detail worth asking about on the next real phone call (for example: tentative plans, a rescheduled event, an everyday milestone, or a routine visit). Only return null if the note has insufficient context (like a bare 'reached safely').",
-    "Conversation-starter rules: keep suggestedQuestion short, warm, conversational, and in the target language (easy for elderly users to read). Use only facts explicitly in the note. Address the right member. Never assume a tentative event already happened (for 'might visit Sunday', ask if plans are confirmed—never 'what time are you arriving?'). For rescheduled/postponed events, ask how they feel or about preparation—never 'how did it go?'. For cancelled events, stay gentle and never guilt-trip. For doctor/health/financial notes, keep it light and neutral (e.g. 'How did the visit go?'—never invent diagnoses or ask if an illness is cured). Never repeat details already answered. Set openDetail only when a specific detail is explicitly unresolved or unconfirmed; otherwise return null.",
+    "Conversation-starter rules: keep suggestedQuestion short, warm, conversational, elderly-readable, and strictly in the target language (zero Devanagari for en-IN). Address the source member directly in second person when natural (for example, prefer 'पापा, अब आप कैसा महसूस कर रहे हैं?' over third-person 'पापा अभी कैसा महसूस कर रहे हैं?'). Use only facts explicitly in the note. Never assume a tentative event already happened (for 'might visit Sunday', ask if plans are confirmed—never 'what time are you arriving?'). For rescheduled/postponed events, ask how they feel or about preparation—never 'how did it go?'. For cancelled events, stay gentle and never guilt-trip. For doctor/health/financial notes, keep it light and neutral—never invent diagnoses or ask if an illness is cured. Never repeat details already answered. Set openDetail only when a specific detail is explicitly unresolved or unconfirmed; otherwise return null.",
     `Respond ONLY with a single valid JSON object (no markdown, no explanation) with ALL visible text values in ${languageLabel}.`,
     `Keys: headline (short 1-sentence string), spokenScript (1-3 short natural spoken sentences ready to read aloud), speaker (primary speaker name), certainty ('confirmed'|'tentative'|'question'|'mixed'), deliveryTone ('everyday'|'positive'|'caring'|'tentative'|'sensitive'|'reminder'), certaintyNote (optional string or null), openDetail (optional string or null), suggestedQuestion (optional warm question for the next call), sourceIds (array containing ONLY IDs from [${allowedIds.join(", ")}]), languageCode ('${request.targetLanguage}').`,
   ].join("\n");
 
   const userPrompt = `Create a compact family radio edition from these notes (latest first):\n\n${quotedNotes}`;
 
-  // One shared retry for a transient HTTP response OR an invalid completion.
-  // Mayura stays outside this loop so it never repeats during a correction.
+  // At most one bounded repair retry for either a transient HTTP error OR an invalid completion.
+  // Mayura stays outside this loop so translation quota is never repeated.
   let retryAvailable = true;
+  let retryCount = 0;
+  let lastErrorReason = "invalid output";
   const source = preparedNotes[0];
+  const sourceText = request.notes[0]?.transcript;
   const sourceLocales = Array.from(new Set(preparedNotes.map(n => n.originalLocale)));
-  const correction = userPrompt + "\nReturn corrected JSON with exact sourceIds " +
-    JSON.stringify(allowedIds) + " and the requested language. Check each claim against the original.";
+
   for (let attempt = 0; attempt < 2; attempt++) {
+    const repairPrompt =
+      `${userPrompt}\nYour previous reply failed validation (${lastErrorReason}). ` +
+      `Return a corrected JSON object with exact sourceIds ${JSON.stringify(allowedIds)}, ` +
+      `languageCode '${request.targetLanguage}', strictly in ${languageLabel}. ` +
+      `Check every claim and certainty against the original note.`;
+
     const res = await sarvamFetch("/v2/chat/completions", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -247,20 +320,29 @@ export async function generateEditionWithSarvam105B(
         reasoning_effort: "low",
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: attempt === 0 ? userPrompt : correction },
+          { role: "user", content: attempt === 0 ? userPrompt : repairPrompt },
         ],
         temperature: 0.2,
         max_tokens: 2000,
         response_format: { type: "json_object" },
       }),
     }, {
+      timeoutMs: 18_000,
       maxRetries: retryAvailable ? 1 : 0,
-      onRetry: () => { retryAvailable = false; },
+      onRetry: () => {
+        retryAvailable = false;
+        retryCount += 1;
+      },
     });
     try {
       const envelope = ChatCompletionResponseSchema.parse(await res.json());
       const raw = JSON.parse(extractJsonObject(envelope.choices[0].message.content));
-      const summary = validateEditionAgainstSources(raw, allowedIds, request.targetLanguage);
+      const summary = validateEditionAgainstSources(
+        raw,
+        allowedIds,
+        request.targetLanguage,
+        sourceText
+      );
       if (summary.sourceIds[0] !== allowedIds[0]) {
         throw new SarvamApiError({
           message: "Wrong primary source.", status: 502, code: "INVALID_MODEL_OUTPUT", retryable: true,
@@ -271,7 +353,7 @@ export async function generateEditionWithSarvam105B(
       if (usableText(summary.spokenScript, target)) {
         summary.sourceIds = summary.sourceIds.map(alias => aliases.get(alias)!.id);
         summary.speaker = source.authorName;
-        // A bad caption or optional field need not discard usable narration.
+        // Validate every visible field independently; an invalid optional field never discards a valid bulletin.
         if (!usableText(summary.headline, target)) summary.headline = headlineFrom(summary.spokenScript);
         if (!usableText(summary.certaintyNote, target)) delete summary.certaintyNote;
         if (!usableText(summary.openDetail, target)) delete summary.openDetail;
@@ -280,9 +362,11 @@ export async function generateEditionWithSarvam105B(
         }
         return {
           summary, modelId: SARVAM_MODELS.llm, usedModels, translatedCount,
-          speakerId: source.authorId, sourceLocales,
+          speakerId: source.authorId, sourceLocales, retryCount,
         };
       }
+
+      lastErrorReason = `spokenScript must be valid ${target}`;
 
       // Only fall back after verified source IDs and language metadata. Never
       // borrow claims, certainty notes or questions from the discarded script.
@@ -294,15 +378,17 @@ export async function generateEditionWithSarvam105B(
             speaker: source.authorName, certainty: "mixed", sourceIds: [source.id], languageCode: target,
           },
           modelId: SARVAM_MODELS.translate, usedModels: [SARVAM_MODELS.translate],
-          translatedCount, speakerId: source.authorId, sourceLocales,
+          translatedCount, speakerId: source.authorId, sourceLocales, retryCount,
         };
       }
     } catch (error) {
       if (!(error instanceof SyntaxError || error instanceof z.ZodError ||
           (error instanceof SarvamApiError && error.code === "INVALID_MODEL_OUTPUT"))) throw error;
+      lastErrorReason = error instanceof Error ? error.message.slice(0, 120) : "invalid JSON/schema";
     }
     if (!retryAvailable) break;
     retryAvailable = false;
+    retryCount += 1;
   }
   throw new SarvamApiError({
     message: "Could not verify the radio edition.", status: 502,

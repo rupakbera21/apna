@@ -38,6 +38,7 @@ export async function POST(request: Request) {
       translatedCount,
       speakerId,
       sourceLocales,
+      retryCount,
     } = await generateEditionWithSarvam105B(parsed.data);
 
     return NextResponse.json(
@@ -53,6 +54,7 @@ export async function POST(request: Request) {
         usedModels,
         translatedCount,
         sourceLocales,
+        retryCount,
         isLiveAudio: false,
       },
       { status: 200, headers: PRIVATE_NO_STORE_HEADERS }

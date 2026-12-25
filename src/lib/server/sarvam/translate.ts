@@ -62,6 +62,33 @@ export function hasMixedScriptWord(text: string): boolean {
 }
 
 /**
+ * Field-level script validator for generated edition fields:
+ * - en-IN: MUST contain Latin letters and MUST NOT contain any Devanagari.
+ * - hi-IN: MUST contain Devanagari letters and stay predominantly Devanagari
+ *   (allowing proper nouns, acronyms, and numbers).
+ * - Always rejects fused mixed-script words such as "रohan".
+ */
+export function validateFieldScript(
+  text: string | undefined,
+  target: SupportedLocale
+): text is string {
+  if (!text) return false;
+  const trimmed = text.trim();
+  if (!trimmed || hasMixedScriptWord(trimmed)) return false;
+
+  const letters = trimmed.replace(/[^\p{L}\p{M}]/gu, "");
+  const devanagariCount = (letters.match(/\p{Script=Devanagari}/gu) ?? []).length;
+  const latinCount = (trimmed.match(/[A-Za-z]/g) ?? []).length;
+
+  if (target === "en-IN") {
+    return devanagariCount === 0 && latinCount > 0;
+  }
+
+  // hi-IN: require Devanagari script and ensure Hindi dominates Latin tokens
+  return devanagariCount > 0 && devanagariCount >= latinCount;
+}
+
+/**
  * Safely splits approved text into ordered chunks <= maxChars on sentence or
  * word boundaries without silently truncating Unicode characters.
  */

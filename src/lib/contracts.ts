@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DeliveryToneSchema, VoiceActorIdSchema } from "./voice-profiles";
 
 export const SupportedLocaleSchema = z.enum(["en-IN", "hi-IN"]);
 export type SupportedLocale = z.infer<typeof SupportedLocaleSchema>;
@@ -44,6 +45,7 @@ export const EditionSummarySchema = z.object({
   spokenScript: z.string().min(1).max(1200),
   speaker: z.string().min(1).max(80),
   certainty: z.enum(["confirmed", "tentative", "question", "mixed"]),
+  deliveryTone: DeliveryToneSchema.optional(),
   certaintyNote: z.string().max(240).optional(),
   openDetail: z.string().max(240).optional(),
   suggestedQuestion: z.string().max(240).optional(),
@@ -102,6 +104,10 @@ export type EditionRequest = z.infer<typeof EditionRequestSchema>;
 export const NarrateRequestSchema = z.object({
   text: z.string().min(1).max(1500),
   languageCode: SupportedLocaleSchema.default("en-IN"),
+  actorId: VoiceActorIdSchema.optional(),
+  deliveryTone: DeliveryToneSchema.optional(),
+  isMixedSource: z.boolean().optional(),
+  /** Kept for backwards compatibility only; server resolves speakers via voice-profiles. */
   speaker: z.string().min(1).max(80).optional(),
 });
 export type NarrateRequest = z.infer<typeof NarrateRequestSchema>;

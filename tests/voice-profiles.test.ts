@@ -1,0 +1,233 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { NarrateRequestSchema } from "@/lib/contracts";
+import { prepareSpeechText } from "@/lib/speech-prep";
+import {
+  clampPace,
+  MAX_SAFE_PACE,
+  MIN_SAFE_PACE,
+  resolveVoiceProfile,
+  VERIFIED_BULBUL_SPEAKERS,
+  VOICE_PROFILE_VERSION,
+} from "@/lib/voice-profiles";
+import { narrateWithBulbul } from "@/lib/server/sarvam/narrate";
+import { SarvamApiError } from "@/lib/server/sarvam/client";
+
+function makeValidWavBase64(): string {
+  const buf = Buffer.alloc(64);
+  buf.write("RIFF", 0, "ascii");
+  buf.write("WAVE", 8, "ascii");
+  return buf.toString("base64");
+}
+
+describe("Centralized Voice Profiles", () => {
+  it("resolves Rohan author (sending to Dadi) to Rohan's narrator identity", () => {
+    const hi = resolveVoiceProfile({
+      actorId: "rohan",
+      languageCode: "hi-IN",
+      deliveryTone: "tentative",
+    });
+    expect(hi.actorId).toBe("rohan");
+    expect(hi.speakerId).toBe("aditya_hi_conversational");
+    expect(hi.usedFallbackProfile).toBe(false);
+    expect(hi.pace).toBe(0.95); // 0.98 - 0.03 tentative
+    expect(VERIFIED_BULBUL_SPEAKERS.has(hi.speakerId)).toBe(true);
+
+    const en = resolveVoiceProfile({
+      actorId: "rohan",
+      languageCode: "en-IN",
+      deliveryTone: "everyday",
+    });
+    expect(en.actorId).toBe("rohan");
+    expect(en.speakerId).toBe("shubh_enhi_ads");
+    expect(en.pace).toBe(0.95);
+  });
+
+  it("resolves Dadi author (sending to Rohan) to Dadi's warm gentle voice", () => {
+    const hi = resolveVoiceProfile({
+      actorId: "dadi",
+      languageCode: "hi-IN",
+      deliveryTone: "caring",
+    });
+    expect(hi.actorId).toBe("dadi");
+    expect(hi.speakerId).toBe("ishita_hi_devotional");
+    expect(hi.deliveryStyle).toBe("gentle");
+    expect(hi.pace).toBe(0.85); // 0.88 - 0.03 caring
+
+    const en = resolveVoiceProfile({
+      actorId: "dadi",
+      languageCode: "en-IN",
+    });
+    expect(en.speakerId).toBe("simran_en_customer");
+    expect(en.pace).toBe(0.89);
+  });
+
+  it("resolves Papa author to measured reassuring voice", () => {
+    const hi = resolveVoiceProfile({
+      actorId: "papa",
+      languageCode: "hi-IN",
+      deliveryTone: "everyday",
+    });
+    expect(hi.speakerId).toBe("shubh_hi_customer");
+    expect(hi.deliveryStyle).toBe("reassuring");
+    expect(hi.pace).toBe(0.93);
+  });
+
+  it("resolves Anjali author to friendly conversational voice", () => {
+    const hi = resolveVoiceProfile({
+      actorId: "anjali",
+      languageCode: "hi-IN",
+      deliveryTone: "positive",
+    });
+    expect(hi.speakerId).toBe("kavya_hi_conversational");
+    expect(hi.deliveryStyle).toBe("friendly");
+    expect(hi.pace).toBe(0.99); // 0.97 + 0.02 positive
+  });
+
+  it("falls back to neutral family-radio for unknown/missing authors", () => {
+    const missing = resolveVoiceProfile({
+      actorId: undefined,
+      languageCode: "hi-IN",
+    });
+    expect(missing.actorId).toBe("family-radio");
+    expect(missing.usedFallbackProfile).toBe(true);
+    expect(missing.speakerId).toBe("kavya_hi_conversational");
+
+    const unknown = resolveVoiceProfile({
+      actorId: "stranger-id",
+      languageCode: "en-IN",
+    });
+    expect(unknown.actorId).toBe("family-radio");
+    expect(unknown.usedFallbackProfile).toBe(true);
+    expect(unknown.speakerId).toBe("simran_en_customer");
+  });
+
+  it("uses neutral family-radio narrator for mixed-author bulletins", () => {
+    const mixed = resolveVoiceProfile({
+      actorId: "rohan",
+      languageCode: "hi-IN",
+      isMixedSource: true,
+    });
+    expect(mixed.actorId).toBe("family-radio");
+    expect(mixed.usedFallbackProfile).toBe(true);
+    expect(mixed.profileVersion).toBe(VOICE_PROFILE_VERSION);
+  });
+
+  it("clamps pace strictly inside safe family listening bounds", () => {
+    expect(clampPace(0.4)).toBe(MIN_SAFE_PACE);
+    expect(clampPace(1.9)).toBe(MAX_SAFE_PACE);
+    expect(clampPace(0.934)).toBe(0.93);
+  });
+});
+
+describe("Speech Preparation Utility", () => {
+  it("normalizes noise and duplicate punctuation without losing facts or uncertainty", () => {
+    const input =
+      "**Rohan**   might come home on Friday..  His ticket isn't confirmed yet!!  We can meet at 8:10 pm on 25 December।";
+    const output = prepareSpeechText(input);
+    expect(output).toBe(
+      "Rohan might come home on Friday. His ticket isn't confirmed yet! We can meet at 8:10 pm on 25 December।"
+    );
+    expect(output).toContain("might");
+    expect(output).toContain("isn't confirmed");
+    expect(output).toContain("8:10 pm");
+    expect(output).toContain("25 December");
+  });
+
+  it("preserves Hindi negation, uncertainty, and adds clean sentence spacing", () => {
+    const input =
+      "रोहन शायद शुक्रवार को घर आएगा।।टिकट अभी पक्का नहीं हुआ है??";
+    const output = prepareSpeechText(input);
+    expect(output).toBe(
+      "रोहन शायद शुक्रवार को घर आएगा। टिकट अभी पक्का नहीं हुआ है?"
+    );
+  });
+});
+
+describe("NarrateRequestSchema & Server Resolution", () => {
+  const originalKey = process.env.SARVAM_API_KEY;
+
+  beforeEach(() => {
+    process.env.SARVAM_API_KEY = "test-placeholder-not-real";
+  });
+
+  afterEach(() => {
+    process.env.SARVAM_API_KEY = originalKey;
+    vi.restoreAllMocks();
+  });
+
+  it("accepts both new character-aware payload and legacy { text, languageCode }", () => {
+    expect(
+      NarrateRequestSchema.safeParse({
+        text: "Hello family.",
+        languageCode: "en-IN",
+      }).success
+    ).toBe(true);
+
+    expect(
+      NarrateRequestSchema.safeParse({
+        text: "रोहन शायद शुक्रवार को घर आ सकता है।",
+        languageCode: "hi-IN",
+        actorId: "rohan",
+        deliveryTone: "tentative",
+        isMixedSource: false,
+      }).success
+    ).toBe(true);
+  });
+
+  it("rejects invalid actorId values", () => {
+    expect(
+      NarrateRequestSchema.safeParse({
+        text: "Hello",
+        languageCode: "hi-IN",
+        actorId: "evil_actor",
+      }).success
+    ).toBe(false);
+  });
+
+  it("ignores arbitrary client speaker IDs and resolves verified profile server-side", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(JSON.stringify({ audios: [makeValidWavBase64()] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const res = await narrateWithBulbul({
+      text: "पापा, मेरा इंटरव्यू बुधवार को है।",
+      languageCode: "hi-IN",
+      actorId: "papa",
+      deliveryTone: "reminder",
+      speaker: "fake_client_voice_999",
+    });
+
+    expect(res.speaker).toBe("shubh_hi_customer");
+    expect(res.profileId).toBe("papa");
+    expect(res.pace).toBe(0.91); // 0.93 - 0.02 reminder
+    expect(res.isLive).toBe(true);
+
+    const [, init] = spy.mock.calls[0];
+    const body = JSON.parse(String(init?.body));
+    expect(body.speaker).toBe("shubh_hi_customer");
+    expect(body.pace).toBe(0.91);
+    expect(body.output_audio_codec).toBe("wav");
+  });
+
+  it("rejects malformed non-WAV bytes with INVALID_MODEL_OUTPUT", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          audios: [Buffer.from("corrupt-audio").toString("base64")],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    await expect(
+      narrateWithBulbul({
+        text: "Test",
+        languageCode: "hi-IN",
+        actorId: "dadi",
+      })
+    ).rejects.toThrow(SarvamApiError);
+  });
+});

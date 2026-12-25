@@ -1,15 +1,11 @@
 import { NextResponse } from "next/server";
+import { VERIFIED_BULBUL_SPEAKERS } from "@/lib/voice-profiles";
 
 export const PRIVATE_NO_STORE_HEADERS = {
   "Cache-Control": "private, no-store, max-age=0",
 } as const;
 
-export const ALLOWED_BULBUL_SPEAKERS = new Set([
-  "kavya_hi_conversational",
-  "simran_en_customer",
-  "ishita_hi_devotional",
-  "shubh_enhi_ads",
-]);
+export const ALLOWED_BULBUL_SPEAKERS = VERIFIED_BULBUL_SPEAKERS;
 
 /**
  * Lightweight same-origin guard for mutating API routes.

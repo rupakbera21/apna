@@ -19,6 +19,7 @@ import type {
 import { otherPerson, reviewedEdition, selectEdition, visibleNotes } from "@/lib/selection";
 import { transcribeClip } from "@/lib/transcription";
 import { base64ToBlobUrl } from "@/lib/audio";
+import { VOICE_PROFILE_VERSION, type DeliveryTone, type VoiceActorId } from "@/lib/voice-profiles";
 import {
   SANDBOX_FAMILY_ID,
   SANDBOX_FAMILY_NAME,
@@ -83,10 +84,11 @@ export function ApnaApp() {
     null
   );
 
-  // Stale-request & tab-local edition cache guards (keyed by note revisions + target locale)
+  // Stale-request & tab-local edition/audio cache guards
   const editionController = useRef<AbortController | null>(null);
   const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
   const narrationReqSeqRef = useRef(0);
+  const narrationCacheRef = useRef<Map<string, string>>(new Map());
 
   // Single shared audio state across the entire app (zero duplicate <audio> instances)
   const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -159,10 +161,13 @@ export function ApnaApp() {
   const currentMember = SHARMA_MEMBERS[activeActor];
   useEffect(() => {
     const originals = clips.current;
+    const cachedNarration = narrationCacheRef.current;
     return () => {
       retryRef.current?.abort();
       editionController.current?.abort();
       for (const url of originals.values()) URL.revokeObjectURL(url);
+      for (const url of cachedNarration.values()) URL.revokeObjectURL(url);
+      cachedNarration.clear();
     };
   }, []);
   const activeAudioUrl =
@@ -212,7 +217,37 @@ export function ApnaApp() {
   );
 
   const requestNarration = useCallback(
-    async (text: string, languageCode: "en-IN" | "hi-IN") => {
+    async (options: {
+      text: string;
+      languageCode: "en-IN" | "hi-IN";
+      actorId?: VoiceActorId;
+      deliveryTone?: DeliveryTone;
+      isMixedSource?: boolean;
+      sourceKey: string;
+    }) => {
+      const { text, languageCode, actorId, deliveryTone, isMixedSource, sourceKey } = options;
+      const cacheKey = [
+        sourceKey,
+        text,
+        languageCode,
+        isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
+        deliveryTone ?? "everyday",
+        VOICE_PROFILE_VERSION,
+      ].join("|");
+
+      const cachedUrl = narrationCacheRef.current.get(cacheKey);
+      if (cachedUrl) {
+        autoplayRef.current = cachedUrl;
+        setNarrationAudioUrl(cachedUrl);
+        setActiveAudioSource("narration");
+        setMiniDismissed(false);
+        setIsCompleted(false);
+        setCurrentTime(0);
+        setNarrationError(null);
+        setAnnouncement("Radio audio ready to play.");
+        return;
+      }
+
       const reqId = ++narrationReqSeqRef.current;
       setIsGeneratingAudio(true);
       setNarrationError(null);
@@ -221,7 +256,13 @@ export function ApnaApp() {
         const res = await fetch("/api/narrate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, languageCode }),
+          body: JSON.stringify({
+            text,
+            languageCode,
+            actorId: isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
+            deliveryTone: deliveryTone ?? "everyday",
+            isMixedSource: Boolean(isMixedSource),
+          }),
         });
         if (reqId !== narrationReqSeqRef.current) return;
         const payload = (await res.json()) as {
@@ -240,11 +281,18 @@ export function ApnaApp() {
           payload.audioBase64,
           payload.mimeType ?? "audio/wav"
         );
+        // Bound cache to 8 entries and revoke evicted blob URLs cleanly
+        if (narrationCacheRef.current.size >= 8) {
+          const oldestKey = narrationCacheRef.current.keys().next().value;
+          if (oldestKey) {
+            const oldestUrl = narrationCacheRef.current.get(oldestKey);
+            narrationCacheRef.current.delete(oldestKey);
+            if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+          }
+        }
+        narrationCacheRef.current.set(cacheKey, nextUrl);
         autoplayRef.current = nextUrl;
-        setNarrationAudioUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return nextUrl;
-        });
+        setNarrationAudioUrl(nextUrl);
         setActiveAudioSource("narration");
         setMiniDismissed(false);
         setIsCompleted(false);
@@ -268,7 +316,18 @@ export function ApnaApp() {
     if (pendingLanguage || isGeneratingAudio) return;
     if (!activeAudioUrl) {
       if (activeAudioSource === "narration") {
-        void requestNarration(edition.spokenScript, edition.languageCode);
+        const isMixedSource = edition.sourceIds.length > 1;
+        const resolvedTone: DeliveryTone =
+          edition.deliveryTone ??
+          (edition.certainty === "tentative" ? "tentative" : "everyday");
+        void requestNarration({
+          text: edition.spokenScript,
+          languageCode: edition.languageCode,
+          actorId: isMixedSource ? "family-radio" : (edition.speakerId ?? "family-radio"),
+          deliveryTone: resolvedTone,
+          isMixedSource,
+          sourceKey: edition.sourceRevisions.join(","),
+        });
       }
       return;
     }
@@ -288,7 +347,7 @@ export function ApnaApp() {
         })
         .catch(() => setIsPlaying(false));
     }
-  }, [pendingLanguage, isGeneratingAudio, activeAudioSource, activeAudioUrl, edition.languageCode, edition.spokenScript, isPlaying, requestNarration]);
+  }, [pendingLanguage, isGeneratingAudio, activeAudioSource, activeAudioUrl, edition, isPlaying, requestNarration]);
 
   const handleSeek = useCallback((time: number) => {
     const el = sharedAudioRef.current;
@@ -406,7 +465,6 @@ export function ApnaApp() {
     setPendingLanguage(null);
     setRetryLanguage(null);
     setNarrationError(null);
-    if (narrationAudioUrl) URL.revokeObjectURL(narrationAudioUrl);
     setNarrationAudioUrl(null);
     setActiveAudioSource("narration");
   };
@@ -550,6 +608,8 @@ export function ApnaApp() {
     clearPlayer();
     for (const url of clips.current.values()) URL.revokeObjectURL(url);
     clips.current.clear();
+    for (const url of narrationCacheRef.current.values()) URL.revokeObjectURL(url);
+    narrationCacheRef.current.clear();
     editionCacheRef.current.clear();
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());

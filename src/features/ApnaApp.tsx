@@ -252,7 +252,7 @@ export function ApnaApp() {
       const reqId = ++narrationReqSeqRef.current;
       setIsGeneratingAudio(true);
       setNarrationError(null);
-      setAnnouncement("Generating spoken family radio audio.");
+      setAnnouncement("Getting your family update ready.");
       try {
         const res = await fetch("/api/narrate", {
           method: "POST",
@@ -274,7 +274,9 @@ export function ApnaApp() {
         if (reqId !== narrationReqSeqRef.current) return;
         if (!res.ok || !payload.audioBase64) {
           setNarrationError(
-            languageCode === "hi-IN" ? "आवाज़ उपलब्ध नहीं है। आप नीचे पढ़ सकते हैं।" : "Audio unavailable. Read below or try play again."
+            languageCode === "hi-IN"
+              ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
+              : "We couldn't prepare the audio. Try again or read the update below."
           );
           return;
         }
@@ -302,7 +304,9 @@ export function ApnaApp() {
       } catch {
         if (reqId !== narrationReqSeqRef.current) return;
         setNarrationError(
-          languageCode === "hi-IN" ? "आवाज़ उपलब्ध नहीं है। नीचे संदेश पढ़ें।" : "Audio unavailable. Read below or try play again."
+          languageCode === "hi-IN"
+            ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
+            : "We couldn't prepare the audio. Try again or read the update below."
         );
       } finally {
         if (reqId === narrationReqSeqRef.current) {
@@ -353,8 +357,10 @@ export function ApnaApp() {
   const handleSeek = useCallback((time: number) => {
     const el = sharedAudioRef.current;
     if (!el) return;
-    el.currentTime = time;
-    setCurrentTime(time);
+    const max = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : time;
+    const clamped = Math.max(0, Math.min(time, max));
+    el.currentTime = clamped;
+    setCurrentTime(clamped);
     setIsCompleted(false);
   }, []);
 
@@ -1215,6 +1221,8 @@ export function ApnaApp() {
                 narrationReqSeqRef.current += 1;
                 setIsGeneratingAudio(false);
                 setNarrationError(null);
+                setIsCompleted(false);
+                setCurrentTime(0);
                 pauseSharedAudio();
                 setActiveAudioSource((prev) =>
                   prev === "original" ? "narration" : "original"
@@ -1240,8 +1248,12 @@ export function ApnaApp() {
               title={edition.headline || "Ghar ki khabar"}
               subtitle={
                 activeAudioSource === "original"
-                  ? `${edition.speaker}’s original voice`
-                  : `${edition.speaker} · Family Radio`
+                  ? edition.languageCode === "hi-IN"
+                    ? `${editionSpeakerMember.hindiName} की असली रिकॉर्डिंग`
+                    : `${edition.speaker}’s original recording`
+                  : edition.languageCode === "hi-IN"
+                    ? "फ़ैमिली रेडियो · AI आवाज़"
+                    : "Family Radio · AI narration"
               }
               isPlaying={isPlaying}
               currentTime={currentTime}

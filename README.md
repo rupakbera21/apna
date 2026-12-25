@@ -4,7 +4,7 @@
 
 **Sarvam Year-End Hackathon 2026 · Track 06: Call Family More**
 
-**Live Production Demo:** https://apna-beige.vercel.app *(signed-out public HTTPS access verified — no login required)*
+**Live Production Demo:** https://apna-home-radio.vercel.app *(signed-out public HTTPS access verified — no login required)*
 
 APNA helps family members living apart hear a brief update in their own language, keep a story in the original speaker's voice with permission, and carry one concrete question into their next real phone call.
 

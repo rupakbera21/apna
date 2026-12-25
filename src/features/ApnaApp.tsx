@@ -19,6 +19,7 @@ import type {
 import { otherPerson, reviewedEdition, selectEdition, visibleNotes } from "@/lib/selection";
 import { transcribeClip } from "@/lib/transcription";
 import { base64ToBlobUrl } from "@/lib/audio";
+import { resolveCallStarter } from "@/lib/call-starter";
 import { VOICE_PROFILE_VERSION, type DeliveryTone, type VoiceActorId } from "@/lib/voice-profiles";
 import {
   SANDBOX_FAMILY_ID,
@@ -555,7 +556,6 @@ export function ApnaApp() {
   const contact = recipient && SHARMA_MEMBERS[recipient];
   const replyParent = inbox.find(n => n.id === replyParentNoteId);
   const incoming = latestNote && latestNote.authorId !== activeActor ? latestNote : inbox.find(n => n.authorId !== activeActor);
-  const question = latestNote?.parentNoteId ? undefined : edition.suggestedQuestion?.trim();
 
   const openNote = (note: FamilyNote) => {
     navigateTo("radio", "forward");
@@ -645,6 +645,20 @@ export function ApnaApp() {
 
   const hasMatchingOriginalAudio = Boolean(latestNote && latestOriginalUrl);
   const heroSubtitle = edition.headline || latestNote?.summaryLine || "";
+
+  const callStarter = resolveCallStarter({
+    note: latestNote,
+    edition,
+    viewerId: activeActor,
+    targetLanguage: currentMember.locale,
+  });
+
+  const dadiStarter = resolveCallStarter({
+    note: incoming,
+    edition,
+    viewerId: "dadi",
+    targetLanguage: "hi-IN",
+  });
 
   const renderGhar = () => {
     const recentNotes = inbox.filter(n => n.id !== latestNote?.id).slice(0, 2);
@@ -799,7 +813,10 @@ export function ApnaApp() {
               <div className="apna-person-body">
                 <p className="apna-person-name">{contact?.name ?? "Family"}</p>
                 <p className="apna-person-text">
-                  {question || "No open question for this note."}
+                  {callStarter.question ??
+                    (callStarter.isStale
+                      ? "Open the radio edition to refresh this question."
+                      : "No open question for this note.")}
                 </p>
               </div>
               <ChevronRight size={18} className="apna-chevron" />
@@ -955,7 +972,11 @@ export function ApnaApp() {
       </div>
 
       <p className="apna-muted apna-hindi" style={{ fontSize: "15px" }}>
-        {incoming ? `${SHARMA_MEMBERS[incoming.authorId].hindiName} का संदेश · डेमो` : "अभी कोई संदेश नहीं है।"}
+        {incoming
+          ? dadiStarter.question
+            ? `${dadiStarter.heading}: “${dadiStarter.question}”`
+            : `${SHARMA_MEMBERS[incoming.authorId].hindiName} का संदेश · डेमो`
+          : "अभी कोई संदेश नहीं है।"}
       </p>
     </div>
   );
@@ -1010,11 +1031,25 @@ export function ApnaApp() {
         style={{ justifyContent: "flex-start", paddingTop: "12px" }}
       >
         {contact && <FamilyAvatar member={contact} size={74} />}
+        <p className="apna-kicker" style={{ marginTop: "4px" }}>
+          {callStarter.heading}
+        </p>
         <h2 className="apna-empty-title">
-          {question || "No open question for this note."}
+          {callStarter.question ??
+            (callStarter.isStale
+              ? currentMember.locale === "hi-IN"
+                ? "इस संदेश के लिए रेडियो अपडेट खोलें।"
+                : "Open the latest edition to refresh this question."
+              : currentMember.locale === "hi-IN"
+                ? "बस हाल-चाल पूछने के लिए भी फ़ोन कर सकते हैं।"
+                : "Even a quick hello makes a good call.")}
         </h2>
         <p className="apna-empty-body">
-          {contact ? `From ${latestNote?.authorName}’s update · For your call with ${contact.name}` : "Choose a note with a recipient first."}
+          {contact
+            ? callStarter.isStale
+              ? `From your previous update · Call preview for ${contact.name}`
+              : `From ${latestNote?.authorName}’s update · For your next real call with ${contact.name}`
+            : "Choose a note with a recipient first."}
         </p>
         <div
           style={{

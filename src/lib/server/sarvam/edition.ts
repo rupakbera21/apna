@@ -223,7 +223,8 @@ export async function generateEditionWithSarvam105B(
     "Write short, natural spoken sentences for family listening—everyday conversational Hindi in Devanagari or warm Indian English. Avoid news-anchor tone, ad-style excitement (never invent phrases like 'खुशखबरी!' or 'Great news!'), robotic repetition, excessive formal Hindi, or invented greetings/feelings.",
     "Preserve exact names, days, numbers, times, negation, uncertainty (e.g. 'might', 'not confirmed', 'शायद', 'पक्का नहीं'), and the real subject. Never invent facts, foods, trips, or relatives not present in the notes.",
     "Keep each claim separate. A rescheduled event has a new definite date even if a different plan is only possible. Preserve cancellations and corrections. Attribute each speaker separately. Use the original to check translated claims.",
-    "Only suggest a question about an explicit unresolved detail. Otherwise return null. Never invent an open detail. List the first note first in sourceIds.",
+    "Include suggestedQuestion when the note contains a meaningful explicit detail worth asking about on the next real phone call (for example: tentative plans, a rescheduled event, an everyday milestone, or a routine visit). Only return null if the note has insufficient context (like a bare 'reached safely').",
+    "Conversation-starter rules: keep suggestedQuestion short, warm, conversational, and in the target language (easy for elderly users to read). Use only facts explicitly in the note. Address the right member. Never assume a tentative event already happened (for 'might visit Sunday', ask if plans are confirmed—never 'what time are you arriving?'). For rescheduled/postponed events, ask how they feel or about preparation—never 'how did it go?'. For cancelled events, stay gentle and never guilt-trip. For doctor/health/financial notes, keep it light and neutral (e.g. 'How did the visit go?'—never invent diagnoses or ask if an illness is cured). Never repeat details already answered. Set openDetail only when a specific detail is explicitly unresolved or unconfirmed; otherwise return null.",
     `Respond ONLY with a single valid JSON object (no markdown, no explanation) with ALL visible text values in ${languageLabel}.`,
     `Keys: headline (short 1-sentence string), spokenScript (1-3 short natural spoken sentences ready to read aloud), speaker (primary speaker name), certainty ('confirmed'|'tentative'|'question'|'mixed'), deliveryTone ('everyday'|'positive'|'caring'|'tentative'|'sensitive'|'reminder'), certaintyNote (optional string or null), openDetail (optional string or null), suggestedQuestion (optional warm question for the next call), sourceIds (array containing ONLY IDs from [${allowedIds.join(", ")}]), languageCode ('${request.targetLanguage}').`,
   ].join("\n");
@@ -274,7 +275,7 @@ export async function generateEditionWithSarvam105B(
         if (!usableText(summary.headline, target)) summary.headline = headlineFrom(summary.spokenScript);
         if (!usableText(summary.certaintyNote, target)) delete summary.certaintyNote;
         if (!usableText(summary.openDetail, target)) delete summary.openDetail;
-        if (!summary.openDetail || !usableText(summary.suggestedQuestion, target)) {
+        if (!usableText(summary.suggestedQuestion, target)) {
           delete summary.suggestedQuestion;
         }
         return {

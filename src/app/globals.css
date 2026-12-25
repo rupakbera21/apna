@@ -60,9 +60,9 @@
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
   /* Typography */
-  --font-display: var(--font-fraunces), Georgia, serif;
-  --font-body: var(--font-dm-sans), system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-devanagari: var(--font-noto-devanagari), "Noto Sans Devanagari", sans-serif;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-devanagari: "Noto Sans Devanagari", sans-serif;
 }
 
 *,

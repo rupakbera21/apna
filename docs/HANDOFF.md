@@ -1,5 +1,24 @@
 # APNA — Session Handoff
 
+## PR 1 recording and live QA · 25 December 2026 IST · feature/updates
+
+Test and documentation checkpoint only. App code, dependency lock and V4 are unchanged from `56315b6`. PR #1 was open in draft and main was `7212da3` at the last GitHub check. The current demo is isolated to one tab. No database, deployment settings or secrets changed here.
+
+| Evidence | Result |
+| --- | --- |
+| Owner's Antigravity report on a clean local production build of `56315b6` with live Sarvam | EN and HI returned 200 for all three stories. A kept the visit possible and the ticket unconfirmed. B moved the interview from Monday to Wednesday with no A details. C kept Tuesday definite and Sunday possible. Hindi C had incorrect aggregate certainty (`tentative` instead of `mixed`). |
+| Provider audio in that report | Bulbul produced a 395,644-byte Hindi WAV in 15.48 s on one request. Saaras transcribed that WAV in 839 ms. Browser WebM acceptance by live Saaras is still open. |
+| Local Chromium 158, 390 × 844, synthetic mic, real MediaRecorder and Next production server, mocked Saaras | Recorded about five seconds. Browser sent `audio/webm;codecs=opus`. The serialized provider part was `audio/webm`, `note.webm`, `en-IN`, `saaras:v4`. All 85,441 bytes matched on the forced 400 and manual retry 200. ffprobe identified mono Opus at 48 kHz. The transcript populated and the original played after an edit. |
+| Hosting and device coverage | Antigravity reported the Sarvam variable present only in Production. Preview build success alone cannot confirm live APIs. Authenticated preview recording and physical phone checks remain untested. |
+
+Regression coverage in `tests/transcribe-mime.test.ts` runs the client helper through the actual route, serializes both multipart requests and checks Hindi locale, payload and manual retry with a mocked provider. No credentials are required. Local Node 24 checks passed with 52/52 Vitest cases, typecheck, lint (two existing font/logo warnings) and a production build (123 kB first load on Ghar).
+
+**Next check** — Match the deployed preview to the latest PR head. Use normal authenticated access and a trusted server-side configuration. Record one fictional sentence through the app in Chromium. Confirm the WebM request, live Saaras result, review, edit, recipient, Hindi playback and original replay. If Preview is unavailable, collect live local evidence on the same SHA and keep the hosted result open. Keep protection on and do not use automation bypasses. Record the device type separately. Verify the signed-out demo and previous healthy deployment before promotion.
+
+**Follow-up** — Improve conversational Hindi for weekday names and familiar foods. Check mixed certainty on unseen phrasings. The radio displays the certainty note, which retained both claims in this run. Measure time to first audio again during the next normal demo before attributing a cause. Private pairing and consent remain the next development milestone.
+
+Earlier entries below describe their own revisions.
+
 ## PR 1 QA follow-up · 25 December 2026 IST · feature/updates
 
 Base `13e8ca8`. Production remains on `7212da3`. Keep this PR in draft while the new preview awaits a live recording. Older status entries are historical.

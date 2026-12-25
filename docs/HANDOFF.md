@@ -1,5 +1,14 @@
 # APNA — Session Handoff
 
+## Production verification · 25 December 2026 IST
+
+Antigravity's post-merge report confirms [the public demo](https://apna-home-radio.vercel.app) served `fb8209094d9dbb1c1e3333e3489d51c32dbf7912`. The prior healthy deployment remained available. This closes the alias check below. The following results are from the owner's report.
+
+- Signed-out home and health returned 200. A simulated Chromium microphone produced WebM/Opus on the live site. Saaras returned 200 in 3,720 ms. Correcting the greeting from “Dottie” to “Dadi” selected the right recipient. English and Hindi editions returned 200 in 1,224 and 3,580 ms. The Hindi edition preserved the possible visit and unconfirmed ticket.
+- A separate production Bulbul request returned a 241,070-byte RIFF/WAV in 3,237 ms. The browser capture showed generation in progress. Confirm generated Hindi audio actually starts in the production player on the next demo. Original voice playback was observed at 0.48 s. No overlapping players, page exceptions, console errors or overflow at 390 × 844 and 1280 × 800. Reload cleared the demo. A physical phone remains untested.
+- All four expected Production variable names were reported present. Before private development, match the configured Supabase target to the connected project without logging values. Presence alone does not verify auth or household isolation. No private delivery, schema or storage changes in this checkpoint.
+- Post 4 screenshots were captured separately from the same app code locally with fictional audio and a simulated transcript. Use them as demo illustrations. They do not establish production timing or provider results.
+
 ## Live WebM acceptance · 25 December 2026 IST
 
 **Release** — [PR #1](https://github.com/rupakbera21/apna/pull/1) was merged into main as `fb8209094d9dbb1c1e3333e3489d51c32dbf7912`. GitHub reported zero file differences from the tested head, and the Vercel status on the merge commit succeeded. For this release the exact-SHA local live test was accepted in place of hosted Preview live audio. This follow-up on feature/updates only updates the handoff.

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  BookHeart,
   ChevronRight,
   Mic,
   Phone,
@@ -28,6 +29,8 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { TransistorHero } from "@/components/TransistorHero";
 import { BottomNav, type NavTab } from "@/components/BottomNav";
+import { SplashScreen } from "@/components/SplashScreen";
+import { ToastNotice } from "@/components/MotionPrimitives";
 import { RecordView, type DraftCapture } from "./RecordView";
 import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
@@ -42,8 +45,15 @@ type ActiveScreen =
   | "family"
   | "dadi-home";
 
+type TransitionMode = "stagger" | "forward" | "back" | "tab";
+
 export function ApnaApp() {
+  const [showSplash, setShowSplash] = useState(false);
   const [screen, setScreen] = useState<ActiveScreen>("ghar");
+  const [transitionMode, setTransitionMode] =
+    useState<TransitionMode>("stagger");
+  const hasPlayedHomeEntranceRef = useRef(false);
+
   const [activeActor, setActiveActor] = useState<ActorId>("rohan");
   const [notes, setNotes] = useState<FamilyNote[]>(() =>
     createInitialSampleNotes()
@@ -66,8 +76,21 @@ export function ApnaApp() {
     null
   );
   const [callPreviewMsg, setCallPreviewMsg] = useState<string | null>(null);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   const currentMember = SHARMA_MEMBERS[activeActor];
+
+  // Show the signature splash once per browser tab session
+  useEffect(() => {
+    try {
+      const seen = window.sessionStorage.getItem("apna-splash-seen");
+      if (!seen) {
+        setShowSplash(true);
+      }
+    } catch {
+      // Ignore storage restriction
+    }
+  }, []);
 
   useEffect(() => {
     fetch("/api/health")
@@ -77,6 +100,29 @@ export function ApnaApp() {
       })
       .catch(() => setSarvamConfigured(false));
   }, []);
+
+  useEffect(() => {
+    if (!toastMsg) return;
+    const t = window.setTimeout(() => setToastMsg(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [toastMsg]);
+
+  const dismissSplash = () => {
+    setShowSplash(false);
+    try {
+      window.sessionStorage.setItem("apna-splash-seen", "1");
+    } catch {
+      // Ignore storage restriction
+    }
+  };
+
+  const navigateTo = (next: ActiveScreen, mode: TransitionMode) => {
+    if (next === "ghar") {
+      hasPlayedHomeEntranceRef.current = true;
+    }
+    setTransitionMode(mode);
+    setScreen(next);
+  };
 
   const requestNarration = async (
     text: string,
@@ -255,7 +301,7 @@ export function ApnaApp() {
             : "confirmed",
           certaintyNote:
             payload.error ??
-            "Showing your reviewed note directly while live Sarvam 105B is offline.",
+            "Showing your reviewed note directly while live radio edition is offline.",
           sourceIds: [newNote.id],
           languageCode: currentMember.locale,
           sourceRevisions: [newNote.id],
@@ -265,7 +311,8 @@ export function ApnaApp() {
         });
         setNarrationError(payload.error ?? null);
       }
-      setScreen("radio");
+      setToastMsg("Shared to Family Radio");
+      navigateTo("radio", "forward");
     } catch {
       setSubmitError(
         "Could not generate the radio edition. Your note is saved in this tab—retry or open it directly."
@@ -307,8 +354,7 @@ export function ApnaApp() {
           languageCode: targetLanguage,
         }));
         setNarrationError(
-          payload.error ??
-            "Language switch requires SARVAM_API_KEY in .env.local."
+          payload.error ?? "Spoken translation is temporarily unavailable."
         );
       }
     } catch {
@@ -318,10 +364,19 @@ export function ApnaApp() {
 
   const handleNav = (tab: NavTab) => {
     setCallPreviewMsg(null);
-    if (tab === "ghar") setScreen(activeActor === "dadi" ? "dadi-home" : "ghar");
-    if (tab === "yaadein") setScreen("yaadein");
-    if (tab === "calls") setScreen("calls");
-    if (tab === "family") setScreen("family");
+    if (tab === "ghar") {
+      navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "tab");
+    }
+    if (tab === "yaadein") navigateTo("yaadein", "tab");
+    if (tab === "calls") navigateTo("calls", "tab");
+    if (tab === "family") navigateTo("family", "tab");
+  };
+
+  const getTransitionClass = (fallback: string) => {
+    if (transitionMode === "back") return "apna-trans-back";
+    if (transitionMode === "forward") return "apna-trans-forward";
+    if (transitionMode === "tab") return "apna-trans-tab";
+    return fallback;
   };
 
   const renderGhar = () => {
@@ -331,14 +386,18 @@ export function ApnaApp() {
       ? `0:${String(firstNote.durationSec).padStart(2, "0")}`
       : "0:12";
 
+    const homeAnimClass = hasPlayedHomeEntranceRef.current
+      ? getTransitionClass("apna-trans-tab")
+      : "apna-stagger-in";
+
     return (
-      <div className="apna-content">
+      <div className={`apna-content ${homeAnimClass}`}>
         <header className="apna-header">
           <button
             type="button"
             className="apna-header-brand"
             aria-label="APNA home"
-            onClick={() => setScreen("ghar")}
+            onClick={() => navigateTo("ghar", "tab")}
           >
             <BrandLogo variant="dark" height={30} />
           </button>
@@ -346,9 +405,8 @@ export function ApnaApp() {
           <button
             type="button"
             className="apna-header-right"
-            style={{ background: "none", border: "none", padding: 0 }}
             aria-label="Open family settings"
-            onClick={() => setScreen("family")}
+            onClick={() => navigateTo("family", "tab")}
           >
             <span className="apna-family-label">{SANDBOX_FAMILY_NAME}</span>
             <FamilyAvatar member={currentMember} size={40} />
@@ -373,7 +431,7 @@ export function ApnaApp() {
           <button
             type="button"
             className="apna-listen-btn"
-            onClick={() => setScreen("radio")}
+            onClick={() => navigateTo("radio", "forward")}
           >
             <Play size={16} fill="currentColor" />
             <span>Listen · {activeDurationLabel}</span>
@@ -388,7 +446,7 @@ export function ApnaApp() {
             <button
               type="button"
               className="apna-text-link"
-              onClick={() => setScreen("calls")}
+              onClick={() => navigateTo("calls", "tab")}
             >
               See all
             </button>
@@ -398,7 +456,7 @@ export function ApnaApp() {
             <button
               type="button"
               className="apna-person-row"
-              onClick={() => setScreen("calls")}
+              onClick={() => navigateTo("calls", "forward")}
             >
               <FamilyAvatar member={SHARMA_MEMBERS.dadi} size={50} />
               <div className="apna-person-body">
@@ -421,13 +479,14 @@ export function ApnaApp() {
           <div className="apna-row-list">
             {(recentNotes.length > 0 ? recentNotes : notes.slice(0, 2)).map(
               (note) => {
-                const author = SHARMA_MEMBERS[note.authorId] ?? SHARMA_MEMBERS.rohan;
+                const author =
+                  SHARMA_MEMBERS[note.authorId] ?? SHARMA_MEMBERS.rohan;
                 return (
                   <button
                     key={note.id}
                     type="button"
                     className="apna-person-row"
-                    onClick={() => setScreen("radio")}
+                    onClick={() => navigateTo("radio", "forward")}
                   >
                     <FamilyAvatar member={author} size={50} />
                     <div className="apna-person-body">
@@ -451,9 +510,8 @@ export function ApnaApp() {
 
         {sarvamConfigured === false && (
           <div className="apna-callout" style={{ fontSize: "13px" }}>
-            <strong>Sample sandbox mode.</strong> Add{" "}
-            <code>SARVAM_API_KEY</code> to <code>.env.local</code> to enable live
-            Saaras transcription, Sarvam 105B editions, and Bulbul playback.
+            Sample sandbox mode. Live voice generation turns on automatically
+            when configured on the server.
           </div>
         )}
       </div>
@@ -461,7 +519,7 @@ export function ApnaApp() {
   };
 
   const renderDadiHome = () => (
-    <div className="apna-content no-nav">
+    <div className={`apna-content no-nav ${getTransitionClass("apna-trans-tab")}`}>
       <header className="apna-header">
         <BrandLogo variant="dark" height={30} />
         <button
@@ -469,7 +527,7 @@ export function ApnaApp() {
           className="apna-btn-danger-link"
           onClick={() => {
             setActiveActor("rohan");
-            setScreen("ghar");
+            navigateTo("ghar", "back");
           }}
         >
           <X size={18} />
@@ -485,7 +543,10 @@ export function ApnaApp() {
         <h1 className="apna-heading apna-hindi" style={{ fontSize: "34px" }}>
           नमस्ते दादी
         </h1>
-        <p className="apna-muted apna-hindi" style={{ marginTop: "4px", fontSize: "16px" }}>
+        <p
+          className="apna-muted apna-hindi"
+          style={{ marginTop: "4px", fontSize: "16px" }}
+        >
           शर्मा परिवार
         </p>
       </div>
@@ -494,7 +555,7 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn primary"
-          onClick={() => setScreen("radio")}
+          onClick={() => navigateTo("radio", "forward")}
         >
           <Play size={22} fill="currentColor" />
           खबरें सुनें
@@ -503,7 +564,7 @@ export function ApnaApp() {
         <button
           type="button"
           className="apna-simple-btn outline"
-          onClick={() => setScreen("record")}
+          onClick={() => navigateTo("record", "forward")}
         >
           <Mic size={22} />
           जवाब भेजें
@@ -535,37 +596,98 @@ export function ApnaApp() {
     </div>
   );
 
-  const renderPlaceholderTab = (
-    title: string,
-    description: string,
-    ctaLabel: string,
-    onCta: () => void
-  ) => (
-    <div className="apna-content">
+  const renderYaadein = () => (
+    <div className="apna-content apna-trans-tab">
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
-        <span className="apna-sandbox-note">Sample sandbox</span>
+        <span className="apna-sandbox-note">{SANDBOX_FAMILY_NAME}</span>
       </header>
-      <h1 className="apna-heading">{title}</h1>
-      <p className="apna-muted" style={{ fontSize: "15px" }}>
-        {description}
-      </p>
-      <button type="button" className="apna-btn-primary" onClick={onCta}>
-        {ctaLabel}
-      </button>
+
+      <h1 className="apna-heading">Yaadein</h1>
+
+      <div className="apna-empty-card">
+        <div className="apna-empty-icon-wrap" aria-hidden="true">
+          <BookHeart size={36} strokeWidth={1.65} />
+        </div>
+        <h2 className="apna-empty-title">
+          Some voices deserve to stay forever.
+        </h2>
+        <p className="apna-empty-body">
+          Save a family story and find it here whenever you miss home.
+        </p>
+        <button
+          type="button"
+          className="apna-btn-primary"
+          style={{ marginTop: "8px", maxWidth: "240px" }}
+          onClick={() => navigateTo("record", "forward")}
+        >
+          <Mic size={18} />
+          Record a story
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderCalls = () => (
+    <div className="apna-content apna-trans-tab">
+      <header className="apna-header">
+        <BrandLogo variant="dark" height={28} />
+        <span className="apna-sandbox-note">{SANDBOX_FAMILY_NAME}</span>
+      </header>
+
+      <h1 className="apna-heading">Adhuri baat</h1>
+
+      <div className="apna-empty-card" style={{ justifyContent: "flex-start", paddingTop: "12px" }}>
+        <FamilyAvatar member={SHARMA_MEMBERS.dadi} size={74} />
+        <h2 className="apna-empty-title">
+          {edition.suggestedQuestion ??
+            "When does the masala go in the mango pickle?"}
+        </h2>
+        <p className="apna-empty-body">
+          A gentle question saved from your family’s latest note for your next
+          real call with Dadi.
+        </p>
+        <div style={{ display: "grid", gap: "10px", width: "100%", marginTop: "8px" }}>
+          <button
+            type="button"
+            className="apna-btn-primary"
+            onClick={() =>
+              setCallPreviewMsg(
+                "Dialler preview: APNA hands you off to your phone app to call Dadi. No real number is dialled in sandbox mode."
+              )
+            }
+          >
+            <Phone size={18} />
+            Call Dadi (preview)
+          </button>
+          <button
+            type="button"
+            className="apna-btn-secondary"
+            onClick={() => navigateTo("radio", "forward")}
+          >
+            <Play size={16} />
+            Listen to Family Radio
+          </button>
+        </div>
+        {callPreviewMsg && (
+          <div className="apna-callout" role="status" style={{ textAlign: "left", width: "100%" }}>
+            {callPreviewMsg}
+          </div>
+        )}
+      </div>
     </div>
   );
 
   const renderFamily = () => (
-    <div className="apna-content">
+    <div className="apna-content apna-trans-tab">
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
         <span className="apna-sandbox-note">Sample sandbox</span>
       </header>
       <h1 className="apna-heading">{SANDBOX_FAMILY_NAME}</h1>
       <p className="apna-muted">
-        Role switching is enabled only inside this isolated sandbox so you can
-        preview both Rohan’s view and Dadi’s Simple view.
+        Switch between household views inside this sandbox to hear how APNA
+        feels for Rohan and for Dadi.
       </p>
 
       <div className="apna-row-list">
@@ -580,7 +702,8 @@ export function ApnaApp() {
               onClick={() => {
                 setActiveActor(id);
                 setCallPreviewMsg(null);
-                setScreen(id === "dadi" ? "dadi-home" : "ghar");
+                setToastMsg(`Viewing as ${m.name}`);
+                navigateTo(id === "dadi" ? "dadi-home" : "ghar", "tab");
               }}
             >
               <FamilyAvatar member={m} size={48} />
@@ -605,7 +728,8 @@ export function ApnaApp() {
           setLatestOriginalUrl(null);
           setNarrationAudioUrl(null);
           setActiveActor("rohan");
-          setScreen("ghar");
+          setToastMsg("Sample family reset");
+          navigateTo("ghar", "tab");
         }}
       >
         <RotateCcw size={16} />
@@ -632,74 +756,123 @@ export function ApnaApp() {
 
   return (
     <div className="apna-viewport">
-      <main className="apna-shell">
-        {screen === "ghar" && renderGhar()}
-        {screen === "dadi-home" && renderDadiHome()}
-        {screen === "record" && (
-          <RecordView
-            member={currentMember}
-            onBack={() => setScreen(activeActor === "dadi" ? "dadi-home" : "ghar")}
-            onComplete={(captured) => {
-              setDraft(captured);
-              setSubmitError(null);
-              setScreen("review");
-            }}
-          />
-        )}
-        {screen === "review" && draft && (
-          <ReviewView
-            member={currentMember}
-            draft={draft}
-            isSubmitting={isSubmitting}
-            submitError={submitError}
-            onBack={() => setScreen("record")}
-            onRecordAgain={() => setScreen("record")}
-            onRetryTranscribe={() => void handleRetryTranscribe()}
-            onShare={(editedText) => void handleShareNote(editedText)}
-          />
-        )}
-        {screen === "radio" && (
-          <RadioView
-            speakerMember={editionSpeakerMember}
-            edition={edition}
-            originalAudioUrl={latestOriginalUrl}
-            narrationAudioUrl={narrationAudioUrl}
-            narrationError={narrationError}
-            isGeneratingAudio={isGeneratingAudio}
-            onBack={() => setScreen(activeActor === "dadi" ? "dadi-home" : "ghar")}
-            onSwitchLanguage={(lang) => void handleSwitchLanguage(lang)}
-            onGenerateNarration={() =>
-              void requestNarration(edition.spokenScript, edition.languageCode)
-            }
-            onReply={() => setScreen("record")}
-          />
-        )}
-        {screen === "yaadein" &&
-          renderPlaceholderTab(
-            "Yaadein",
-            "Consented family stories and recipes land here in Day 3 with original voice playback and search.",
-            "Back to Ghar",
-            () => setScreen("ghar")
-          )}
-        {screen === "calls" &&
-          renderPlaceholderTab(
-            "Adhuri baat",
-            edition.suggestedQuestion
-              ? `Next suggested question for Dadi: “${edition.suggestedQuestion}” (Full call handoff preview arrives in Day 3.)`
-              : "Record a family note to generate one grounded question for your next real call.",
-            "Open Family Radio",
-            () => setScreen("radio")
-          )}
-        {screen === "family" && renderFamily()}
+      {showSplash && <SplashScreen onDone={dismissSplash} />}
 
-        {showBottomNav && (
-          <BottomNav
-            active={activeNavTab}
-            onNavigate={handleNav}
-            onRecord={() => setScreen("record")}
-          />
-        )}
-      </main>
+      <div className="apna-desktop-layout">
+        <main className="apna-shell">
+          {screen === "ghar" && renderGhar()}
+          {screen === "dadi-home" && renderDadiHome()}
+          {screen === "record" && (
+            <RecordView
+              member={currentMember}
+              onBack={() =>
+                navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back")
+              }
+              onComplete={(captured) => {
+                setDraft(captured);
+                setSubmitError(null);
+                navigateTo("review", "forward");
+              }}
+            />
+          )}
+          {screen === "review" && draft && (
+            <ReviewView
+              member={currentMember}
+              draft={draft}
+              isSubmitting={isSubmitting}
+              submitError={submitError}
+              onBack={() => navigateTo("record", "back")}
+              onRecordAgain={() => navigateTo("record", "back")}
+              onRetryTranscribe={() => void handleRetryTranscribe()}
+              onShare={(editedText) => void handleShareNote(editedText)}
+            />
+          )}
+          {screen === "radio" && (
+            <RadioView
+              speakerMember={editionSpeakerMember}
+              edition={edition}
+              originalAudioUrl={latestOriginalUrl}
+              narrationAudioUrl={narrationAudioUrl}
+              narrationError={narrationError}
+              isGeneratingAudio={isGeneratingAudio}
+              onBack={() =>
+                navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back")
+              }
+              onSwitchLanguage={(lang) => void handleSwitchLanguage(lang)}
+              onGenerateNarration={() =>
+                void requestNarration(edition.spokenScript, edition.languageCode)
+              }
+              onReply={() => navigateTo("record", "forward")}
+            />
+          )}
+          {screen === "yaadein" && renderYaadein()}
+          {screen === "calls" && renderCalls()}
+          {screen === "family" && renderFamily()}
+
+          {showBottomNav && (
+            <BottomNav
+              active={activeNavTab}
+              onNavigate={handleNav}
+              onRecord={() => navigateTo("record", "forward")}
+            />
+          )}
+        </main>
+
+        {/* Quiet desktop companion rail (visible >= 960px) */}
+        <aside className="apna-desktop-rail" aria-label="Sharma family overview">
+          <div className="apna-rail-card">
+            <h2 className="apna-rail-title">Ghar ki awaaz</h2>
+            <p className="apna-muted">
+              A quiet voice radio for families living apart. Share a short
+              update, hear it in your own language, and carry one warm question
+              into your next call.
+            </p>
+            <button
+              type="button"
+              className="apna-btn-primary"
+              onClick={() => navigateTo("record", "forward")}
+            >
+              <Mic size={18} />
+              Record a family note
+            </button>
+          </div>
+
+          <div className="apna-rail-card">
+            <h2 className="apna-rail-title">{SANDBOX_FAMILY_NAME}</h2>
+            <div className="apna-row-list">
+              {(["rohan", "dadi", "anjali", "papa"] as ActorId[]).map((id) => {
+                const m = SHARMA_MEMBERS[id];
+                const isCurrent = id === activeActor;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className="apna-person-row"
+                    style={{ minHeight: "56px", padding: "8px 6px" }}
+                    onClick={() => {
+                      setActiveActor(id);
+                      setToastMsg(`Viewing as ${m.name}`);
+                      navigateTo(id === "dadi" ? "dadi-home" : "ghar", "tab");
+                    }}
+                  >
+                    <FamilyAvatar member={m} size={38} />
+                    <div className="apna-person-body">
+                      <p className="apna-person-name" style={{ fontSize: "14.5px" }}>
+                        {m.name} {isCurrent ? "· Active" : ""}
+                      </p>
+                      <p className="apna-person-text" style={{ fontSize: "12.5px" }}>
+                        {m.role}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </aside>
+      </div>
+
+      {toastMsg && <ToastNotice message={toastMsg} />}
     </div>
   );
 }

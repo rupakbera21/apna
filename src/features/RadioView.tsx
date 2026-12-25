@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  CheckCircle2,
   Ear,
   Languages,
   Mic,
@@ -13,6 +14,7 @@ import {
 import type { FamilyMember, StoredEdition } from "@/lib/contracts";
 import { formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
+import { ProcessingWave } from "@/components/MotionPrimitives";
 import { TransistorHero } from "@/components/TransistorHero";
 
 interface RadioViewProps {
@@ -44,6 +46,7 @@ export function RadioView({
     "narration"
   );
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isCompleted, setIsCompleted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(12);
   const audioRef = useRef<HTMLAudioElement | null>(null);
@@ -53,6 +56,7 @@ export function RadioView({
 
   useEffect(() => {
     setIsPlaying(false);
+    setIsCompleted(false);
     setCurrentTime(0);
     if (audioRef.current) {
       audioRef.current.pause();
@@ -83,7 +87,10 @@ export function RadioView({
       setIsPlaying(false);
     } else {
       el.play()
-        .then(() => setIsPlaying(true))
+        .then(() => {
+          setIsCompleted(false);
+          setIsPlaying(true);
+        })
         .catch(() => setIsPlaying(false));
     }
   };
@@ -93,6 +100,7 @@ export function RadioView({
     if (!el) return;
     el.currentTime = 0;
     setCurrentTime(0);
+    setIsCompleted(false);
     el.play()
       .then(() => setIsPlaying(true))
       .catch(() => setIsPlaying(false));
@@ -105,7 +113,7 @@ export function RadioView({
   const nextLangLabel = nextLang === "hi-IN" ? "हिन्दी" : "English";
 
   return (
-    <div className="apna-content no-nav">
+    <div className="apna-content no-nav apna-trans-forward">
       <header className="apna-subpage-header">
         <button
           type="button"
@@ -156,10 +164,7 @@ export function RadioView({
       </div>
 
       <div className="apna-radio-art-card">
-        <TransistorHero
-          showBackdrop
-          className=""
-        />
+        <TransistorHero showBackdrop isPlaying={isPlaying} />
       </div>
 
       <div>
@@ -193,7 +198,10 @@ export function RadioView({
             if (Number.isFinite(d) && d > 0) setDuration(d);
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
-          onEnded={() => setIsPlaying(false)}
+          onEnded={() => {
+            setIsPlaying(false);
+            setIsCompleted(true);
+          }}
         />
       )}
 
@@ -247,6 +255,19 @@ export function RadioView({
           <RotateCcw size={18} />
         </button>
       </div>
+
+      {isGeneratingAudio && (
+        <div style={{ display: "flex", justifyContent: "center" }}>
+          <ProcessingWave label="Getting your radio ready…" />
+        </div>
+      )}
+
+      {isCompleted && !isPlaying && (
+        <div className="apna-completed-note" role="status">
+          <CheckCircle2 size={16} />
+          <span>Finished listening. Replay anytime or send a reply.</span>
+        </div>
+      )}
 
       {narrationError && (
         <div className="apna-callout" role="status">

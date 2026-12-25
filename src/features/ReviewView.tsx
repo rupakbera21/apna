@@ -5,6 +5,7 @@ import { ArrowLeft, Pause, Play, RefreshCw, Send, Users } from "lucide-react";
 import type { FamilyMember } from "@/lib/contracts";
 import { SANDBOX_FAMILY_NAME, formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
+import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
 import type { DraftCapture } from "./RecordView";
 
@@ -67,7 +68,7 @@ export function ReviewView({
   };
 
   return (
-    <div className="apna-content no-nav">
+    <div className="apna-content no-nav apna-trans-forward">
       <header className="apna-subpage-header">
         <button
           type="button"
@@ -211,6 +212,12 @@ export function ReviewView({
         </span>
       </div>
 
+      {isSubmitting && (
+        <div style={{ display: "flex", justifyContent: "center" }}>
+          <ProcessingWave label="Preparing your family update…" />
+        </div>
+      )}
+
       <button
         type="button"
         className="apna-btn-primary"
@@ -218,7 +225,7 @@ export function ReviewView({
         onClick={() => onShare(text.trim())}
       >
         <Send size={18} />
-        {isSubmitting ? "Preparing Family Radio…" : "Share & open radio"}
+        {isSubmitting ? "Sharing…" : "Share & open radio"}
       </button>
 
       <div style={{ textAlign: "center" }}>

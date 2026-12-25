@@ -3,43 +3,56 @@ import React from "react";
 interface TransistorHeroProps {
   className?: string;
   showBackdrop?: boolean;
+  isPlaying?: boolean;
 }
 
 /**
  * Original flat vintage transistor radio illustration matching APNA's warm
- * Indian household visual system.
+ * Indian household visual system. Signal arcs animate strictly during real playback.
  */
 export function TransistorHero({
   className,
   showBackdrop = false,
+  isPlaying = false,
 }: TransistorHeroProps) {
+  const combinedClass = [
+    className ?? "",
+    isPlaying ? "apna-radio-playing" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <svg
       viewBox="0 0 260 210"
-      className={className}
+      className={combinedClass}
       aria-hidden="true"
       focusable="false"
     >
       {/* Warm amber sun */}
       <circle cx="152" cy="112" r="78" fill={showBackdrop ? "#F2AF4B" : "#F3B04C"} />
 
-      {/* Subtle signal arcs */}
-      <path
-        d="M90 52c8-7 20-8 29-2"
-        fill="none"
-        stroke="#FFF4DC"
-        strokeWidth="3.5"
-        strokeLinecap="round"
-        opacity="0.8"
-      />
-      <path
-        d="M177 54c7-2 14 1 18 7"
-        fill="none"
-        stroke="#FFF4DC"
-        strokeWidth="3"
-        strokeLinecap="round"
-        opacity="0.7"
-      />
+      {/* Subtle signal arcs (animate only when audio is actively playing) */}
+      <g className="apna-signal-group">
+        <path
+          d="M90 52c8-7 20-8 29-2"
+          fill="none"
+          stroke="#FFF4DC"
+          strokeWidth="3.5"
+          strokeLinecap="round"
+          opacity="0.8"
+          className="apna-signal-arc-1"
+        />
+        <path
+          d="M177 54c7-2 14 1 18 7"
+          fill="none"
+          stroke="#FFF4DC"
+          strokeWidth="3"
+          strokeLinecap="round"
+          opacity="0.7"
+          className="apna-signal-arc-2"
+        />
+      </g>
 
       {/* Sage ground shadow */}
       <path

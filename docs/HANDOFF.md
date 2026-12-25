@@ -62,6 +62,18 @@
   - `Radio`: subtle elevated sunlight radio card, refined play/replay circles, generating-voice shimmer.
 - **Sarvam backend:** Untouched — all 3 live integrations (`saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`) preserved cleanly.
 
+## Day 1 UI/UX Refinement V2 (Motion & Interaction Design)
+- **Zero extra dependencies:** Pure 60fps CSS `transform`/`opacity` choreography + React state.
+- **Signature cold-launch splash (`src/components/SplashScreen.tsx`):** Plays once per tab session (`sessionStorage`), official unmodified `apna-logo.svg` fade/scale, terracotta animated voice bars, tagline *"Ghar ki awaaz, jahaan bhi ho."*, auto-dismisses at ~1.35s or immediately on tap/Enter/Space/Escape. No audio, no spinner, no white flash.
+- **Choreographed Ghar entrance:** Staggered `12px` upward settle across header → greeting → radio hero → Adhuri baat → Ghar se on first mount only (never replayed on return).
+- **Fluid directional screen transitions:** Forward slide-right (`apna-trans-forward`), back slide-left (`apna-trans-back`), bottom-up record sheet (`apna-trans-sheet`), subtle tab crossfade (`apna-trans-tab`).
+- **Dynamic BottomNav (`src/components/BottomNav.tsx`):** Gliding terracotta active-tab indicator bar (`translateX` spring transition), selected icon spring scale, frosted ivory surface.
+- **Radio playback-linked motion (`TransistorHero.tsx` + `RadioView.tsx`):** Subtle signal-arc breathing **strictly during active audio playback** (settles immediately on pause/end), warm completion state, branded `<ProcessingWave />` while generating voice.
+- **Immersive Record & Review:** Real-time audio-reactive waveform + expanding pulse ring only while recording; `<ProcessingWave />` during actual Saaras transcription & Sarvam 105B edition build; checkmark `<ToastNotice />` after sharing.
+- **Consumer Empty States:** Warm, zero-jargon `Yaadein` empty state (*"Some voices deserve to stay forever."*) and grounded `Calls` question view with honest dialler preview.
+- **Balanced Desktop Layout (`>= 960px`):** Centered 2-column layout pairing the primary app surface with a quiet Sharma family companion rail (no stretched mobile UI, no lonely phone mockup).
+- **Accessibility:** Full `prefers-reduced-motion: reduce` support disables animations cleanly across splash, entrances, transitions, signal arcs, loaders, and toasts.
+
 ## Verification Results
 - `npm run typecheck`: PASS
 - `npm run lint`: PASS (0 errors)

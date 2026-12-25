@@ -15,6 +15,7 @@ import {
   formatClock,
 } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
+import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
 
 export interface DraftCapture {
@@ -314,7 +315,7 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
   };
 
   return (
-    <div className="apna-content no-nav">
+    <div className="apna-content no-nav apna-trans-sheet">
       <header className="apna-subpage-header">
         <button
           type="button"
@@ -374,24 +375,22 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
           </span>
         </button>
 
-        <div>
-          <p
-            className={`apna-record-timer ${isTranscribing ? "apna-status-pulse" : ""}`}
-          >
-            {isTranscribing
-              ? "Transcribing with Saaras…"
-              : isRecording
+        {isTranscribing ? (
+          <ProcessingWave label="Listening to your voice…" />
+        ) : (
+          <div>
+            <p className="apna-record-timer">
+              {isRecording
                 ? `Recording · ${formatClock(elapsedSec)} / ${formatClock(MAX_RECORDING_SECONDS)}`
                 : "Tap to record"}
-          </p>
-          <p className="apna-muted" style={{ marginTop: "4px", fontSize: "13px" }}>
-            {isRecording
-              ? "Tap again when you finish"
-              : isTranscribing
-                ? "Your audio stays private on this session"
+            </p>
+            <p className="apna-muted" style={{ marginTop: "4px", fontSize: "13px" }}>
+              {isRecording
+                ? "Tap again when you finish"
                 : "Mic starts only when you tap"}
-          </p>
-        </div>
+            </p>
+          </div>
+        )}
 
         {showTypeBox && (
           <div style={{ width: "100%", textAlign: "left", display: "grid", gap: "10px" }}>

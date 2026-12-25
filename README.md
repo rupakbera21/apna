@@ -8,9 +8,9 @@
 
 ## About APNA
 
-**APNA** is a family voice radio app built for **Sarvam Year-End Hackathon 2026 (Track 06: Call Family More)**.
+**APNA** is a private family voice companion built for **Sarvam Year-End Hackathon 2026 (Track 06: Call Family More)**.
 
-Families living in different cities often miss the small everyday updates. APNA turns a short voice note into a calm family radio bulletin in the listener's own language — while keeping the speaker's real voice playable — and surfaces one thoughtful question to ask on your next real phone call.
+When families live in different cities, small everyday updates get lost and phone calls feel harder to start. APNA helps loved ones stay close across languages — share a short voice note, hear updates in your own language as a calm family bulletin, keep the speaker's real voice playable, make listening effortless for elders, and carry one grounded question into your next real phone call.
 
 ---
 

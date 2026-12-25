@@ -1896,3 +1896,193 @@ a {
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   V4 Final Interaction & Accessibility Polish — Design Freeze
+   Live listen button, ambient radio glow, pull-to-refresh, Dadi A/A+,
+   swipe-to-dismiss handle, voice source & language pill.
+   ========================================================================== */
+
+/* 1. Live Listen Button */
+.apna-listen-btn {
+  min-width: 144px;
+  justify-content: center;
+}
+
+.apna-mini-bars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2.5px;
+  height: 14px;
+}
+
+.apna-mini-bars span {
+  width: 2.5px;
+  height: 12px;
+  border-radius: 999px;
+  background: var(--ink);
+  animation: apnaSplashBar 700ms ease-in-out infinite;
+}
+
+.apna-mini-bars span:nth-child(2) {
+  animation-delay: 140ms;
+  height: 14px;
+}
+.apna-mini-bars span:nth-child(3) {
+  animation-delay: 280ms;
+  height: 10px;
+}
+
+/* 2. Ambient warm radial glow behind radio strictly during real playback */
+@keyframes apnaAmbientGlow {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 0.72;
+    transform: scale(1.06);
+  }
+}
+
+.apna-hero-glow {
+  position: absolute;
+  right: -24px;
+  bottom: -24px;
+  width: 230px;
+  height: 230px;
+  border-radius: 999px;
+  background: radial-gradient(
+    circle,
+    rgba(255, 219, 148, 0.58) 0%,
+    rgba(255, 219, 148, 0) 70%
+  );
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
+  transition: opacity 420ms ease;
+}
+
+.apna-hero-card.is-playing .apna-hero-glow {
+  animation: apnaAmbientGlow 2400ms ease-in-out infinite;
+}
+
+/* 3. Mobile pull-to-refresh indicator */
+.apna-pull-indicator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  transition: height 200ms var(--ease-spring), opacity 200ms ease;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-muted);
+}
+
+/* 4. Dadi Reading Mode (A / A+) */
+.apna-text-size-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-elevated);
+  gap: 2px;
+}
+
+.apna-size-btn {
+  min-width: 40px;
+  min-height: 36px;
+  border: none;
+  border-radius: var(--radius-pill);
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 14px;
+  font-weight: 700;
+  padding: 0 10px;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+
+.apna-size-btn.active {
+  background: var(--primary);
+  color: var(--paper);
+}
+
+.apna-dadi-large .apna-heading {
+  font-size: clamp(36px, 9.6vw, 42px) !important;
+  line-height: 1.2;
+}
+
+.apna-dadi-large .apna-simple-btn {
+  min-height: 82px;
+  font-size: 24px;
+}
+
+.apna-dadi-large .apna-muted {
+  font-size: 18px !important;
+  line-height: 1.6;
+}
+
+/* 5. Swipe-to-dismiss drag zone */
+.apna-sheet-drag-zone {
+  padding: 8px 0 14px;
+  margin-top: -4px;
+  touch-action: none;
+  cursor: grab;
+}
+
+.apna-sheet-drag-zone:active {
+  cursor: grabbing;
+}
+
+/* 6. Voice source & language indicator pill */
+.apna-source-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  margin-bottom: 10px;
+  border: 1px solid var(--rule);
+  background: var(--paper-elevated);
+  color: var(--ink);
+}
+
+.apna-source-dot {
+  width: 7.5px;
+  height: 7.5px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.apna-source-pill.original {
+  border-color: rgba(179, 60, 32, 0.24);
+  background: var(--record-soft);
+}
+.apna-source-pill.original .apna-source-dot {
+  background: var(--record);
+}
+
+.apna-source-pill.narration {
+  border-color: rgba(22, 88, 70, 0.22);
+  background: rgba(22, 88, 70, 0.08);
+}
+.apna-source-pill.narration .apna-source-dot {
+  background: var(--primary);
+}
+
+.apna-source-pill.text .apna-source-dot {
+  background: #c78b36;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .apna-mini-bars span,
+  .apna-hero-card.is-playing .apna-hero-glow {
+    animation: none !important;
+  }
+}

@@ -95,8 +95,52 @@ export function ApnaApp() {
   const [callSheetTarget, setCallSheetTarget] = useState<string | null>(null);
   const [resetSheetOpen, setResetSheetOpen] = useState(false);
 
+  // V4: Dadi Reading Mode (A / A+) persisted in localStorage
+  const [dadiLargeText, setDadiLargeText] = useState(false);
+
+  // V4: Non-destructive pull-to-refresh state on Ghar
+  const pullStartYRef = useRef<number | null>(null);
+  const [pullDistance, setPullDistance] = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState("");
+
+  useEffect(() => {
+    try {
+      setDadiLargeText(
+        window.localStorage.getItem("apna-dadi-large-text") === "1"
+      );
+    } catch {
+      // Ignore storage restriction
+    }
+  }, []);
+
+  const toggleDadiTextSize = (large: boolean) => {
+    setDadiLargeText(large);
+    try {
+      window.localStorage.setItem("apna-dadi-large-text", large ? "1" : "0");
+    } catch {
+      // Ignore storage restriction
+    }
+  };
+
+  const refreshHealthStatus = useCallback(async () => {
+    setIsRefreshing(true);
+    try {
+      const res = await fetch("/api/health", { cache: "no-store" });
+      const data = (await res.json()) as { sarvamConfigured?: boolean };
+      setSarvamConfigured(Boolean(data.sarvamConfigured));
+      setAnnouncement("Family radio refreshed.");
+    } catch {
+      // Preserve existing state silently on transient failure
+    } finally {
+      window.setTimeout(() => {
+        setIsRefreshing(false);
+        setPullDistance(0);
+      }, 420);
+    }
+  }, []);
 
   const currentMember = SHARMA_MEMBERS[activeActor];
   const activeAudioUrl =
@@ -550,7 +594,45 @@ export function ApnaApp() {
     return (
       <div
         className={`apna-content ${homeAnimClass} ${showMiniPlayer ? "has-mini" : ""}`}
+        onTouchStart={(e) => {
+          if (window.scrollY <= 0 && !isRefreshing) {
+            pullStartYRef.current = e.touches[0]?.clientY ?? null;
+          }
+        }}
+        onTouchMove={(e) => {
+          if (pullStartYRef.current === null || isRefreshing) return;
+          const delta = (e.touches[0]?.clientY ?? 0) - pullStartYRef.current;
+          if (delta > 0 && window.scrollY <= 0) {
+            setPullDistance(Math.min(72, Math.round(delta * 0.5)));
+          }
+        }}
+        onTouchEnd={() => {
+          if (pullStartYRef.current === null) return;
+          pullStartYRef.current = null;
+          if (pullDistance >= 52 && !isRefreshing) {
+            void refreshHealthStatus();
+          } else {
+            setPullDistance(0);
+          }
+        }}
       >
+        {(pullDistance > 6 || isRefreshing) && (
+          <div
+            className="apna-pull-indicator"
+            style={{
+              height: `${isRefreshing ? 36 : Math.min(44, pullDistance * 0.7)}px`,
+              opacity: isRefreshing ? 1 : Math.min(1, pullDistance / 48),
+            }}
+            aria-live="polite"
+          >
+            <span className="apna-processing-bars" aria-hidden="true">
+              <span />
+              <span />
+              <span />
+            </span>
+            <span>{isRefreshing ? "Refreshing…" : "Release to refresh"}</span>
+          </div>
+        )}
         <header className="apna-header">
           <button
             type="button"
@@ -583,7 +665,11 @@ export function ApnaApp() {
           </h1>
         </section>
 
-        <section className="apna-hero-card" aria-label="Family Radio">
+        <section
+          className={`apna-hero-card ${isPlaying ? "is-playing" : ""}`}
+          aria-label="Family Radio"
+        >
+          <div className="apna-hero-glow" aria-hidden="true" />
           <div className="apna-hero-copy">
             <p className="apna-hero-kicker">Family Radio</p>
             <h2 className="apna-hero-title">
@@ -599,10 +685,28 @@ export function ApnaApp() {
           <button
             type="button"
             className="apna-listen-btn"
+            aria-label={
+              isPlaying
+                ? "Family radio is playing, tap to expand player"
+                : `Listen to Family Radio, ${activeDurationLabel}`
+            }
             onClick={() => navigateTo("radio", "forward")}
           >
-            <Play size={16} fill="currentColor" />
-            <span>Listen · {activeDurationLabel}</span>
+            {isPlaying ? (
+              <>
+                <span className="apna-mini-bars" aria-hidden="true">
+                  <span />
+                  <span />
+                  <span />
+                </span>
+                <span>Playing…</span>
+              </>
+            ) : (
+              <>
+                <Play size={16} fill="currentColor" />
+                <span>Listen · {activeDurationLabel}</span>
+              </>
+            )}
           </button>
 
           <TransistorHero className="apna-hero-art" isPlaying={isPlaying} />
@@ -687,20 +791,49 @@ export function ApnaApp() {
   };
 
   const renderDadiHome = () => (
-    <div className={`apna-content no-nav ${getTransitionClass("apna-trans-tab")}`}>
+    <div
+      className={`apna-content no-nav ${getTransitionClass("apna-trans-tab")} ${
+        dadiLargeText ? "apna-dadi-large" : ""
+      }`}
+    >
       <header className="apna-header">
         <BrandLogo variant="dark" height={30} />
-        <button
-          type="button"
-          className="apna-btn-danger-link"
-          onClick={() => {
-            setActiveActor("rohan");
-            navigateTo("ghar", "back");
-          }}
-        >
-          <X size={18} />
-          <span className="apna-hindi">बाहर जाएँ</span>
-        </button>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <div
+            className="apna-text-size-toggle"
+            role="group"
+            aria-label="Text size"
+          >
+            <button
+              type="button"
+              className={`apna-size-btn ${!dadiLargeText ? "active" : ""}`}
+              aria-pressed={!dadiLargeText}
+              onClick={() => toggleDadiTextSize(false)}
+            >
+              A
+            </button>
+            <button
+              type="button"
+              className={`apna-size-btn ${dadiLargeText ? "active" : ""}`}
+              aria-pressed={dadiLargeText}
+              onClick={() => toggleDadiTextSize(true)}
+            >
+              A+
+            </button>
+          </div>
+          <button
+            type="button"
+            className="apna-btn-danger-link"
+            style={{ padding: "6px 10px" }}
+            onClick={() => {
+              setActiveActor("rohan");
+              navigateTo("ghar", "back");
+            }}
+          >
+            <X size={18} />
+            <span className="apna-hindi">बाहर</span>
+          </button>
+        </div>
       </header>
 
       <div style={{ marginTop: "8px" }}>

@@ -123,6 +123,27 @@ export function RadioView({
       </div>
 
       <div>
+        <div
+          className={`apna-source-pill ${
+            activeSource === "original"
+              ? "original"
+              : hasActiveAudio
+                ? "narration"
+                : "text"
+          }`}
+        >
+          <span className="apna-source-dot" aria-hidden="true" />
+          <span>
+            {activeSource === "original"
+              ? `Original voice · ${edition.speaker}`
+              : hasActiveAudio
+                ? `${edition.languageCode === "hi-IN" ? "Hindi" : "English"} edition · Bulbul`
+                : edition.isLiveModel
+                  ? `${edition.languageCode === "hi-IN" ? "Hindi" : "English"} edition · Text`
+                  : "Sample edition · Text preview"}
+          </span>
+        </div>
+
         <p
           className={edition.languageCode === "hi-IN" ? "apna-hindi" : undefined}
           style={{

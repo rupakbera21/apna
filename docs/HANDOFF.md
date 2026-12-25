@@ -87,6 +87,23 @@
   7. **Desktop Rail latest transcript (`src/features/ApnaApp.tsx`):** Shows latest family note speaker, timestamp, language, and quoted transcript beside the primary app view on `>= 960px` screens.
   8. **Keyboard shortcuts & accessibility:** `Space` toggles Play/Pause on Radio (never hijacking inputs/textareas/buttons), `Escape` closes sheets or navigates back from Record/Review/Radio, polite `aria-live` status announcements, tactile press states, and full `prefers-reduced-motion: reduce` support.
 
+## 25 December 2026 — Day 1
+### Final UI/UX Refinement V4 — Design Freeze
+**Visual design system is now FROZEN.** Future screens (Day 2–5) must inherit the established tokens, components, and interaction patterns below without cosmetic redesigns.
+
+- **Consolidated V1 → V4 summary:**
+  - **V1 (Apple-inspired visual refinement, `748a2d6`):** Exact palette (`#FFFAF1`, `#203C32`, `#165846`, `#B33C20`, `#FFDB94`), spacing scale, radii, subtle shadows, frosted bottom nav, soft-3D local SVG avatars (drop-in PNG hook at `public/avatars/`).
+  - **V2 (Motion & interaction design, `da45343` + `1ab39b2`):** Soft, slow breathing cold-launch splash (`SplashScreen.tsx`, runs on every reload, tap/key dismissible), choreographed first-load Ghar entrance, directional screen transitions, gliding bottom-nav indicator, playback-linked radio signal arcs, branded `<ProcessingWave />`, checkmark `<ToastNotice />`, zero-jargon empty states, balanced 2-column desktop rail.
+  - **V3 (Navigation & audio experience, `ff59a40`):** Time-aware EN/HI greetings (`getTimeAwareGreeting`), single shared `<audio>` instance + persistent `<MiniPlayer />` (pauses immediately on Record), real seekable range scrubber, contextual hero subtitle, reusable `<BottomSheet />`, desktop rail latest transcript, `Space`/`Esc` shortcuts + `aria-live` announcements.
+  - **V4 (Final interaction & accessibility polish):**
+    1. Live `Listen` button transforms to `Playing…` + 3 mini dancing bars during real playback (consistent width).
+    2. Subtle warm amber ambient radial glow behind radio card strictly during playback (calm when idle).
+    3. Non-destructive mobile pull-to-refresh on Ghar using APNA waveform indicator (refreshes `/api/health`; preserves playback, drafts & state).
+    4. Dadi Reading Mode (`A / A+` toggle persisted in `localStorage`) with generous Hindi typography and larger touch targets.
+    5. Swipe-to-dismiss gesture on `BottomSheet.tsx` (drag handle, spring-back, backdrop/close/`Esc` preserved).
+    6. Voice source & language indicator pill above Radio transcript accurately distinguishing `Original voice · <Speaker>` from `<Language> edition · Bulbul` and text preview.
+- **Schedule unchanged:** Dec 26 Antigravity Day 2 → Dec 27 Antigravity Day 3 & GitHub handover → Dec 28 Codex Day 4 → Dec 29 Codex Day 5.
+
 ## Verification Results
 - `npm run typecheck`: PASS
 - `npm run lint`: PASS (0 errors)

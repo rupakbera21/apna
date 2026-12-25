@@ -48,7 +48,7 @@ type ActiveScreen =
 type TransitionMode = "stagger" | "forward" | "back" | "tab";
 
 export function ApnaApp() {
-  const [showSplash, setShowSplash] = useState(false);
+  const [showSplash, setShowSplash] = useState(true);
   const [screen, setScreen] = useState<ActiveScreen>("ghar");
   const [transitionMode, setTransitionMode] =
     useState<TransitionMode>("stagger");
@@ -80,18 +80,6 @@ export function ApnaApp() {
 
   const currentMember = SHARMA_MEMBERS[activeActor];
 
-  // Show the signature splash once per browser tab session
-  useEffect(() => {
-    try {
-      const seen = window.sessionStorage.getItem("apna-splash-seen");
-      if (!seen) {
-        setShowSplash(true);
-      }
-    } catch {
-      // Ignore storage restriction
-    }
-  }, []);
-
   useEffect(() => {
     fetch("/api/health")
       .then((res) => res.json())
@@ -109,11 +97,6 @@ export function ApnaApp() {
 
   const dismissSplash = () => {
     setShowSplash(false);
-    try {
-      window.sessionStorage.setItem("apna-splash-seen", "1");
-    } catch {
-      // Ignore storage restriction
-    }
   };
 
   const navigateTo = (next: ActiveScreen, mode: TransitionMode) => {

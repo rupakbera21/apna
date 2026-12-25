@@ -8,17 +8,15 @@ interface SplashScreenProps {
 }
 
 /**
- * Minimal 1.35s cold-launch signature experience.
- * - Uses the official unmodified APNA wordmark.
- * - Tap or press any key to dismiss immediately.
- * - Plays once per browser tab session; never blocks ready content.
+ * Signature soft, breathing APNA launch experience.
+ * Plays on every page load/reload and can be dismissed immediately on tap/key.
  */
 export function SplashScreen({ onDone }: SplashScreenProps) {
   const [exiting, setExiting] = useState(false);
 
   useEffect(() => {
-    const exitTimer = window.setTimeout(() => setExiting(true), 1080);
-    const doneTimer = window.setTimeout(() => onDone(), 1380);
+    const exitTimer = window.setTimeout(() => setExiting(true), 2150);
+    const doneTimer = window.setTimeout(() => onDone(), 2750);
     return () => {
       window.clearTimeout(exitTimer);
       window.clearTimeout(doneTimer);
@@ -28,7 +26,7 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
   const dismiss = () => {
     if (exiting) return;
     setExiting(true);
-    window.setTimeout(() => onDone(), 240);
+    window.setTimeout(() => onDone(), 420);
   };
 
   return (
@@ -45,8 +43,9 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
       }}
     >
       <div className="apna-splash-inner">
+        <div className="apna-splash-aura" aria-hidden="true" />
         <div className="apna-splash-logo">
-          <BrandLogo variant="dark" height={46} />
+          <BrandLogo variant="dark" height={50} />
         </div>
         <div className="apna-splash-wave" aria-hidden="true">
           <span />

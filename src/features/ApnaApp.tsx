@@ -99,7 +99,7 @@ export function ApnaApp() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(12);
+  const [duration, setDuration] = useState(0);
   const [miniDismissed, setMiniDismissed] = useState(false);
 
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
@@ -356,9 +356,8 @@ export function ApnaApp() {
 
   const handleSeek = useCallback((time: number) => {
     const el = sharedAudioRef.current;
-    if (!el) return;
-    const max = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : time;
-    const clamped = Math.max(0, Math.min(time, max));
+    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+    const clamped = Math.max(0, Math.min(time, el.duration));
     el.currentTime = clamped;
     setCurrentTime(clamped);
     setIsCompleted(false);
@@ -366,7 +365,7 @@ export function ApnaApp() {
 
   const handleReplay = useCallback(() => {
     const el = sharedAudioRef.current;
-    if (!el) return;
+    if (!el || !activeAudioUrl || isGeneratingAudio || pendingLanguage) return;
     el.currentTime = 0;
     setCurrentTime(0);
     setIsCompleted(false);
@@ -376,9 +375,9 @@ export function ApnaApp() {
         setAnnouncement("Replaying from the start.");
       })
       .catch(() => setIsPlaying(false));
-  }, []);
+  }, [activeAudioUrl, isGeneratingAudio, pendingLanguage]);
 
-  // Reset playback state when source URL changes
+  // Reset playback state and duration when source URL changes
   useEffect(() => {
     const el = sharedAudioRef.current;
     if (el) {
@@ -388,6 +387,7 @@ export function ApnaApp() {
     setIsPlaying(false);
     setIsCompleted(false);
     setCurrentTime(0);
+    setDuration(0);
     if (el && activeAudioUrl && autoplayRef.current === activeAudioUrl) {
       autoplayRef.current = null;
       const id = narrationReqSeqRef.current;
@@ -468,7 +468,7 @@ export function ApnaApp() {
     autoplayRef.current = null;
     pauseSharedAudio();
     setIsGeneratingAudio(false);
-    setDuration(12);
+    setDuration(0);
     setPendingLanguage(null);
     setRetryLanguage(null);
     setNarrationError(null);
@@ -1153,7 +1153,11 @@ export function ApnaApp() {
           preload="metadata"
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;
-            if (Number.isFinite(d) && d > 0) setDuration(d);
+            setDuration(Number.isFinite(d) && d > 0 ? d : 0);
+          }}
+          onDurationChange={(e) => {
+            const d = e.currentTarget.duration;
+            setDuration(Number.isFinite(d) && d > 0 ? d : 0);
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onEnded={() => {
@@ -1223,6 +1227,7 @@ export function ApnaApp() {
                 setNarrationError(null);
                 setIsCompleted(false);
                 setCurrentTime(0);
+                setDuration(0);
                 pauseSharedAudio();
                 setActiveAudioSource((prev) =>
                   prev === "original" ? "narration" : "original"

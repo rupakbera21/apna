@@ -63,11 +63,11 @@ export function RadioView({
   onReplay,
   onReply,
 }: RadioViewProps) {
-  const safeDuration = duration > 0 ? duration : 12;
-  const progressPct = Math.min(
-    100,
-    Math.round((Math.min(currentTime, safeDuration) / safeDuration) * 100)
-  );
+  const hasValidDuration = Number.isFinite(duration) && duration > 0;
+  const safeMax = hasValidDuration ? duration : 0;
+  const progressPct = hasValidDuration
+    ? Math.min(100, Math.round((Math.min(currentTime, duration) / duration) * 100))
+    : 0;
 
   const isHindi = edition.languageCode === "hi-IN";
   const isTranslation = edition.modelId === "mayura:v1";
@@ -245,10 +245,10 @@ export function RadioView({
             <input
               type="range"
               min={0}
-              max={safeDuration}
+              max={safeMax}
               step={0.1}
-              value={Math.min(currentTime, safeDuration)}
-              disabled={!hasActiveAudio}
+              value={hasValidDuration ? Math.min(currentTime, duration) : 0}
+              disabled={!hasActiveAudio || !hasValidDuration}
               aria-label="Seek playback position"
               className="apna-scrubber"
               onChange={(e) => onSeek(Number(e.target.value))}
@@ -259,7 +259,7 @@ export function RadioView({
           </div>
           <div className="apna-progress-meta">
             <span>
-              {formatClock(currentTime)} / {formatClock(safeDuration)}
+              {formatClock(currentTime)} / {hasValidDuration ? formatClock(duration) : "—:—"}
             </span>
             <span
               className={

@@ -6,7 +6,10 @@ import type {
   SupportedLocale,
 } from "@/lib/contracts";
 import {
+  cleanRepeatedPhraseGlitch,
   getCallStarterHeading,
+  hasImpliedConfirmedArrival,
+  isQuestionAddressingWrongMember,
   resolveCallStarter,
 } from "@/lib/call-starter";
 import { SANDBOX_FAMILY_ID } from "@/lib/sample-data";
@@ -667,5 +670,119 @@ describe("generateEditionWithSarvam105B repair and optional-field safety", () =>
     expect(result.summary.suggestedQuestion).toBe(
       "Rohan, have you been able to confirm your Sunday plans?"
     );
+  });
+
+  it("omits a question addressing the recipient instead of source author without wasting a retry", async () => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  headline: "Rohan's interview moved to Tuesday.",
+                  spokenScript: "Rohan's interview has been postponed to Tuesday.",
+                  speaker: "Rohan",
+                  certainty: "confirmed",
+                  deliveryTone: "reminder",
+                  suggestedQuestion: "Papa, how are you feeling about the new timing?",
+                  sourceIds: ["s1"],
+                  languageCode: "en-IN",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const result = await generateEditionWithSarvam105B({
+      familyId: SANDBOX_FAMILY_ID,
+      targetLanguage: "en-IN",
+      notes: [
+        {
+          id: "n-interview",
+          authorId: "rohan",
+          authorName: "Rohan",
+          locale: "en-IN",
+          transcript: "Papa, my interview has been postponed to Tuesday.",
+          createdAt: "2026-12-25T10:05:00.000Z",
+        },
+      ],
+    });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(result.retryCount).toBe(0);
+    expect(result.summary.certainty).toBe("confirmed");
+    expect(result.summary.suggestedQuestion).toBeUndefined();
+  });
+});
+
+describe("Speaker identity, tentative grounding, and narration fluency", () => {
+  it("rejects questions addressing the wrong family member and prefers name-free when ambiguous", () => {
+    expect(isQuestionAddressingWrongMember("Dadi, when will Rohan arrive?", "rohan")).toBe(true);
+    expect(isQuestionAddressingWrongMember("Papa, how are you feeling about the new timing?", "rohan")).toBe(true);
+    expect(isQuestionAddressingWrongMember("Rohan, have you confirmed your Sunday plans?", "rohan")).toBe(false);
+    expect(isQuestionAddressingWrongMember("पापा, अब आप कैसा महसूस कर रहे हैं?", "papa")).toBe(false);
+    expect(isQuestionAddressingWrongMember("Have you confirmed your Sunday plans?", "rohan")).toBe(false);
+    expect(isQuestionAddressingWrongMember("Have you confirmed your Sunday plans?", undefined)).toBe(false);
+    expect(isQuestionAddressingWrongMember("Dadi, are your plans confirmed?", undefined)).toBe(true);
+  });
+
+  it("rejects tentative-event questions implying confirmed arrival", () => {
+    expect(
+      hasImpliedConfirmedArrival("Dadi, when do you think Rohan might arrive on Sunday?", "tentative")
+    ).toBe(true);
+    expect(
+      hasImpliedConfirmedArrival("What time are you arriving on Sunday?", "tentative")
+    ).toBe(true);
+    expect(
+      hasImpliedConfirmedArrival("Rohan, have you confirmed your Sunday plans?", "tentative")
+    ).toBe(false);
+    expect(
+      hasImpliedConfirmedArrival("कितने बजे पहुँचोगे?", "tentative")
+    ).toBe(true);
+    expect(
+      hasImpliedConfirmedArrival("What time are you arriving on Sunday?", "confirmed")
+    ).toBe(false);
+  });
+
+  it("cleans accidental repeated phrase glitches while preserving legitimate emphasis", () => {
+    expect(
+      cleanRepeatedPhraseGlitch("आज बगीचे में पापा, बगीचे में पहला गुलाब खिला है।")
+    ).toBe("पापा, आज बगीचे में पहला गुलाब खिला है।");
+    expect(
+      cleanRepeatedPhraseGlitch("In the garden, in the garden the first rose bloomed.")
+    ).toBe("In the garden the first rose bloomed.");
+    expect(cleanRepeatedPhraseGlitch("बहुत बहुत धन्यवाद।")).toBe("बहुत बहुत धन्यवाद।");
+    expect(cleanRepeatedPhraseGlitch("I am very very happy today.")).toBe("I am very very happy today.");
+  });
+
+  it("resolveCallStarter suppresses wrong-member questions while preserving non-self contact", () => {
+    const note = makeNote({
+      id: "note-rohan-to-papa",
+      authorId: "rohan",
+      authorName: "Rohan",
+      recipientId: "papa",
+      transcript: "Papa, my interview has been postponed to Tuesday.",
+    });
+    const edition = makeEdition({
+      sourceIds: ["note-rohan-to-papa"],
+      speakerId: "rohan",
+      certainty: "confirmed",
+      suggestedQuestion: "Papa, how are you feeling about the new timing?",
+      languageCode: "en-IN",
+    });
+
+    const res = resolveCallStarter({
+      note,
+      edition,
+      viewerId: "papa",
+      targetLanguage: "en-IN",
+    });
+
+    expect(res.contactId).toBe("rohan");
+    expect(res.question).toBeNull();
   });
 });

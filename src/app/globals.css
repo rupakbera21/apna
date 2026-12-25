@@ -1445,7 +1445,13 @@ a {
   font-weight: 600;
   box-shadow: 0 10px 28px rgba(32, 60, 50, 0.24);
   animation: apnaToastIn 260ms var(--ease-spring) both;
-  white-space: nowrap;
+  max-width: calc(100vw - 32px);
+  width: max-content;
+  pointer-events: none;
+}
+
+.apna-viewport:has(.apna-mini-player) .apna-toast {
+  bottom: calc(148px + var(--safe-bottom));
 }
 
 .apna-toast-icon {
@@ -1585,7 +1591,6 @@ a {
   .apna-radio-playing .apna-signal-arc-1,
   .apna-radio-playing .apna-signal-arc-2,
   .apna-processing-bars span,
-  .apna-toast,
   .apna-empty-icon-wrap {
     animation: none !important;
     transition: none !important;
@@ -1681,8 +1686,8 @@ a {
 .apna-mini-player {
   position: fixed;
   bottom: calc(70px + var(--safe-bottom));
-  left: 50%;
-  transform: translateX(-50%);
+  inset-inline: 0;
+  margin-inline: auto;
   width: calc(100% - 24px);
   max-width: 396px;
   z-index: 25;
@@ -1867,7 +1872,7 @@ a {
 @media (min-width: 960px) {
   .apna-mini-player {
     position: sticky;
-    left: auto;
+    inset-inline: auto;
     transform: none;
     bottom: 72px;
     width: calc(100% - 20px);
@@ -1889,6 +1894,7 @@ a {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .apna-toast,
   .apna-mini-player,
   .apna-sheet-backdrop,
   .apna-sheet {

@@ -1,6 +1,25 @@
 # APNA — Session Handoff
 
-## Current checkpoint · 25 December 2026 IST · feature/updates
+## Latest checkpoint · 25 December 2026 IST · feature/updates
+
+This is a tab-only demo. No private delivery, archive or real dialler is enabled. Prior entries are historical.
+
+- Base `29aaf1f`, microphone fix `15444ed` (Vercel check successful), then sync of main's README at `7212da3`. This checkpoint follows that sync. Production is unchanged by the feature branch. Use the latest branch SHA for preview verification.
+- Share, language change and retry now select one note. The cache includes viewer, recipient, family, parent, source, text and target locale. The initial labelled sample roundup is separate. Review requires a recipient, fixes the parent for replies and keeps manual edits on transcription retry. Selecting a person clears the player. Original clips are indexed by note ID. Sample role switching is not an access-control boundary.
+- The server maps compact aliases back to real IDs and permits one correction for invalid model output. No repeat translation on correction. Invalid responses fall back to reviewed text with a radio-only retry. Structural checks cannot guarantee factual accuracy. Verify mixed certainty by ear.
+- Dadi has Hindi recorder and review copy, including send only. Replies have no archive question. Calls uses the selected counterparty and stays preview-only. V4 brand, artwork, navigation and layout retained. Local time text waits for splash dismissal to avoid a server/browser hydration mismatch.
+- Reproduce locally with Node 24, `npm ci`, `npm run test`, `npm run typecheck`, `npm run lint`, `npm run build` then `npm start -- -H 127.0.0.1`. The repo's e2e script still requires separate Playwright tooling.
+- PASS on Linux, Node 24.24.0. 39/39 Vitest tests, typecheck, lint with the two existing font/logo warnings, Next build. Tests include MIME and byte preservation, alias failure, missing credentials, 429, offline, timeout, wrong language, changed audience, mixed claims and locale switching inputs.
+- PASS in local Chromium with simulated microphone and mocked API responses. A failed transcription preserved clip bytes and manual edits through retry. Denied mic left typing available. A stream granted after leaving was released. The interview note retained its ID through radio retry, rapid EN → HI → EN ignored stale output, one play started a synthetic WAV and switching to the original used one player. Papa appeared on Calls. The reduced-motion toast stayed inside the viewport and clear of the mini-player. Dadi A+ could reply to her selected source and send only without a saved question. Checked Ghar at 360, 390, 430 and 1280 px. No physical device or live provider claims.
+- UNTESTED on the new preview with real Sarvam. The feature alias redirected to Vercel SSO. Check that preview deployment matches the PR head. Keep protection enabled. No database writes or new environment variables. Supabase project access confirmed, app environment wiring still unverified.
+
+### Next acceptance check
+
+Use an authenticated preview of the exact branch SHA. Check the configuration boolean at `/api/health`. If enabled, use one fictional 5–8 second recording about a possible visit and an unconfirmed ticket. Confirm transcription, original replay after an edit, recipient, Hindi uncertainty, first play and Dadi reply. Type the unrelated Papa interview update, switch languages twice and confirm the correct date and call preview. Record platform, HTTP statuses, SHA and pass/fail only. Stop on missing configuration, auth failure, quota exhaustion or repeated errors. Never capture keys, cookies, signed URLs or private recordings.
+
+Next engineering milestone is private pairing, two independent sessions, a third excluded session, private audio and consent/revocation. Keep the signed-out demo isolated. Do not enable a private path until access tests pass. For a regression, revert the affected feature commit through a new commit. No database rollback is needed.
+
+## Microphone checkpoint · 25 December 2026 IST · feature/updates
 
 This section supersedes older status claims below. Keep the V4 visuals frozen.
 

@@ -1,0 +1,111 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { createInitialSampleNotes } from "@/lib/sample-data";
+import { otherPerson, reviewedEdition, selectEdition, suggestedRecipient, visibleNotes } from "@/lib/selection";
+import { generateEditionWithSarvam105B } from "@/lib/server/sarvam/edition";
+import { transcribeClip } from "@/lib/transcription";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
+});
+const [seed] = createInitialSampleNotes();
+const note = {
+  ...seed, id: "long-opaque-client-id", recipientId: "papa" as const,
+  transcript: "Papa, my interview moved from Monday to Wednesday. I will tell you how it went.",
+  summaryLine: "Interview on Wednesday", source: "typed" as const, isSample: false,
+};
+const { request, key } = selectEdition(note, "rohan", "en-IN");
+
+it("isolates the chosen story from seeds, unrelated viewers and other households", () => {
+  expect(request.notes).toHaveLength(1);
+  expect(JSON.stringify(request)).not.toMatch(/pickle|mango|ticket|dadi|friday/i);
+  expect(visibleNotes([note, seed], "dadi")).toEqual([seed]);
+  expect(visibleNotes([note, { ...note, familyId: "elsewhere" }], "papa")).toEqual([note]);
+  expect(() => selectEdition(note, "anjali", "hi-IN")).toThrow();
+  expect(otherPerson(note, "rohan")).toBe("papa");
+  expect(otherPerson(note, "papa")).toBe("rohan");
+  expect(reviewedEdition(note).suggestedQuestion).toBeUndefined();
+  expect(reviewedEdition(note).languageCode).toBe(note.locale);
+});
+
+it("distinguishes the recipient, viewer, revision and language in the cache", () => {
+  const keys = [key, selectEdition(note, "rohan", "hi-IN").key,
+    selectEdition(note, "papa", "en-IN").key,
+    selectEdition({ ...note, recipientId: "anjali" }, "rohan", "en-IN").key,
+    selectEdition({ ...note, transcript: "Nisha arrives Tuesday." }, "rohan", "en-IN").key];
+  expect(new Set(keys).size).toBe(keys.length);
+});
+
+it("only suggests known addressees and lets the user resolve ambiguous speech", () => {
+  expect(suggestedRecipient(note.transcript, "rohan")).toBe("papa");
+  expect(suggestedRecipient(seed.transcript, "rohan")).toBe("dadi");
+  expect(suggestedRecipient("नमस्ते अंजलि, कल मिलते हैं।", "rohan")).toBe("anjali");
+  expect(suggestedRecipient("Nisha called Papa", "rohan")).toBeUndefined();
+  expect(suggestedRecipient("Papa, hello", "papa")).toBeUndefined();
+});
+
+function response(patch: Record<string, unknown> = {}) {
+  const content = JSON.stringify({
+    speaker: "Rohan", languageCode: "en-IN", headline: "Wednesday interview",
+    spokenScript: "Rohan’s interview moved from Monday to Wednesday.",
+    certainty: "confirmed", sourceIds: ["s1"], ...patch,
+  });
+  return Response.json({ choices: [{ message: { content } }] });
+}
+function mock() {
+  vi.stubEnv("SARVAM_API_KEY", "mock-only");
+  const send = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", send);
+  return send;
+}
+it("repairs an invalid alias once and restores only the true source ID", async () => {
+  const send = mock().mockResolvedValueOnce(response({ sourceIds: ["fake"] })).mockResolvedValueOnce(response());
+  const { summary } = await generateEditionWithSarvam105B(request);
+  expect(summary.sourceIds).toEqual([note.id]);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(String(send.mock.calls[0][1]?.body)).not.toContain(note.id);
+});
+it.each([{ sourceIds: ["fake"] }, { languageCode: "hi-IN" }, { spokenScript: "कल आना।" }])(
+  "stops after two unverified results %j", async patch => {
+    const send = mock().mockImplementation(async () => response(patch));
+    await expect(generateEditionWithSarvam105B(request)).rejects.toMatchObject({ code: "INVALID_MODEL_OUTPUT" });
+    expect(send).toHaveBeenCalledTimes(2);
+  }
+);
+it.each([401, 402, 429, 503])("never retries HTTP %i as a source correction", async status => {
+  const send = mock().mockResolvedValueOnce(new Response(null, { status }));
+  await expect(generateEditionWithSarvam105B(request)).rejects.toThrow();
+  expect(send).toHaveBeenCalledOnce();
+});
+it("keeps original and prepared wording in mixed-certainty requests without retranslating", async () => {
+  const transcript = "Nisha confirmed the meeting on Tuesday. She might fly on Sunday.";
+  const translated = "निशा ने मंगलवार की बैठक पक्की की। वह रविवार को उड़ान भर सकती है।";
+  const send = mock().mockResolvedValueOnce(Response.json({ translated_text: translated }))
+    .mockResolvedValueOnce(response({ sourceIds: ["bad"] }))
+    .mockResolvedValueOnce(response({ languageCode: "hi-IN", headline: "बैठक पक्की है", spokenScript: translated, certainty: "mixed" }));
+  const result = await generateEditionWithSarvam105B(selectEdition({ ...note, transcript }, "rohan", "hi-IN").request);
+  expect(result.translatedCount).toBe(1);
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(String(send.mock.calls[2][1]?.body)).toContain(transcript);
+  expect(String(send.mock.calls[2][1]?.body)).toContain(translated);
+});
+it("keeps a usable localized retry for empty speech and offline recording", async () => {
+  const send = mock().mockResolvedValueOnce(Response.json({ transcript: " " })).mockRejectedValueOnce(new Error("offline"));
+  const clip = new Blob(["clip"], { type: "audio/mp4" });
+  for (let i = 0; i < 2; i++) {
+    const result = await transcribeClip(clip, "hi-IN", new AbortController().signal);
+    expect(result.transcribeError).toContain("रिकॉर्डिंग");
+    expect(((send.mock.calls[i][1]?.body as FormData).get("file") as File).name).toBe("note.m4a");
+  }
+});
+it("does not call an unconfigured provider", async () => {
+  const send = mock();
+  vi.stubEnv("SARVAM_API_KEY", "");
+  await expect(generateEditionWithSarvam105B(request)).rejects.toMatchObject({ code: "CONFIG_MISSING" });
+  expect(send).not.toHaveBeenCalled();
+});
+it("does not request a correction after timeout", async () => {
+  const send = mock().mockRejectedValueOnce(new DOMException("Timeout", "AbortError"));
+  await expect(generateEditionWithSarvam105B(request)).rejects.toMatchObject({ code: "TIMEOUT" });
+  expect(send).toHaveBeenCalledOnce();
+});

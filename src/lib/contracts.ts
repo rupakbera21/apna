@@ -23,6 +23,7 @@ export const FamilyNoteSchema = z.object({
   id: z.string().min(1),
   familyId: z.string().min(1),
   authorId: ActorIdSchema,
+  recipientId: ActorIdSchema.optional(),
   authorName: z.string().min(1),
   locale: SupportedLocaleSchema,
   transcript: z.string().min(1).max(2000),

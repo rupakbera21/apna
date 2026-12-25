@@ -29,6 +29,10 @@ interface RadioViewProps {
   duration: number;
   narrationError: string | null;
   isGeneratingAudio: boolean;
+  pendingLanguage: StoredEdition["languageCode"] | null;
+  retryLanguage: StoredEdition["languageCode"] | null;
+  canReply: boolean;
+  sample: boolean;
   onBack: () => void;
   onSwitchLanguage: (lang: "en-IN" | "hi-IN") => void;
   onToggleSource: () => void;
@@ -50,6 +54,7 @@ export function RadioView({
   duration,
   narrationError,
   isGeneratingAudio,
+  pendingLanguage, retryLanguage, canReply, sample,
   onBack,
   onSwitchLanguage,
   onToggleSource,
@@ -64,7 +69,7 @@ export function RadioView({
     Math.round((Math.min(currentTime, safeDuration) / safeDuration) * 100)
   );
 
-  const nextLang = edition.languageCode === "hi-IN" ? "en-IN" : "hi-IN";
+  const nextLang = (pendingLanguage ?? edition.languageCode) === "hi-IN" ? "en-IN" : "hi-IN";
   const nextLangLabel = nextLang === "hi-IN" ? "हिन्दी" : "English";
 
   return (
@@ -102,7 +107,7 @@ export function RadioView({
             <p className="apna-person-name">{edition.speaker}</p>
             <p className="apna-muted" style={{ fontSize: "13px" }}>
               Radio · {edition.languageCode === "hi-IN" ? "हिन्दी" : "English"}
-              {edition.isLiveModel ? " · Sarvam 105B" : " · Sample edition"}
+              {sample && " · Sample"}{edition.isLiveModel ? " · Sarvam 105B" : edition.noteTextFallback ? " · Reviewed text" : ""}
             </p>
           </div>
         </div>
@@ -140,7 +145,7 @@ export function RadioView({
                 ? `${edition.languageCode === "hi-IN" ? "Hindi" : "English"} edition · Bulbul`
                 : edition.isLiveModel
                   ? `${edition.languageCode === "hi-IN" ? "Hindi" : "English"} edition · Text`
-                  : "Sample edition · Text preview"}
+                  : sample ? "Sample edition · Text preview" : "Reviewed transcript"}
           </span>
         </div>
 
@@ -175,7 +180,7 @@ export function RadioView({
                 ? "Play audio"
                 : "Generate spoken radio audio"
           }
-          disabled={isGeneratingAudio}
+          disabled={isGeneratingAudio || Boolean(pendingLanguage)}
           onClick={onTogglePlay}
         >
           {isPlaying ? <Pause size={24} /> : <Play size={24} fill="currentColor" />}
@@ -225,9 +230,9 @@ export function RadioView({
         </button>
       </div>
 
-      {isGeneratingAudio && (
+      {(isGeneratingAudio || pendingLanguage) && (
         <div style={{ display: "flex", justifyContent: "center" }}>
-          <ProcessingWave label="Getting your radio ready…" />
+          <ProcessingWave label={pendingLanguage === "hi-IN" ? "खबरें तैयार हो रही हैं…" : "Getting your radio ready…"} />
         </div>
       )}
 
@@ -235,6 +240,15 @@ export function RadioView({
         <div className="apna-completed-note" role="status">
           <CheckCircle2 size={16} />
           <span>Finished listening. Replay anytime or send a reply.</span>
+        </div>
+      )}
+
+      {retryLanguage && (
+        <div className="apna-callout" role="status">
+          {retryLanguage === "hi-IN" ? "अभी मूल संदेश दिख रहा है। " : "Showing the reviewed note. "}
+          <button type="button" className="apna-text-link" onClick={() => onSwitchLanguage(retryLanguage)}>
+            {retryLanguage === "hi-IN" ? "खबरों के लिए फिर कोशिश करें" : "Retry radio"}
+          </button>
         </div>
       )}
 
@@ -257,14 +271,14 @@ export function RadioView({
         </button>
       )}
 
-      <button type="button" className="apna-btn-primary" onClick={onReply}>
+      {canReply && <button type="button" className="apna-btn-primary" onClick={onReply}>
         <Mic size={18} />
         {edition.languageCode === "hi-IN" ? (
           <span className="apna-hindi">जवाब दें</span>
         ) : (
           "Reply with your voice"
         )}
-      </button>
+      </button>}
     </div>
   );
 }

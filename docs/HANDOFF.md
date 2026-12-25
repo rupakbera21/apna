@@ -181,3 +181,19 @@
 3. **16–28s:** Switch to **हिन्दी** → hear Bulbul Hindi edition (`kavya_hi_conversational`) with source pill `Hindi edition · Bulbul` & animated radio glow.
 4. **28–36s:** Tap **Listen to Rohan's original voice** → show honest source pill swap (`Original voice · Rohan`).
 5. **36–45s:** Switch to **Dadi** (`A+` Reading Mode) → tap **जवाब भेजें** → short Hindi reply → end on clean Call Preview bottom sheet.
+
+### Vercel Production Release (Verified Signed-Out)
+- **Team / Project:** `rupak-bera-s-projects/apna` (connected to `rupakbera21/apna` `main`)
+- **Production URL:** `https://apna-beige.vercel.app`
+- **Deployment ID:** `dpl_GmXhvVMNVAXwhrCH6dwSurc4EQM5` (from commit `d4a7123`)
+- **Fix applied for Vercel build:** Replaced `next/font/google` loader with Google Fonts stylesheet `<link>` in `src/app/layout.tsx` (preserving exact `Fraunces`, `DM Sans`, and `Noto Sans Devanagari` fonts/weights) to resolve a Linux `next@15.5` font loader crash.
+- **Env vars configured on Production:** `SARVAM_API_KEY` (Secret type; never printed or committed).
+- **Signed-out live checks (no cookies, no auth):**
+  - `GET /` → `200 OK`
+  - `GET /icon.svg` & `GET /apple-icon.png` → `200 OK`
+  - `GET /api/health` → `200 OK` (`sarvamConfigured: true`)
+  - `POST /api/edition` (Rohan EN → Dadi HI) → `200 OK`, `3458 ms`, `usedModels: ["mayura:v1", "sarvam-105b"]`, `translatedCount: 1`, `speakerId: "rohan"`, `certainty: "tentative"`
+  - `POST /api/narrate` (`bulbul:v4-flash`, `kavya_hi_conversational`) → `200 OK`, `3202 ms`, `362,290` bytes (`RIFF`/WAV)
+  - `POST /api/notes/transcribe` (`saaras:v4`) → `200 OK`, `3161 ms`, Hindi round-trip transcript matched
+- **Security note for public traffic:** Routes enforce same-origin checks, `Cache-Control: private, no-store`, payload/speaker limits, and soft per-IP rate limiting. For multi-instance public spend caps, add a project-scoped Vercel Firewall rate-limit rule in the Vercel dashboard.
+- **30-second manual phone check (pending physical device):** Open `https://apna-beige.vercel.app` on phone → tap mic → record 5s English note → review → share → switch to **हिन्दी** → tap Play → tap **Listen to original voice**.

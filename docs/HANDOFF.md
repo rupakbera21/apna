@@ -1,5 +1,17 @@
 # APNA — Session Handoff
 
+## Current checkpoint · 25 December 2026 IST · feature/updates
+
+This section supersedes older status claims below. Keep the V4 visuals frozen.
+
+- Base `29aaf1f` includes CODEOWNERS. Production branch `7212da3` has two additional README changes. Both had successful Vercel checks. Public health reported Sarvam configured. This only proves configuration.
+- Mic upload: remove MIME parameters on the outbound Saaras file, preserving bytes, container, filename and language. No change to playback or route validation.
+- PASS on Node 24.24.0, Linux: baseline 17 tests, typecheck, lint (two existing font/logo warnings), Next build. Before the change the new WebM/Opus test failed. After the change 24/24 tests including MP4, AAC, Ogg, WAV and a binary retry passed, as did typecheck and targeted lint. Provider mocked. UNTESTED on physical phones and live preview.
+- Supabase read-only inventory: project healthy, publishable key available. Zero public tables, migrations, buckets or public/storage policies. No database changes. No local credentials here. Preview and production Supabase variables and Auth settings unverified. Demo remains tab-only.
+- Next: verify preview with a fictional mic clip, guard cancellation and edits, then isolate note selection and fix wrong-person Calls. Do not promote an unverified preview.
+
+## Historical notes
+
 ## Date & Session
 - **Date:** Dec 25, 2026 (Asia/Kolkata) — Day 1 Kickoff
 - **Primary tool:** Antigravity

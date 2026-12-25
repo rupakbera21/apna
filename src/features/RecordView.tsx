@@ -375,7 +375,9 @@ export function RecordView({ member, onBack, onComplete }: RecordViewProps) {
         </button>
 
         <div>
-          <p style={{ margin: 0, fontWeight: 700, fontSize: "16px" }}>
+          <p
+            className={`apna-record-timer ${isTranscribing ? "apna-status-pulse" : ""}`}
+          >
             {isTranscribing
               ? "Transcribing with Saaras…"
               : isRecording

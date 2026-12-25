@@ -225,7 +225,7 @@ export function RadioView({
             <span>
               {formatClock(currentTime)} / {formatClock(duration)}
             </span>
-            <span>
+            <span className={isGeneratingAudio ? "apna-status-pulse" : undefined}>
               {isGeneratingAudio
                 ? "Generating voice…"
                 : activeSource === "original"

@@ -106,17 +106,7 @@ export function ReviewView({
       </div>
 
       {draft.audioUrl ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: "12px",
-            padding: "10px 14px",
-            borderRadius: "14px",
-            border: "1px solid var(--rule)",
-            background: "var(--paper-elevated)",
-          }}
-        >
+        <div className="apna-clip-card">
           <audio
             ref={audioRef}
             src={draft.audioUrl}

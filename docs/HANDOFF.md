@@ -51,6 +51,17 @@
 ## Migrations
 - None applied yet (Day 1 uses tab-scoped Sharma family sandbox mode; Supabase migrations planned for Day 2).
 
+## Day 1 UI/UX Refinement (Apple-Inspired Polish)
+- **Design tokens (`src/app/globals.css`):** Centralized spacing scale (`4/8/12/16/20/24/32 px`), radii (`12/16/20/26/999 px`), subtle warm shadows, hairline separators, frosted ivory bottom nav (`rgba(255, 250, 241, 0.86)` + `backdrop-filter: blur(18px)`), spring tactile micro-interactions (`150–320 ms`), tabular numeric timers, `prefers-reduced-motion` support, and 320px/768px/1280px responsive rules.
+- **Brand preservation:** Exact palette (`#FFFAF1`, `#203C32`, `#165846`, `#B33C20`, `#FFDB94`), official `apna-logo.svg` / `apna-logo-light.svg`, `TransistorHero`, and typography (`Fraunces`, `DM Sans`, `Noto Sans Devanagari`) preserved unchanged.
+- **Family avatars (`src/components/FamilyAvatar.tsx`):** Upgraded to original soft-3D shaded vector portraits (radial clay lighting, blush warmth, specular eye highlights, hair sheen, Dadi's round glasses & bindi, Anjali's earrings, Papa's silver temples & moustache). Built-in hook also supports future drop-in raster 3D PNGs in `public/avatars/{rohan,dadi,anjali,papa}.png` with automatic vector fallback. *(Note: AI raster generation via `gemini-nano-banana-3` returned HTTP 503 capacity unavailable during this session, so original local dimensional SVG portraits were shipped instead.)*
+- **Screen refinements:**
+  - `Ghar`: tighter greeting hierarchy, elevated deep green radio hero with sunlight tactile button, Apple Messages-inspired `Ghar se` rows with right-aligned timestamps & inset hairline dividers.
+  - `Record`: Voice Memos-inspired pulse ring (only while recording), tabular live timer, subtle transcribing shimmer.
+  - `Review`: clean `.apna-clip-card` audio replay container and refined focus rings.
+  - `Radio`: subtle elevated sunlight radio card, refined play/replay circles, generating-voice shimmer.
+- **Sarvam backend:** Untouched — all 3 live integrations (`saaras:v4`, `sarvam-105b`, `bulbul:v4-flash`) preserved cleanly.
+
 ## Verification Results
 - `npm run typecheck`: PASS
 - `npm run lint`: PASS (0 errors)

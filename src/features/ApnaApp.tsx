@@ -355,7 +355,7 @@ export function ApnaApp() {
           </button>
         </header>
 
-        <section>
+        <section className="apna-greeting-block">
           <p className="apna-kicker">{formatDisplayDate()}</p>
           <h1 className="apna-heading">Namaste, {currentMember.name}</h1>
         </section>
@@ -431,9 +431,12 @@ export function ApnaApp() {
                   >
                     <FamilyAvatar member={author} size={50} />
                     <div className="apna-person-body">
-                      <p className="apna-person-name">
-                        {note.authorName} · {formatRelativeNoteTime(note.createdAt)}
-                      </p>
+                      <div className="apna-person-head">
+                        <p className="apna-person-name">{note.authorName}</p>
+                        <span className="apna-person-time">
+                          {formatRelativeNoteTime(note.createdAt)}
+                        </span>
+                      </div>
                       <p className="apna-person-text">
                         {note.summaryLine ?? note.transcript}
                       </p>

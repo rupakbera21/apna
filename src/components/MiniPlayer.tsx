@@ -33,8 +33,10 @@ export function MiniPlayer({
   onExpand,
   onDismiss,
 }: MiniPlayerProps) {
-  const progressPct =
-    duration > 0 ? Math.min(100, Math.round((currentTime / duration) * 100)) : 0;
+  const hasValidDuration = Number.isFinite(duration) && duration > 0;
+  const progressPct = hasValidDuration
+    ? Math.min(100, Math.round((Math.min(currentTime, duration) / duration) * 100))
+    : 0;
 
   return (
     <div
@@ -59,7 +61,7 @@ export function MiniPlayer({
         <div className="apna-mini-copy">
           <p className="apna-mini-title">{title}</p>
           <p className="apna-mini-sub">
-            {subtitle} · {formatClock(currentTime)} / {formatClock(duration)}
+            {subtitle} · {hasValidDuration ? `${formatClock(currentTime)} / ${formatClock(duration)}` : formatClock(currentTime)}
           </p>
         </div>
       </button>

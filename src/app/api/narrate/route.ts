@@ -34,6 +34,9 @@ export async function POST(request: Request) {
     const result = await narrateWithBulbul({
       text: parsed.data.text,
       languageCode: parsed.data.languageCode,
+      actorId: parsed.data.actorId,
+      deliveryTone: parsed.data.deliveryTone,
+      isMixedSource: parsed.data.isMixedSource,
       speaker: parsed.data.speaker,
     });
 

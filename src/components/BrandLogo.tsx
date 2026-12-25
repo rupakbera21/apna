@@ -1,4 +1,5 @@
 import React from "react";
+import Image from "next/image";
 
 interface BrandLogoProps {
   variant?: "dark" | "light";
@@ -19,12 +20,16 @@ export function BrandLogo({
     variant === "light"
       ? "/brand/apna-logo-light.svg"
       : "/brand/apna-logo.svg";
+  const width = Math.round((height * 2080) / 640);
 
   return (
-    <img
+    <Image
       src={src}
       alt="APNA"
+      width={width}
       height={height}
+      unoptimized
+      priority
       style={{ height: `${height}px`, width: "auto", display: "block" }}
       className={className}
     />

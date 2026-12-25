@@ -19,6 +19,8 @@ import type {
 import { otherPerson, reviewedEdition, selectEdition, visibleNotes } from "@/lib/selection";
 import { transcribeClip } from "@/lib/transcription";
 import { base64ToBlobUrl } from "@/lib/audio";
+import { resolveCallStarter } from "@/lib/call-starter";
+import { VOICE_PROFILE_VERSION, type DeliveryTone, type VoiceActorId } from "@/lib/voice-profiles";
 import {
   SANDBOX_FAMILY_ID,
   SANDBOX_FAMILY_NAME,
@@ -83,10 +85,11 @@ export function ApnaApp() {
     null
   );
 
-  // Stale-request & tab-local edition cache guards (keyed by note revisions + target locale)
+  // Stale-request & tab-local edition/audio cache guards
   const editionController = useRef<AbortController | null>(null);
   const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
   const narrationReqSeqRef = useRef(0);
+  const narrationCacheRef = useRef<Map<string, string>>(new Map());
 
   // Single shared audio state across the entire app (zero duplicate <audio> instances)
   const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -96,7 +99,7 @@ export function ApnaApp() {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isCompleted, setIsCompleted] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(12);
+  const [duration, setDuration] = useState(0);
   const [miniDismissed, setMiniDismissed] = useState(false);
 
   const [isGeneratingAudio, setIsGeneratingAudio] = useState(false);
@@ -159,10 +162,13 @@ export function ApnaApp() {
   const currentMember = SHARMA_MEMBERS[activeActor];
   useEffect(() => {
     const originals = clips.current;
+    const cachedNarration = narrationCacheRef.current;
     return () => {
       retryRef.current?.abort();
       editionController.current?.abort();
       for (const url of originals.values()) URL.revokeObjectURL(url);
+      for (const url of cachedNarration.values()) URL.revokeObjectURL(url);
+      cachedNarration.clear();
     };
   }, []);
   const activeAudioUrl =
@@ -212,16 +218,52 @@ export function ApnaApp() {
   );
 
   const requestNarration = useCallback(
-    async (text: string, languageCode: "en-IN" | "hi-IN") => {
+    async (options: {
+      text: string;
+      languageCode: "en-IN" | "hi-IN";
+      actorId?: VoiceActorId;
+      deliveryTone?: DeliveryTone;
+      isMixedSource?: boolean;
+      sourceKey: string;
+    }) => {
+      const { text, languageCode, actorId, deliveryTone, isMixedSource, sourceKey } = options;
+      const cacheKey = [
+        sourceKey,
+        text,
+        languageCode,
+        isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
+        deliveryTone ?? "everyday",
+        VOICE_PROFILE_VERSION,
+      ].join("|");
+
+      const cachedUrl = narrationCacheRef.current.get(cacheKey);
+      if (cachedUrl) {
+        autoplayRef.current = cachedUrl;
+        setNarrationAudioUrl(cachedUrl);
+        setActiveAudioSource("narration");
+        setMiniDismissed(false);
+        setIsCompleted(false);
+        setCurrentTime(0);
+        setNarrationError(null);
+        setAnnouncement("Radio audio ready to play.");
+        return;
+      }
+
       const reqId = ++narrationReqSeqRef.current;
       setIsGeneratingAudio(true);
       setNarrationError(null);
-      setAnnouncement("Generating spoken family radio audio.");
+      setAnnouncement("Getting your family update ready.");
       try {
         const res = await fetch("/api/narrate", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ text, languageCode }),
+          body: JSON.stringify({
+            text,
+            languageCode,
+            actorId: isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
+            deliveryTone: deliveryTone ?? "everyday",
+            isMixedSource: Boolean(isMixedSource),
+          }),
         });
         if (reqId !== narrationReqSeqRef.current) return;
         const payload = (await res.json()) as {
@@ -232,7 +274,9 @@ export function ApnaApp() {
         if (reqId !== narrationReqSeqRef.current) return;
         if (!res.ok || !payload.audioBase64) {
           setNarrationError(
-            languageCode === "hi-IN" ? "आवाज़ उपलब्ध नहीं है। आप नीचे पढ़ सकते हैं।" : "Audio unavailable. Read below or try play again."
+            languageCode === "hi-IN"
+              ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
+              : "We couldn't prepare the audio. Try again or read the update below."
           );
           return;
         }
@@ -240,11 +284,18 @@ export function ApnaApp() {
           payload.audioBase64,
           payload.mimeType ?? "audio/wav"
         );
+        // Bound cache to 8 entries and revoke evicted blob URLs cleanly
+        if (narrationCacheRef.current.size >= 8) {
+          const oldestKey = narrationCacheRef.current.keys().next().value;
+          if (oldestKey) {
+            const oldestUrl = narrationCacheRef.current.get(oldestKey);
+            narrationCacheRef.current.delete(oldestKey);
+            if (oldestUrl) URL.revokeObjectURL(oldestUrl);
+          }
+        }
+        narrationCacheRef.current.set(cacheKey, nextUrl);
         autoplayRef.current = nextUrl;
-        setNarrationAudioUrl((prev) => {
-          if (prev) URL.revokeObjectURL(prev);
-          return nextUrl;
-        });
+        setNarrationAudioUrl(nextUrl);
         setActiveAudioSource("narration");
         setMiniDismissed(false);
         setIsCompleted(false);
@@ -253,7 +304,9 @@ export function ApnaApp() {
       } catch {
         if (reqId !== narrationReqSeqRef.current) return;
         setNarrationError(
-          languageCode === "hi-IN" ? "आवाज़ उपलब्ध नहीं है। नीचे संदेश पढ़ें।" : "Audio unavailable. Read below or try play again."
+          languageCode === "hi-IN"
+            ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
+            : "We couldn't prepare the audio. Try again or read the update below."
         );
       } finally {
         if (reqId === narrationReqSeqRef.current) {
@@ -268,7 +321,18 @@ export function ApnaApp() {
     if (pendingLanguage || isGeneratingAudio) return;
     if (!activeAudioUrl) {
       if (activeAudioSource === "narration") {
-        void requestNarration(edition.spokenScript, edition.languageCode);
+        const isMixedSource = edition.sourceIds.length > 1;
+        const resolvedTone: DeliveryTone =
+          edition.deliveryTone ??
+          (edition.certainty === "tentative" ? "tentative" : "everyday");
+        void requestNarration({
+          text: edition.spokenScript,
+          languageCode: edition.languageCode,
+          actorId: isMixedSource ? "family-radio" : (edition.speakerId ?? "family-radio"),
+          deliveryTone: resolvedTone,
+          isMixedSource,
+          sourceKey: edition.sourceRevisions.join(","),
+        });
       }
       return;
     }
@@ -288,19 +352,20 @@ export function ApnaApp() {
         })
         .catch(() => setIsPlaying(false));
     }
-  }, [pendingLanguage, isGeneratingAudio, activeAudioSource, activeAudioUrl, edition.languageCode, edition.spokenScript, isPlaying, requestNarration]);
+  }, [pendingLanguage, isGeneratingAudio, activeAudioSource, activeAudioUrl, edition, isPlaying, requestNarration]);
 
   const handleSeek = useCallback((time: number) => {
     const el = sharedAudioRef.current;
-    if (!el) return;
-    el.currentTime = time;
-    setCurrentTime(time);
+    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+    const clamped = Math.max(0, Math.min(time, el.duration));
+    el.currentTime = clamped;
+    setCurrentTime(clamped);
     setIsCompleted(false);
   }, []);
 
   const handleReplay = useCallback(() => {
     const el = sharedAudioRef.current;
-    if (!el) return;
+    if (!el || !activeAudioUrl || isGeneratingAudio || pendingLanguage) return;
     el.currentTime = 0;
     setCurrentTime(0);
     setIsCompleted(false);
@@ -310,9 +375,9 @@ export function ApnaApp() {
         setAnnouncement("Replaying from the start.");
       })
       .catch(() => setIsPlaying(false));
-  }, []);
+  }, [activeAudioUrl, isGeneratingAudio, pendingLanguage]);
 
-  // Reset playback state when source URL changes
+  // Reset playback state and duration when source URL changes
   useEffect(() => {
     const el = sharedAudioRef.current;
     if (el) {
@@ -322,6 +387,7 @@ export function ApnaApp() {
     setIsPlaying(false);
     setIsCompleted(false);
     setCurrentTime(0);
+    setDuration(0);
     if (el && activeAudioUrl && autoplayRef.current === activeAudioUrl) {
       autoplayRef.current = null;
       const id = narrationReqSeqRef.current;
@@ -402,11 +468,10 @@ export function ApnaApp() {
     autoplayRef.current = null;
     pauseSharedAudio();
     setIsGeneratingAudio(false);
-    setDuration(12);
+    setDuration(0);
     setPendingLanguage(null);
     setRetryLanguage(null);
     setNarrationError(null);
-    if (narrationAudioUrl) URL.revokeObjectURL(narrationAudioUrl);
     setNarrationAudioUrl(null);
     setActiveAudioSource("narration");
   };
@@ -497,7 +562,6 @@ export function ApnaApp() {
   const contact = recipient && SHARMA_MEMBERS[recipient];
   const replyParent = inbox.find(n => n.id === replyParentNoteId);
   const incoming = latestNote && latestNote.authorId !== activeActor ? latestNote : inbox.find(n => n.authorId !== activeActor);
-  const question = latestNote?.parentNoteId ? undefined : edition.suggestedQuestion?.trim();
 
   const openNote = (note: FamilyNote) => {
     navigateTo("radio", "forward");
@@ -550,6 +614,8 @@ export function ApnaApp() {
     clearPlayer();
     for (const url of clips.current.values()) URL.revokeObjectURL(url);
     clips.current.clear();
+    for (const url of narrationCacheRef.current.values()) URL.revokeObjectURL(url);
+    narrationCacheRef.current.clear();
     editionCacheRef.current.clear();
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());
@@ -585,6 +651,20 @@ export function ApnaApp() {
 
   const hasMatchingOriginalAudio = Boolean(latestNote && latestOriginalUrl);
   const heroSubtitle = edition.headline || latestNote?.summaryLine || "";
+
+  const callStarter = resolveCallStarter({
+    note: latestNote,
+    edition,
+    viewerId: activeActor,
+    targetLanguage: currentMember.locale,
+  });
+
+  const dadiStarter = resolveCallStarter({
+    note: incoming,
+    edition,
+    viewerId: "dadi",
+    targetLanguage: "hi-IN",
+  });
 
   const renderGhar = () => {
     const recentNotes = inbox.filter(n => n.id !== latestNote?.id).slice(0, 2);
@@ -739,7 +819,10 @@ export function ApnaApp() {
               <div className="apna-person-body">
                 <p className="apna-person-name">{contact?.name ?? "Family"}</p>
                 <p className="apna-person-text">
-                  {question || "No open question for this note."}
+                  {callStarter.question ??
+                    (callStarter.isStale
+                      ? "Open the radio edition to refresh this question."
+                      : "No open question for this note.")}
                 </p>
               </div>
               <ChevronRight size={18} className="apna-chevron" />
@@ -895,7 +978,11 @@ export function ApnaApp() {
       </div>
 
       <p className="apna-muted apna-hindi" style={{ fontSize: "15px" }}>
-        {incoming ? `${SHARMA_MEMBERS[incoming.authorId].hindiName} का संदेश · डेमो` : "अभी कोई संदेश नहीं है।"}
+        {incoming
+          ? dadiStarter.question
+            ? `${dadiStarter.heading}: “${dadiStarter.question}”`
+            : `${SHARMA_MEMBERS[incoming.authorId].hindiName} का संदेश · डेमो`
+          : "अभी कोई संदेश नहीं है।"}
       </p>
     </div>
   );
@@ -950,11 +1037,25 @@ export function ApnaApp() {
         style={{ justifyContent: "flex-start", paddingTop: "12px" }}
       >
         {contact && <FamilyAvatar member={contact} size={74} />}
+        <p className="apna-kicker" style={{ marginTop: "4px" }}>
+          {callStarter.heading}
+        </p>
         <h2 className="apna-empty-title">
-          {question || "No open question for this note."}
+          {callStarter.question ??
+            (callStarter.isStale
+              ? currentMember.locale === "hi-IN"
+                ? "इस संदेश के लिए रेडियो अपडेट खोलें।"
+                : "Open the latest edition to refresh this question."
+              : currentMember.locale === "hi-IN"
+                ? "बस हाल-चाल पूछने के लिए भी फ़ोन कर सकते हैं।"
+                : "Even a quick hello makes a good call.")}
         </h2>
         <p className="apna-empty-body">
-          {contact ? `From ${latestNote?.authorName}’s update · For your call with ${contact.name}` : "Choose a note with a recipient first."}
+          {contact
+            ? callStarter.isStale
+              ? `From your previous update · Call preview for ${contact.name}`
+              : `From ${latestNote?.authorName}’s update · For your next real call with ${contact.name}`
+            : "Choose a note with a recipient first."}
         </p>
         <div
           style={{
@@ -1052,7 +1153,11 @@ export function ApnaApp() {
           preload="metadata"
           onLoadedMetadata={(e) => {
             const d = e.currentTarget.duration;
-            if (Number.isFinite(d) && d > 0) setDuration(d);
+            setDuration(Number.isFinite(d) && d > 0 ? d : 0);
+          }}
+          onDurationChange={(e) => {
+            const d = e.currentTarget.duration;
+            setDuration(Number.isFinite(d) && d > 0 ? d : 0);
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onEnded={() => {
@@ -1120,6 +1225,9 @@ export function ApnaApp() {
                 narrationReqSeqRef.current += 1;
                 setIsGeneratingAudio(false);
                 setNarrationError(null);
+                setIsCompleted(false);
+                setCurrentTime(0);
+                setDuration(0);
                 pauseSharedAudio();
                 setActiveAudioSource((prev) =>
                   prev === "original" ? "narration" : "original"
@@ -1145,8 +1253,12 @@ export function ApnaApp() {
               title={edition.headline || "Ghar ki khabar"}
               subtitle={
                 activeAudioSource === "original"
-                  ? `${edition.speaker}’s original voice`
-                  : `${edition.speaker} · Family Radio`
+                  ? edition.languageCode === "hi-IN"
+                    ? `${editionSpeakerMember.hindiName} की असली रिकॉर्डिंग`
+                    : `${edition.speaker}’s original recording`
+                  : edition.languageCode === "hi-IN"
+                    ? "फ़ैमिली रेडियो · AI आवाज़"
+                    : "Family Radio · AI narration"
               }
               isPlaying={isPlaying}
               currentTime={currentTime}

@@ -1,11 +1,13 @@
 import { z } from "zod";
+import type { ActorId, SupportedLocale } from "@/lib/contracts";
+import { prepareSpeechText } from "@/lib/speech-prep";
 import {
-  SARVAM_DEFAULT_SPEAKERS,
-  SARVAM_MODELS,
-  SarvamApiError,
-  sarvamFetch,
-} from "./client";
-import { ALLOWED_BULBUL_SPEAKERS, isValidWavBuffer } from "./security";
+  resolveVoiceProfile,
+  type DeliveryTone,
+  type VoiceActorId,
+} from "@/lib/voice-profiles";
+import { SARVAM_MODELS, SarvamApiError, sarvamFetch } from "./client";
+import { isValidWavBuffer } from "./security";
 
 const RawTtsSchema = z.object({
   audios: z.array(z.string().min(1)).min(1),
@@ -13,25 +15,43 @@ const RawTtsSchema = z.object({
 
 export interface NarrateInput {
   text: string;
-  languageCode: "en-IN" | "hi-IN";
+  languageCode: SupportedLocale;
+  actorId?: ActorId | VoiceActorId;
+  deliveryTone?: DeliveryTone;
+  isMixedSource?: boolean;
+  /** Ignored for speaker selection unless mapped through voice-profiles; kept for legacy compatibility. */
   speaker?: string;
 }
 
 export async function narrateWithBulbul(input: NarrateInput) {
-  const speaker =
-    input.speaker && ALLOWED_BULBUL_SPEAKERS.has(input.speaker)
-      ? input.speaker
-      : SARVAM_DEFAULT_SPEAKERS[input.languageCode];
+  const preparedText = prepareSpeechText(input.text);
+  if (!preparedText) {
+    throw new SarvamApiError({
+      message: "Nothing to narrate after preparing speech text.",
+      status: 400,
+      code: "BAD_REQUEST",
+      retryable: false,
+    });
+  }
+
+  // Always resolve the speaker and pace server-side from verified profiles.
+  // Never trust an arbitrary client-supplied speaker identifier.
+  const voice = resolveVoiceProfile({
+    actorId: input.actorId,
+    languageCode: input.languageCode,
+    deliveryTone: input.deliveryTone,
+    isMixedSource: input.isMixedSource,
+  });
 
   const res = await sarvamFetch("/text-to-speech", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      text: input.text.trim(),
+      text: preparedText,
       language_code: input.languageCode,
-      speaker,
+      speaker: voice.speakerId,
       model: SARVAM_MODELS.tts,
-      pace: 0.96,
+      pace: voice.pace,
       speech_sample_rate: 22050,
       enable_preprocessing: true,
       output_audio_codec: "wav",
@@ -64,7 +84,12 @@ export async function narrateWithBulbul(input: NarrateInput) {
     audioBase64,
     mimeType: "audio/wav",
     modelId: SARVAM_MODELS.tts,
-    speaker,
+    speaker: voice.speakerId,
+    profileId: voice.actorId,
+    profileVersion: voice.profileVersion,
+    deliveryTone: voice.deliveryTone,
+    pace: voice.pace,
+    usedFallbackProfile: voice.usedFallbackProfile,
     byteLength: decoded.length,
     isLive: true,
   };

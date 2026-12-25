@@ -1,5 +1,28 @@
 # APNA — Session Handoff
 
+## Production verification · 25 December 2026 IST
+
+Antigravity's post-merge report confirms [the public demo](https://apna-home-radio.vercel.app) served `fb8209094d9dbb1c1e3333e3489d51c32dbf7912`. The prior healthy deployment remained available. This closes the alias check below. The following results are from the owner's report.
+
+- Signed-out home and health returned 200. A simulated Chromium microphone produced WebM/Opus on the live site. Saaras returned 200 in 3,720 ms. Correcting the greeting from “Dottie” to “Dadi” selected the right recipient. English and Hindi editions returned 200 in 1,224 and 3,580 ms. The Hindi edition preserved the possible visit and unconfirmed ticket.
+- A separate production Bulbul request returned a 241,070-byte RIFF/WAV in 3,237 ms. The browser capture showed generation in progress. Confirm generated Hindi audio actually starts in the production player on the next demo. Original voice playback was observed at 0.48 s. No overlapping players, page exceptions, console errors or overflow at 390 × 844 and 1280 × 800. Reload cleared the demo. A physical phone remains untested.
+- All four expected Production variable names were reported present. Before private development, match the configured Supabase target to the connected project without logging values. Presence alone does not verify auth or household isolation. No private delivery, schema or storage changes in this checkpoint.
+- Post 4 screenshots were captured separately from the same app code locally with fictional audio and a simulated transcript. Use them as demo illustrations. They do not establish production timing or provider results.
+
+## Live WebM acceptance · 25 December 2026 IST
+
+**Release** — [PR #1](https://github.com/rupakbera21/apna/pull/1) was merged into main as `fb8209094d9dbb1c1e3333e3489d51c32dbf7912`. GitHub reported zero file differences from the tested head, and the Vercel status on the merge commit succeeded. For this release the exact-SHA local live test was accepted in place of hosted Preview live audio. This follow-up on feature/updates only updates the handoff.
+
+**Next check** — Have Antigravity verify the production alias [apna-home-radio.vercel.app](https://apna-home-radio.vercel.app) serves the merge SHA. Check signed-out home, health, one fictional browser recording, review, Hindi narration, original replay and sample reset. Keep actual handset results separate. If a regression is confirmed, report it before any rollback. The previous healthy baseline is `7212da38a5ffa4d0de07ca1f603826e39780be0f`. No database rollback is needed for this release.
+
+Rupak supplied Antigravity's report on `ad3cbeedb2d0753964b6f50d39b6ed1f94ae701e`. This supersedes the open live WebM item below. The app still runs as a tab-only demo.
+
+- **Passed locally with real Sarvam.** A clean production build passed 52 tests. Chromium used synthetic English speech as mic input and recorded it via MediaRecorder. Two WebM/Opus clips (127,922 and 127,902 bytes) reached live Saaras through APNA. Both returned HTTP 200 in 1,132 and 935 ms respectively. Friday and the unconfirmed ticket survived transcription.
+- **Recipient safety and playback passed.** The greeting was heard as “Dottie”. Sharing stayed blocked until the greeting was corrected or a recipient chosen. After editing, the app selected Dadi and replayed the original. The Hindi edition kept the uncertainty (4,438 ms). Bulbul responded in 1,797 ms. Switching back to the original worked. The report recorded zero console errors or page exceptions and at most one active player.
+- **Scope.** Antigravity verified the Ready Preview SHA and reported that the Sarvam key was scoped only to Production. Hosted Preview live recording and physical phone audio remain untested. The previous signed-out production home and health returned 200 with Sarvam configured. Prior known baseline on main was `7212da3`. Do not equate its health check with a new release check.
+- **Private mode.** Read-only Supabase inventory found the connected apna project healthy, with no public tables, recorded migrations, buckets or public/storage policies. No migration was applied. This coding environment has no application keys. Confirm the deployment's target matches the connected project before any database writes. Keep the public demo isolated while developing and testing private delivery, consent and revocation.
+- **Quality follow-up.** Check natural Hindi for weekday and food names, the C story's aggregate certainty tag and time to first audio on future demo runs. No V4 layout changes in this checkpoint.
+
 ## PR 1 recording and live QA · 25 December 2026 IST · feature/updates
 
 Test and documentation checkpoint only. App code, dependency lock and V4 are unchanged from `56315b6`. PR #1 was open in draft and main was `7212da3` at the last GitHub check. The current demo is isolated to one tab. No database, deployment settings or secrets changed here.

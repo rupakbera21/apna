@@ -16,7 +16,6 @@ import type {
   StoredEdition,
   SupportedLocale,
 } from "@/lib/contracts";
-import { StoredEditionSchema } from "@/lib/contracts";
 import { otherPerson, reviewedEdition, selectEdition, visibleNotes } from "@/lib/selection";
 import { transcribeClip } from "@/lib/transcription";
 import { base64ToBlobUrl } from "@/lib/audio";
@@ -425,10 +424,14 @@ export function ApnaApp() {
     setPendingLanguage(target);
     setEdition(reviewedEdition(source));
     try {
-      const res = await fetch("/api/edition", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        signal: controller.signal, body: JSON.stringify(request),
-      });
+      // Load validation alongside the request, keeping Zod off the initial Ghar bundle.
+      const [res, { StoredEditionSchema }] = await Promise.all([
+        fetch("/api/edition", {
+          method: "POST", headers: { "Content-Type": "application/json" },
+          signal: controller.signal, body: JSON.stringify(request),
+        }),
+        import("@/lib/contracts"),
+      ]);
       const next = StoredEditionSchema.parse(await res.json());
       if (controller.signal.aborted) return;
       if (!res.ok || next.familyId !== source.familyId || next.sourceIds.length !== 1 ||

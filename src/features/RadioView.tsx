@@ -69,6 +69,7 @@ export function RadioView({
     Math.round((Math.min(currentTime, safeDuration) / safeDuration) * 100)
   );
 
+  const isTranslation = edition.modelId === "mayura:v1";
   const nextLang = (pendingLanguage ?? edition.languageCode) === "hi-IN" ? "en-IN" : "hi-IN";
   const nextLangLabel = nextLang === "hi-IN" ? "हिन्दी" : "English";
 
@@ -107,7 +108,9 @@ export function RadioView({
             <p className="apna-person-name">{edition.speaker}</p>
             <p className="apna-muted" style={{ fontSize: "13px" }}>
               Radio · {edition.languageCode === "hi-IN" ? "हिन्दी" : "English"}
-              {sample && " · Sample"}{edition.isLiveModel ? " · Sarvam 105B" : edition.noteTextFallback ? " · Reviewed text" : ""}
+              {sample && " · Sample"}
+              {isTranslation ? " · Mayura" : edition.isLiveModel ? " · Sarvam 105B"
+                : edition.noteTextFallback ? " · Reviewed text" : ""}
             </p>
           </div>
         </div>
@@ -143,6 +146,8 @@ export function RadioView({
               ? `Original voice · ${edition.speaker}`
               : hasActiveAudio
                 ? `${edition.languageCode === "hi-IN" ? "Hindi" : "English"} edition · Bulbul`
+                : isTranslation
+                  ? (edition.languageCode === "hi-IN" ? "मूल संदेश का अनुवाद" : "Translated note")
                 : edition.isLiveModel
                   ? `${edition.languageCode === "hi-IN" ? "Hindi" : "English"} edition · Text`
                   : sample ? "Sample edition · Text preview" : "Reviewed transcript"}

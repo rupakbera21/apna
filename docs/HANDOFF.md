@@ -1,6 +1,18 @@
 # APNA — Session Handoff
 
-## Latest checkpoint · 25 December 2026 IST · feature/updates
+## PR 1 QA follow-up · 25 December 2026 IST · feature/updates
+
+Base `13e8ca8`. Production remains on `7212da3`. Keep this PR in draft while the new preview awaits a live recording. Older status entries are historical.
+
+- Optional script artifacts no longer discard good speech. A malformed headline uses the opening of the verified narration. Unsafe optional text is dropped. A separate Latin name next to a Hindi danda is valid. Numerals and punctuation alone do not establish language.
+- The editor has one extra 105B call in total, shared between 429/5xx backoff and output correction. Invalid credentials, exhausted credits and timeouts do not trigger automatic retries. Translation is prepared once before the editing loop.
+- If the spoken script remains unusable, the server can return a single checked Mayura translation with the original source ID. This requires valid source aliases, matching language metadata, correct script and a length within the edition limit. Radio names Mayura. No generated question or certainty note is reused. Invalid provenance still fails closed to the reviewed source in the app.
+- Client schema validation now loads in parallel with the first edition request. The V4 layout and controls remain unchanged.
+- Local verification on Node 24.24.0 and Linux: 51 Vitest tests passed, typecheck passed, lint had the two existing font and logo warnings. The production build passed with 123 kB initial JS on Ghar, down from 137 kB on the prior feature commit. The validator still downloads when needed.
+- Local Chromium with synthetic audio and mocked providers: verified the translation label through the Next route, correct source ID and no leaked follow-up. Rechecked mic capture, retry, denial, rapid language changes, original playback, Dadi reply, Papa preview and Ghar widths 360, 390, 430 and 1280. Actual provider behavior and physical devices remain untested on this revision.
+- Owner QA on the previous preview reported that the Sarvam key was production-only and preview authentication blocked live testing. For the next check, use a trusted preview with a scoped server-side key and normal authenticated access. No automation bypass or production changes. Supabase is unnecessary for this tab-only demo. Keep any local real-provider evidence separate from preview results.
+
+## Radio checkpoint · 25 December 2026 IST · feature/updates
 
 This is a tab-only demo. No private delivery, archive or real dialler is enabled. Prior entries are historical.
 

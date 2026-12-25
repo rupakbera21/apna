@@ -163,6 +163,15 @@ export async function prepareNotesWithMayura(
   return { preparedNotes, translatedCount };
 }
 
+function usableText(text: string | undefined, target: SupportedLocale): text is string {
+  return Boolean(text && detectScriptLocale(text) === target && !hasMixedScriptWord(text));
+}
+
+function headlineFrom(text: string) {
+  const sentence = text.trim().match(/^[^।.!?]+[।.!?]?/u)?.[0]?.trim() || text.trim();
+  return sentence.length <= 120 ? sentence : sentence.slice(0, 119).trimEnd() + "…";
+}
+
 /**
  * Runs the grounded edition pipeline:
  *   1. Mayura v1 translates any mismatched note(s) into targetLanguage BEFORE 105B.
@@ -211,7 +220,13 @@ export async function generateEditionWithSarvam105B(
 
   const userPrompt = `Create a compact family radio edition from these notes (latest first):\n\n${quotedNotes}`;
 
-  // Correct malformed output once. Never repeat translation or retry transport/auth errors here.
+  // One shared retry for a transient HTTP response OR an invalid completion.
+  // Mayura stays outside this loop so it never repeats during a correction.
+  let retryAvailable = true;
+  const source = preparedNotes[0];
+  const sourceLocales = Array.from(new Set(preparedNotes.map(n => n.originalLocale)));
+  const correction = userPrompt + "\nReturn corrected JSON with exact sourceIds " +
+    JSON.stringify(allowedIds) + " and the requested language. Check each claim against the original.";
   for (let attempt = 0; attempt < 2; attempt++) {
     const res = await sarvamFetch("/v2/chat/completions", {
       method: "POST",
@@ -221,35 +236,62 @@ export async function generateEditionWithSarvam105B(
         reasoning_effort: "low",
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: attempt === 0 ? userPrompt : userPrompt + "\nReturn corrected JSON with exact sourceIds " + JSON.stringify(allowedIds) + " and the requested language. Check each claim against the original." },
+          { role: "user", content: attempt === 0 ? userPrompt : correction },
         ],
         temperature: 0.2,
         max_tokens: 2000,
         response_format: { type: "json_object" },
       }),
-    }, { maxRetries: 0 });
+    }, {
+      maxRetries: retryAvailable ? 1 : 0,
+      onRetry: () => { retryAvailable = false; },
+    });
     try {
       const envelope = ChatCompletionResponseSchema.parse(await res.json());
       const raw = JSON.parse(extractJsonObject(envelope.choices[0].message.content));
       const summary = validateEditionAgainstSources(raw, allowedIds, request.targetLanguage);
-      const texts = [summary.headline, summary.spokenScript, summary.suggestedQuestion,
-        summary.openDetail, summary.certaintyNote].filter((value): value is string => Boolean(value));
-      if (summary.sourceIds[0] !== allowedIds[0] || texts.some(text =>
-        detectScriptLocale(text) !== request.targetLanguage || hasMixedScriptWord(text)
-      )) continue;
-      const source = preparedNotes[0];
-      summary.sourceIds = summary.sourceIds.map(alias => aliases.get(alias)!.id);
-      summary.speaker = source.authorName;
-      if (!summary.openDetail?.trim()) summary.suggestedQuestion = undefined;
-      return {
-        summary, modelId: SARVAM_MODELS.llm, usedModels, translatedCount,
-        speakerId: source.authorId,
-        sourceLocales: Array.from(new Set(preparedNotes.map(n => n.originalLocale))),
-      };
+      if (summary.sourceIds[0] !== allowedIds[0]) {
+        throw new SarvamApiError({
+          message: "Wrong primary source.", status: 502, code: "INVALID_MODEL_OUTPUT", retryable: true,
+        });
+      }
+
+      const target = request.targetLanguage;
+      if (usableText(summary.spokenScript, target)) {
+        summary.sourceIds = summary.sourceIds.map(alias => aliases.get(alias)!.id);
+        summary.speaker = source.authorName;
+        // A bad caption or optional field need not discard usable narration.
+        if (!usableText(summary.headline, target)) summary.headline = headlineFrom(summary.spokenScript);
+        if (!usableText(summary.certaintyNote, target)) delete summary.certaintyNote;
+        if (!usableText(summary.openDetail, target)) delete summary.openDetail;
+        if (!summary.openDetail || !usableText(summary.suggestedQuestion, target)) {
+          delete summary.suggestedQuestion;
+        }
+        return {
+          summary, modelId: SARVAM_MODELS.llm, usedModels, translatedCount,
+          speakerId: source.authorId, sourceLocales,
+        };
+      }
+
+      // Only fall back after verified source IDs and language metadata. Never
+      // borrow claims, certainty notes or questions from the discarded script.
+      if (!retryAvailable && preparedNotes.length === 1 && source.wasTranslated &&
+          source.preparedText.length <= 1200 && usableText(source.preparedText, target)) {
+        return {
+          summary: {
+            headline: headlineFrom(source.preparedText), spokenScript: source.preparedText,
+            speaker: source.authorName, certainty: "mixed", sourceIds: [source.id], languageCode: target,
+          },
+          modelId: SARVAM_MODELS.translate, usedModels: [SARVAM_MODELS.translate],
+          translatedCount, speakerId: source.authorId, sourceLocales,
+        };
+      }
     } catch (error) {
       if (!(error instanceof SyntaxError || error instanceof z.ZodError ||
           (error instanceof SarvamApiError && error.code === "INVALID_MODEL_OUTPUT"))) throw error;
     }
+    if (!retryAvailable) break;
+    retryAvailable = false;
   }
   throw new SarvamApiError({
     message: "Could not verify the radio edition.", status: 502,

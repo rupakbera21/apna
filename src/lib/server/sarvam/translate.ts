@@ -35,7 +35,10 @@ export interface TranslateResult {
  * that an edition genuinely matches the requested target language script.
  */
 export function detectScriptLocale(text: string): SupportedLocale | "unknown" {
-  const devanagariMatches = text.match(/[\u0900-\u097F]/g) ?? [];
+  // Keep letters and combining marks. Digits and sentence punctuation do
+  // not establish a language (for example, "१२:३०" or the danda in "Nisha।").
+  const letters = text.replace(/[^\p{L}\p{M}]/gu, "");
+  const devanagariMatches = letters.match(/\p{Script=Devanagari}/gu) ?? [];
   const latinMatches = text.match(/[A-Za-z]/g) ?? [];
 
   if (devanagariMatches.length === 0 && latinMatches.length === 0) {
@@ -52,7 +55,7 @@ export function detectScriptLocale(text: string): SupportedLocale | "unknown" {
  * (Devanagari and Latin letters fused inside the same word).
  */
 export function hasMixedScriptWord(text: string): boolean {
-  const tokens = text.split(/\s+/);
+  const tokens = text.split(/[^\p{L}\p{M}]+/u);
   return tokens.some(
     (token) => /[\u0900-\u097F]/.test(token) && /[A-Za-z]/.test(token)
   );

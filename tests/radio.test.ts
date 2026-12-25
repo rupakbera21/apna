@@ -72,7 +72,7 @@ it.each([{ sourceIds: ["fake"] }, { languageCode: "hi-IN" }, { spokenScript: "�
     expect(send).toHaveBeenCalledTimes(2);
   }
 );
-it.each([401, 402, 429, 503])("never retries HTTP %i as a source correction", async status => {
+it.each([400, 401, 402, 403])("never retries HTTP %i as a source correction", async status => {
   const send = mock().mockResolvedValueOnce(new Response(null, { status }));
   await expect(generateEditionWithSarvam105B(request)).rejects.toThrow();
   expect(send).toHaveBeenCalledOnce();
@@ -108,4 +108,87 @@ it("does not request a correction after timeout", async () => {
   const send = mock().mockRejectedValueOnce(new DOMException("Timeout", "AbortError"));
   await expect(generateEditionWithSarvam105B(request)).rejects.toMatchObject({ code: "TIMEOUT" });
   expect(send).toHaveBeenCalledOnce();
+});
+
+const hindiScript = "Nisha की बैठक मंगलवार को होगी। यात्रा अभी तय नहीं है।";
+const hindiRequest = selectEdition({
+  ...note, transcript: "Nisha will meet on Tuesday. Her trip is still uncertain.",
+}, "rohan", "hi-IN").request;
+const hindiOutput = {
+  languageCode: "hi-IN", headline: "बैठक मंगलवार को होगी", spokenScript: hindiScript,
+  certainty: "mixed",
+};
+
+it("does not spend another call on numeric fields, an English name or a fused headline", async () => {
+  const send = mock().mockResolvedValueOnce(Response.json({ translated_text: hindiScript }))
+    .mockImplementation(async () => response({
+      ...hindiOutput, headline: "निsha की बैठक", certaintyNote: "10:30", openDetail: "2026",
+      suggestedQuestion: "Is the trip confirmed?",
+    }));
+  const { summary } = await generateEditionWithSarvam105B(hindiRequest);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(summary.spokenScript).toBe(hindiScript);
+  expect(summary.headline).not.toContain("निsha");
+  expect(summary.suggestedQuestion).toBeUndefined();
+  expect(summary.certaintyNote).toBeUndefined();
+});
+
+it("returns just the checked Mayura translation after two unusable spoken scripts", async () => {
+  const send = mock().mockResolvedValueOnce(Response.json({ translated_text: hindiScript }))
+    .mockImplementation(async () => response({
+      ...hindiOutput, spokenScript: "निsha की बैठक पक्की है।",
+      openDetail: "यात्रा", suggestedQuestion: "यात्रा कब होगी?",
+    }));
+  const result = await generateEditionWithSarvam105B(hindiRequest);
+  expect(send).toHaveBeenCalledTimes(3);
+  expect(result.modelId).toBe("mayura:v1");
+  expect(result.summary.spokenScript).toBe(hindiScript);
+  expect(result.summary.sourceIds).toEqual([note.id]);
+  expect(result.summary.suggestedQuestion).toBeUndefined();
+  expect(result.summary.openDetail).toBeUndefined();
+});
+
+it.each([{sourceIds: ["wrong"]}, {languageCode: "en-IN"}])(
+  "keeps hard provenance and language checks even with a valid translation %j", async patch => {
+    const send = mock().mockResolvedValueOnce(Response.json({ translated_text: hindiScript }))
+      .mockImplementation(async () => response({ ...hindiOutput, ...patch }));
+    await expect(generateEditionWithSarvam105B(hindiRequest)).rejects.toMatchObject({ code: "INVALID_MODEL_OUTPUT" });
+    expect(send).toHaveBeenCalledTimes(3);
+  }
+);
+it.each(["No translation", "निsha की बैठक।", "कल".repeat(601)])(
+  "never uses an unsafe translation as a Hindi fallback (case %#)", async translated_text => {
+    mock().mockResolvedValueOnce(Response.json({ translated_text }))
+      .mockImplementation(async () => response({ ...hindiOutput, spokenScript: "Wrong script" }));
+    await expect(generateEditionWithSarvam105B(hindiRequest)).rejects.toMatchObject({ code: "INVALID_MODEL_OUTPUT" });
+  }
+);
+
+const transient = (status: number) => new Response(null, { status, headers: { "retry-after": "0" } });
+it.each([429, 503])("recovers from a transient %i without changing the prompt", async status => {
+  const send = mock().mockResolvedValueOnce(transient(status)).mockResolvedValueOnce(response());
+  const result = await generateEditionWithSarvam105B(request);
+  expect(result.summary.sourceIds).toEqual([note.id]);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(send.mock.calls[0][1]?.body).toBe(send.mock.calls[1][1]?.body);
+});
+it.each([true, false])("shares a single retry across transport and invalid output (transport first = %s)", async first => {
+  const bad = response({ sourceIds: ["no"] });
+  const send = mock().mockResolvedValueOnce(first ? transient(429) : bad)
+    .mockResolvedValueOnce(first ? bad : transient(429)).mockResolvedValueOnce(response());
+  await expect(generateEditionWithSarvam105B(request)).rejects.toThrow();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("accepts a name next to Hindi punctuation but rejects digits as evidence of Hindi", async () => {
+  const send = mock().mockResolvedValueOnce(Response.json({ translated_text: hindiScript }))
+    .mockImplementation(async () => response({
+      ...hindiOutput, spokenScript: "बैठक में होंगी Nisha। यात्रा अभी तय नहीं है।",
+      certaintyNote: "१२:३०", openDetail: "।",
+    }));
+  const result = await generateEditionWithSarvam105B(hindiRequest);
+  expect(result.modelId).toBe("sarvam-105b");
+  expect(result.summary.certaintyNote).toBeUndefined();
+  expect(result.summary.openDetail).toBeUndefined();
+  expect(send).toHaveBeenCalledTimes(2);
 });

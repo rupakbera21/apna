@@ -1,73 +1,106 @@
-<a href="https://apna-home-radio.vercel.app/">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="public/brand/apna-logo-light.svg">
-    <img src="public/brand/apna-logo.svg" width="154" alt="APNA">
-  </picture>
-</a>
-
-# APNA · Family Radio
+# APNA
 
 *Ghar ki awaaz, jahaan bhi ho.*
 
-**[Open APNA on Vercel](https://apna-home-radio.vercel.app/)** · No sign-in required · Hindi and English
+**Live Demo:** https://apna-home-radio.vercel.app *(no login required)*
 
-Sarvam Year-End Hackathon 2026 · Track 06 · Call Family More
+---
 
-> “Dadi, I might come home on Friday. My ticket isn’t confirmed yet. Can we make your mango pickle together?”
+## About APNA
 
-Rohan can leave that message in English. Dadi can hear the family news in Hindi, then record a reply. When they finally find time to call, they already have something to talk about.
+**APNA** is a family voice radio app built for **Sarvam Year-End Hackathon 2026 (Track 06: Call Family More)**.
 
-## Try both sides in one browser tab
+Families living in different cities often miss the small everyday updates. APNA turns a short voice note into a calm family radio bulletin in the listener's own language — while keeping the speaker's real voice playable — and surfaces one thoughtful question to ask on your next real phone call.
 
-1. On **Ghar**, tap the centre microphone and choose **Use sample note**. To try speech recognition, record a short fictional update instead (up to 30 seconds). **Or type your note** works without microphone access.
-2. Review the transcript, check who it is for and tap **Share & open radio**. Editing the transcript leaves the recording intact. If the radio is unavailable, **Retry radio** rebuilds the edition without adding a second note.
-3. Switch to **हिन्दी**, wait for the edition and tap play. If the browser blocks playback after generation, tap play again. In the sample, listen for a possible visit and a ticket that is still unconfirmed. With a recording, you can also switch back to the original voice.
-4. Return to **Ghar** and open **Family → Dadi**. Try **A+** for larger text, **खबरें सुनें** to open the Hindi radio, or **जवाब भेजें** to record a reply.
-5. From Dadi’s home, tap **बाहर** to return to Rohan. Open **Calls** to preview a call with the other person on the selected note. An open question appears only when available. Send-only replies do not create a memory or follow-up prompt. The call button opens a preview. It never dials a number.
+---
 
-**Demo scope.** The Sharma family is fictional. The opening bulletin is a sample roundup. Each new edition uses only the selected note. All roles share one disposable tab, with the latest 12 added notes plus sample data. Role switching simulates delivery and provides no authentication or private access control. Reloading clears new notes, recordings and replies. Reading size is saved locally. Cross-device delivery and a saved **Yaadein** collection are still in development.
+## Local Setup
 
-## How the radio works
-
-The browser records audio with `MediaRecorder`. The Next.js server handles the four Sarvam integrations. A typed or sample note starts at transcript review.
-
-| Step | Sarvam model | What it does |
-| --- | --- | --- |
-| [Transcribe](src/lib/server/sarvam/transcribe.ts) | Saaras · `saaras:v4` | Turns a microphone recording into an editable transcript through `/api/notes/transcribe`. |
-| [Translate](src/lib/server/sarvam/translate.ts) | Mayura · `mayura:v1` | Translates notes into the listener’s language when needed. Same-language notes skip this step. |
-| [Write the edition](src/lib/server/sarvam/edition.ts) | `sarvam-105b` | Creates a short script and a follow-up question through `/api/edition`. The server checks structure, script and source aliases, with one correction attempt for invalid model output. Check the reviewed transcript for exact facts. |
-| [Narrate](src/lib/server/sarvam/narrate.ts) | Bulbul · `bulbul:v4-flash` | Produces Hindi or English WAV audio through `/api/narrate` when the listener presses play. |
-
-To check routing, type “Papa, my interview moved from Monday to Wednesday.” Confirm Papa on review, switch languages, then open Calls. The call preview should show Papa and the edition should contain no sample story.
-
-The [radio player](src/features/RadioView.tsx) labels generated narration separately from original recordings. A shared audio player keeps playback available across screens. Press **Space** on Radio to play or pause and **Escape** to go back or close a sheet.
-
-## Run locally
-
-Use Node.js 22 or newer, npm and a Sarvam API key with access to the models above.
+**Requirements:** Node.js 20+ (LTS) and a [Sarvam AI](https://www.sarvam.ai/) API key.
 
 ```bash
 git clone https://github.com/rupakbera21/apna.git
 cd apna
-npm ci
+npm install
 cp .env.example .env.local
 ```
 
-Set `SARVAM_API_KEY` in `.env.local`, then run `npm run dev` and open [localhost:3000](http://localhost:3000). The Supabase placeholders in [`.env.example`](.env.example) are optional for this demo.
+Add your key in `.env.local` *(never commit this file)*:
 
-### Verify and deploy
-
-```bash
-npm run test
-npm run typecheck
-npm run lint
-npm run build
+```env
+SARVAM_API_KEY=your_sarvam_api_key_here
 ```
 
-On Vercel, import the repository as a Next.js project, set `SARVAM_API_KEY` as a server-side environment variable and deploy. Use HTTPS for microphone access. [The health endpoint](https://apna-home-radio.vercel.app/api/health) reports key configuration and model IDs. To check live model access, record a note and play it in the other language.
+Start the app:
 
-## Privacy and safeguards
+```bash
+npm run dev
+```
 
-- Use fictional updates in the public demo. Recordings submitted for transcription and text used for translation, summarisation or narration are sent to Sarvam for processing.
-- Keep the API key out of client code and version control. The [server handlers](src/app/api) apply origin checks, input limits and private, no-store responses.
-- Rate limits are per server process. Use a shared limit or Vercel Firewall rules before opening the demo to heavier traffic.
+Open http://localhost:3000.
+
+---
+
+## Live Features
+
+- **Voice Recording & Transcription:** Record up to 30 seconds directly in the browser (`MediaRecorder`) with live **Saaras (`saaras:v4`)** transcription, or type/use a sample note if no mic is available.
+- **Editable Review & Recipient Selection:** Replay your original clip, edit the transcript (edits are labelled separately), preserve tentative wording, and choose the right family member before sharing.
+- **Multilingual Family Radio:** Automatically translates cross-language notes via **Mayura (`mayura:v1`)** before generating a grounded summary with **Sarvam 105B (`sarvam-105b`)** in English (`en-IN`) or natural Devanagari Hindi (`hi-IN`).
+- **Spoken Narration & Original Voice Toggle:** Play natural **Bulbul (`bulbul:v4-flash`)** WAV audio with a seekable scrubber and persistent mini-player, or switch back to the speaker's real recorded clip anytime.
+- **Dadi Simple View (`A / A+`):** Large, high-contrast Hindi interface (`खबरें सुनें`, `जवाब भेजें`, `रोहन को फ़ोन करें`) with a persistent text-size toggle for elderly users.
+- **Safe Call Preview:** Surfaces a grounded question from the latest note and previews the phone handoff without ever dialling automatically.
+
+*Demo scope: Notes and recordings live in the current browser tab only (cleared on reload) and reset cleanly per session.*
+
+---
+
+## How to Use
+
+1. Open **Ghar** and tap the center **red mic button**.
+2. Record a short voice note (or type/pick a sample).
+3. Review the transcript, pick the recipient (e.g. **Dadi**), and tap **Share & open radio**.
+4. Switch between **English / हिन्दी**, tap **Play** for spoken narration, or tap **Listen to original voice**.
+5. Open **Family → Dadi** to try the simplified Hindi view (`A / A+`).
+
+---
+
+## Environment Variables
+
+| Variable | Required | Notes |
+| --- | :---: | --- |
+| `SARVAM_API_KEY` | Yes | Server-only key for Sarvam AI (`https://api.sarvam.ai`) |
+| `NEXT_PUBLIC_SUPABASE_URL` | Optional | Reserved for persistent family storage |
+| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Optional | Reserved for persistent family storage |
+| `SUPABASE_SECRET_KEY` | Optional | Server-only; never prefix with `NEXT_PUBLIC_` |
+
+---
+
+## Sarvam AI Models Used
+
+| Product | Model | Purpose |
+| --- | --- | --- |
+| **Saaras** | `saaras:v4` | Speech-to-text (`/api/notes/transcribe`) |
+| **Mayura** | `mayura:v1` | EN ↔ HI translation (`/api/edition`) |
+| **Sarvam 105B** | `sarvam-105b` | Grounded radio summary (`/api/edition`) |
+| **Bulbul** | `bulbul:v4-flash` | Spoken WAV narration (`/api/narrate`) |
+
+---
+
+## Scripts
+
+```bash
+npm run dev         # Start local dev server
+npm run typecheck   # TypeScript strict check
+npm run lint        # ESLint
+npm run test        # Unit tests (Vitest)
+npm run build       # Production build
+npm run start       # Run production build locally
+```
+
+---
+
+## Privacy
+
+- All API keys stay server-side (`.env.local` is gitignored).
+- Audio clips in demo mode stay in the browser tab until sent to Sarvam for transcription.
+- APNA never records phone calls or dials real numbers automatically.

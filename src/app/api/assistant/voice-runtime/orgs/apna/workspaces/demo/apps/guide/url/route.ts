@@ -71,6 +71,13 @@ export async function GET(request: Request) {
       { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
+  const versionParam = url.searchParams.get("version");
+  if (versionParam !== null && !/^\d+$/.test(versionParam)) {
+    return NextResponse.json(
+      { error: "Invalid version parameter.", code: "BAD_REQUEST" },
+      { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
 
   const rateError = checkSoftRateLimit(request, "assistant-voice-runtime", 4, 60_000);
   if (rateError) return rateError;

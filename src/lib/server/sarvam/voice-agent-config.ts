@@ -17,7 +17,7 @@ export interface VoiceServerConfig {
   version?: number;
 }
 
-function isLoopbackHost(hostHeader: string | null): boolean {
+export function isLoopbackHost(hostHeader: string | null): boolean {
   if (!hostHeader) return false;
   const host = hostHeader.split(":")[0].toLowerCase();
   return host === "127.0.0.1" || host === "localhost" || host === "::1" || host === "[::1]";
@@ -27,21 +27,29 @@ function isLoopbackHost(hostHeader: string | null): boolean {
  * Checks whether the current build and environment allow Voice Agents.
  * - Never falls back to SARVAM_API_KEY.
  * - Always disabled when private family or private Yaadein flags are ON.
- * - Fails closed in production for Day 2.4B.
+ * - Fails closed on hosted environments (production & preview) for Day 2.4B.1;
+ *   only allows explicitly opted-in loopback QA bound to 127.0.0.1 / localhost.
  */
 export function getVoiceAgentConfig(request?: Request): VoiceServerConfig | null {
   if (process.env.APNA_VOICE_AGENT_ENABLED !== "true") return null;
   if (process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED === "true") return null;
   if (process.env.APNA_PRIVATE_YAADEIN_ENABLED === "true") return null;
 
-  // Fail closed on Vercel production for this milestone.
-  if (process.env.VERCEL_ENV === "production") return null;
+  // Fail closed on all hosted Vercel environments for this milestone.
+  if (process.env.VERCEL_ENV === "production" || process.env.VERCEL_ENV === "preview") {
+    return null;
+  }
 
-  // In non-loopback runtime, require an explicit non-production Vercel Preview.
-  if (process.env.NODE_ENV === "production" && request) {
-    const host = request.headers.get("host");
-    const isPreview = process.env.VERCEL_ENV === "preview";
-    if (!isPreview && !isLoopbackHost(host)) {
+  // Require loopback host when inspecting a live HTTP request.
+  if (request) {
+    const headerHost = request.headers.get("host");
+    let urlHost: string | null = null;
+    try {
+      urlHost = new URL(request.url).hostname;
+    } catch {
+      urlHost = null;
+    }
+    if (!isLoopbackHost(headerHost ?? urlHost)) {
       return null;
     }
   }

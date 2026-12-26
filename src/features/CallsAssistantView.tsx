@@ -65,6 +65,8 @@ interface CallsAssistantViewProps {
   onClearHandoff: () => void;
   onOpenCallPreview: (name: string) => void;
   onPlaySourceText: (text: string, label: string, key: string) => void;
+  /** Plays the newest visible update authored specifically by authorId. Returns false if none exists. */
+  onPlayAuthorUpdate?: (authorId: ActorId) => boolean;
   onStopAudio: () => void;
   /** Cancels any pending/active Calls-only audio without disturbing unrelated Radio/Yaadein playback. */
   onCancelCallsAudio?: () => void;
@@ -114,6 +116,7 @@ export function CallsAssistantView({
   onClearHandoff,
   onOpenCallPreview,
   onPlaySourceText,
+  onPlayAuthorUpdate,
   onStopAudio,
   onCancelCallsAudio,
   onOpenSource,
@@ -135,12 +138,15 @@ export function CallsAssistantView({
 
   const [remindOpen, setRemindOpen] = useState(false);
   const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
+  const [draftContactId, setDraftContactId] = useState<ActorId | null>(null);
   const [proposalMode, setProposalMode] = useState(false);
   const [selectedDueIso, setSelectedDueIso] = useState<string>("");
   const [customDateTime, setCustomDateTime] = useState<string>("");
   const [customError, setCustomError] = useState<string | null>(null);
   const [voiceSheetOpen, setVoiceSheetOpen] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const conversationCardRef = useRef<HTMLDivElement | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const reqSeqRef = useRef(0);
@@ -159,8 +165,10 @@ export function CallsAssistantView({
     setAnalysisError(null);
     setRemindOpen(false);
     setEditingReminderId(null);
+    setDraftContactId(null);
     setProposalMode(false);
     setCustomError(null);
+    setVoiceNotice(null);
   }, [scopeKey, isPrivateMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Refresh due/overdue state when returning to foreground or every 30s.
@@ -231,6 +239,7 @@ export function CallsAssistantView({
   const openReminderSheet = (options?: {
     dueIso?: string | null;
     fromProposal?: boolean;
+    draftContactId?: ActorId | null;
     rescheduleReminder?: CallReminder | null;
   }) => {
     const now = new Date();
@@ -240,6 +249,7 @@ export function CallsAssistantView({
 
     if (options?.rescheduleReminder) {
       setEditingReminderId(options.rescheduleReminder.id);
+      setDraftContactId(options.rescheduleReminder.contactId);
       setProposalMode(false);
       setSelectedDueIso(options.rescheduleReminder.dueAtIso);
       setCustomDateTime(toIstDateTimeLocalValue(options.rescheduleReminder.dueAtIso));
@@ -248,6 +258,11 @@ export function CallsAssistantView({
     }
 
     setEditingReminderId(null);
+    setDraftContactId(
+      options?.draftContactId && options.draftContactId !== viewerId
+        ? options.draftContactId
+        : source?.contactId ?? null
+    );
     setProposalMode(Boolean(options?.fromProposal));
 
     if (options?.dueIso) {
@@ -390,8 +405,16 @@ export function CallsAssistantView({
       return;
     }
 
-    if (!source || !contactMember || !contactName || isSuppressed) return;
+    const effectiveContactId =
+      draftContactId && draftContactId !== viewerId && draftContactId in SHARMA_MEMBERS
+        ? draftContactId
+        : source?.contactId ?? null;
+    if (!effectiveContactId || effectiveContactId === viewerId) return;
+    const effectiveMember = SHARMA_MEMBERS[effectiveContactId];
+    const effectiveContactName = hindi ? effectiveMember.hindiName : effectiveMember.name;
     confirmingRef.current = true;
+
+    const matchingSource = source && source.contactId === effectiveContactId ? source : null;
 
     const reminder: CallReminder = {
       id:
@@ -400,17 +423,22 @@ export function CallsAssistantView({
           : `rem-${Date.now()}`,
       familyId,
       ownerId: viewerId,
-      contactId: source.contactId,
-      contactName,
-      sourceKind: source.sourceKind,
-      sourceId: source.sourceId,
-      sourceRevision: source.sourceRevision,
-      sourceTitle: source.sourceTitle,
+      contactId: effectiveContactId,
+      contactName: effectiveContactName,
+      sourceKind: matchingSource?.sourceKind ?? "note",
+      sourceId: matchingSource?.sourceId ?? `manual-${effectiveContactId}`,
+      sourceRevision: matchingSource?.sourceRevision ?? "manual",
+      sourceTitle:
+        matchingSource?.sourceTitle ??
+        (hindi ? `${effectiveContactName} के लिए रिमाइंडर` : `Reminder for ${effectiveContactName}`),
       purpose:
-        activeQuestion ??
-        (hindi ? `${contactName} से बात करें` : `Call ${contactName}`),
-      question: activeQuestion,
-      evidenceQuote: isSuppressed ? null : activeEvidence,
+        matchingSource && activeQuestion
+          ? activeQuestion
+          : hindi
+            ? `${effectiveContactName} से बात करें`
+            : `Call ${effectiveContactName}`,
+      question: matchingSource ? activeQuestion : null,
+      evidenceQuote: matchingSource && !isSuppressed ? activeEvidence : null,
       rawTimePhrase: scopedAnalysis?.timePhrase ?? null,
       dueAtIso: due.toISOString(),
       timeZone: "Asia/Kolkata",
@@ -466,9 +494,16 @@ export function CallsAssistantView({
       </div>
 
       <div
+        ref={conversationCardRef}
+        tabIndex={-1}
         className="apna-empty-card"
         style={{ justifyContent: "flex-start", paddingTop: "14px", gap: "10px" }}
       >
+        {voiceNotice && (
+          <p role="status" className="apna-muted" style={{ fontSize: "12.5px", margin: 0 }}>
+            {voiceNotice}
+          </p>
+        )}
         {contactMember && <FamilyAvatar member={contactMember} size={72} />}
         <p className="apna-kicker" style={{ marginTop: "2px", marginBottom: 0 }}>
           {defaultHeading}
@@ -865,7 +900,11 @@ export function CallsAssistantView({
         {selectedDueIso && (
           <div className="apna-callout" style={{ fontSize: "13.5px" }}>
             <strong>{hindi ? "चयनित समय: " : "Reminder for: "}</strong>
-            {contactName ? `${contactName} · ` : ""}
+            {draftContactId && draftContactId in SHARMA_MEMBERS
+              ? `${hindi ? SHARMA_MEMBERS[draftContactId].hindiName : SHARMA_MEMBERS[draftContactId].name} · `
+              : contactName
+                ? `${contactName} · `
+                : ""}
             {formatIstReminderLabel(selectedDueIso, locale)}
           </div>
         )}
@@ -902,16 +941,29 @@ export function CallsAssistantView({
         }}
         onOpenYaadein={onOpenYaadein}
         onExecuteProposal={(proposal: VoiceActionProposal) => {
+          setVoiceNotice(null);
           if (proposal.kind === "OPEN_MEMORIES") {
             onOpenYaadein();
-          } else if (proposal.kind === "PLAY_UPDATE" && playableText && source) {
-            onPlaySourceText(
-              playableText,
-              source.sourceTitle,
-              `calls:${source.scopeKey}:${locale}:${playableText.slice(0, 24)}`
-            );
+          } else if (proposal.kind === "OPEN_CONVERSATION") {
+            const el = conversationCardRef.current;
+            if (el) {
+              el.scrollIntoView({ behavior: "smooth", block: "center" });
+              el.focus();
+            }
+          } else if (proposal.kind === "PLAY_UPDATE" && proposal.contactId) {
+            const ok = onPlayAuthorUpdate ? onPlayAuthorUpdate(proposal.contactId) : false;
+            if (!ok) {
+              const target = SHARMA_MEMBERS[proposal.contactId];
+              const name = target ? (hindi ? target.hindiName : target.name) : "";
+              setVoiceNotice(
+                hindi
+                  ? `${name} की कोई उपलब्ध ख़बर अभी नहीं मिली।`
+                  : `No eligible update from ${name} is available right now.`
+              );
+            }
           } else if (proposal.kind === "DRAFT_REMINDER") {
             openReminderSheet({
+              draftContactId: proposal.contactId ?? null,
               dueIso: proposal.dueAtIso ?? null,
               fromProposal: true,
             });

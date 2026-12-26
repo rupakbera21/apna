@@ -45,32 +45,41 @@ export function VoiceGuideSheet({
   const [status, setStatus] = useState<VoiceSessionStatus>("idle");
   const [muted, setMuted] = useState(false);
   const [lastUserCaption, setLastUserCaption] = useState("");
+  const [lastUserCapturedAt, setLastUserCapturedAt] = useState<number | null>(null);
   const [lastAgentCaption, setLastAgentCaption] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [proposal, setProposal] = useState<VoiceActionProposal | null>(null);
 
   const sessionGenRef = useRef(0);
   const handleRef = useRef<VoiceClientHandle | null>(null);
+  const startingRef = useRef(false);
 
-  const stopAndClear = (keepReview = false) => {
+  const stopAndClear = async (keepReview = false) => {
     sessionGenRef.current += 1;
+    startingRef.current = false;
     const h = handleRef.current;
     handleRef.current = null;
-    if (h) void h.stop();
     setMuted(false);
     if (!keepReview) {
-      setStatus("idle");
       setLastUserCaption("");
+      setLastUserCapturedAt(null);
       setLastAgentCaption("");
       setProposal(null);
       setErrorMsg(null);
+    }
+    if (h) {
+      if (!keepReview) setStatus("stopping");
+      await h.stop();
+    }
+    if (!keepReview) {
+      setStatus("idle");
     }
   };
 
   // Explicit readiness check on sheet open (ZERO upstream fetch, ZERO mic, ZERO spend)
   useEffect(() => {
     if (!open) {
-      stopAndClear(false);
+      void stopAndClear(false);
       return;
     }
     if (isPrivateMode) {
@@ -91,22 +100,44 @@ export function VoiceGuideSheet({
       });
 
     const onHide = () => {
-      if (document.hidden) stopAndClear(false);
+      if (document.hidden) void stopAndClear(false);
+    };
+    const onPageHide = () => {
+      void stopAndClear(false);
     };
     document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
       cancelled = true;
       document.removeEventListener("visibilitychange", onHide);
-      stopAndClear(false);
+      window.removeEventListener("pagehide", onPageHide);
+      void stopAndClear(false);
     };
   }, [open, isPrivateMode]);
 
   const handleStart = async () => {
-    if (readiness !== "enabled" || status === "connecting" || status === "listening") return;
-    stopAndClear(false);
+    if (
+      readiness !== "enabled" ||
+      startingRef.current ||
+      status === "connecting" ||
+      status === "listening" ||
+      status === "responding" ||
+      status === "stopping"
+    ) {
+      return;
+    }
+    startingRef.current = true;
+    const prevHandle = handleRef.current;
+    handleRef.current = null;
+    if (prevHandle) await prevHandle.stop();
     onBeforeStartVoice?.();
+
     const gen = ++sessionGenRef.current;
     setErrorMsg(null);
+    setLastUserCaption("");
+    setLastUserCapturedAt(null);
+    setLastAgentCaption("");
+    setProposal(null);
     setStatus("connecting");
 
     const h = await startVoiceAgentSession({
@@ -116,11 +147,16 @@ export function VoiceGuideSheet({
       },
       onTranscript: (ev) => {
         if (sessionGenRef.current !== gen) return;
-        if (ev.role === "user") setLastUserCaption(ev.content);
-        else setLastAgentCaption(ev.content);
+        if (ev.role === "user") {
+          setLastUserCaption(ev.content);
+          setLastUserCapturedAt(Date.now());
+        } else {
+          setLastAgentCaption(ev.content);
+        }
       },
       onError: (code) => {
         if (sessionGenRef.current !== gen) return;
+        startingRef.current = false;
         setStatus("error");
         const map: Record<string, string> = hindi
           ? {
@@ -141,38 +177,49 @@ export function VoiceGuideSheet({
       },
       onEnd: () => {
         if (sessionGenRef.current === gen) {
+          startingRef.current = false;
           setStatus("idle");
         }
       },
     });
     if (sessionGenRef.current === gen) {
+      startingRef.current = false;
       handleRef.current = h;
     } else {
+      startingRef.current = false;
       void h.stop();
     }
   };
 
-  const handleFinishAndReview = () => {
+  const handleFinishAndReview = async () => {
     const caption = lastUserCaption.trim();
-    stopAndClear(true);
+    const utteranceTime = lastUserCapturedAt ? new Date(lastUserCapturedAt) : new Date();
+    await stopAndClear(true);
     const resolved = resolveVoiceIntent({
       utterance: caption,
       viewerId,
       members,
       locale,
+      now: utteranceTime,
     });
     setProposal(resolved);
     setStatus("review");
   };
 
-  const active = status === "connecting" || status === "listening" || status === "responding" || status === "muted";
+  const active =
+    status === "connecting" ||
+    status === "listening" ||
+    status === "responding" ||
+    status === "muted" ||
+    status === "stopping";
+  const captureActive = status === "listening" || status === "responding" || status === "muted";
 
   return (
     <BottomSheet
       open={open}
       title={hindi ? "APNA से बोलें (गाइड)" : "APNA voice guide"}
       onClose={() => {
-        stopAndClear(false);
+        void stopAndClear(false);
         onClose();
       }}
     >
@@ -190,7 +237,7 @@ export function VoiceGuideSheet({
               : "APNA uses Sarvam AI for voice. Audio and transcripts may be stored by Sarvam. Use demo details only. Try: “Open my memories”."}
           </p>
 
-          {status === "idle" && (
+          {(status === "idle" || status === "error") && (
             <button
               type="button"
               className="apna-btn-primary"
@@ -204,13 +251,15 @@ export function VoiceGuideSheet({
           {active && (
             <div className="apna-callout" style={{ display: "grid", gap: "8px" }}>
               <strong style={{ fontSize: "13.5px" }}>
-                {status === "connecting"
-                  ? hindi ? "जुड़ रहा है…" : "Connecting…"
-                  : status === "responding"
-                    ? hindi ? "APNA बोल रहा है…" : "APNA is replying…"
-                    : status === "muted"
-                      ? hindi ? "माइक बंद है" : "Muted"
-                      : hindi ? "सुन रहा है…" : "Listening…"}
+                {status === "stopping"
+                  ? hindi ? "बंद हो रहा है…" : "Stopping…"
+                  : status === "connecting"
+                    ? hindi ? "जुड़ रहा है…" : "Connecting…"
+                    : status === "responding"
+                      ? hindi ? "APNA बोल रहा है…" : "APNA is replying…"
+                      : status === "muted"
+                        ? hindi ? "माइक बंद है" : "Muted"
+                        : hindi ? "सुन रहा है…" : "Listening…"}
               </strong>
               {lastUserCaption && (
                 <p style={{ margin: 0, fontSize: "13px" }}>
@@ -228,6 +277,7 @@ export function VoiceGuideSheet({
                 <button
                   type="button"
                   className="apna-btn-secondary"
+                  disabled={!captureActive}
                   style={{ width: "auto", minHeight: "44px", padding: "0 12px" }}
                   onClick={() => {
                     const next = !muted;
@@ -241,8 +291,9 @@ export function VoiceGuideSheet({
                 <button
                   type="button"
                   className="apna-btn-primary"
+                  disabled={!lastUserCaption.trim() || status === "stopping"}
                   style={{ width: "auto", minHeight: "44px", padding: "0 12px" }}
-                  onClick={handleFinishAndReview}
+                  onClick={() => void handleFinishAndReview()}
                 >
                   <Check size={16} />
                   <span>{hindi ? "पूरा करके देखें" : "Finish & review"}</span>
@@ -250,7 +301,8 @@ export function VoiceGuideSheet({
                 <button
                   type="button"
                   className="apna-btn-danger-link"
-                  onClick={() => stopAndClear(false)}
+                  disabled={status === "stopping"}
+                  onClick={() => void stopAndClear(false)}
                 >
                   <Square size={14} fill="currentColor" />
                   <span>{hindi ? "बंद करें" : "Stop"}</span>
@@ -267,9 +319,9 @@ export function VoiceGuideSheet({
                   type="button"
                   className="apna-btn-primary"
                   onClick={() => {
-                    onExecuteProposal(proposal);
-                    stopAndClear(false);
+                    void stopAndClear(false);
                     onClose();
+                    onExecuteProposal(proposal);
                   }}
                 >
                   <Check size={16} />
@@ -287,7 +339,7 @@ export function VoiceGuideSheet({
               <button
                 type="button"
                 className="apna-btn-secondary"
-                onClick={() => stopAndClear(false)}
+                onClick={() => void stopAndClear(false)}
               >
                 <span>{hindi ? "फिर कोशिश करें" : "Try again"}</span>
               </button>
@@ -308,7 +360,7 @@ export function VoiceGuideSheet({
           className="apna-btn-primary"
           disabled={!canPlayCurrentPrompt || isGeneratingCallsAudio}
           onClick={() => {
-            stopAndClear(false);
+            void stopAndClear(false);
             onClose();
             onPlayCurrentPrompt();
           }}
@@ -320,7 +372,7 @@ export function VoiceGuideSheet({
           type="button"
           className="apna-btn-secondary"
           onClick={() => {
-            stopAndClear(false);
+            void stopAndClear(false);
             onClose();
             onOpenYaadein();
           }}

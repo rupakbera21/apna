@@ -2074,6 +2074,31 @@ export function ApnaApp() {
             }
           });
         }}
+        onPlayAuthorUpdate={(authorId) => {
+          if (isPrivateMode || pendingCallsAudioToken !== null) return false;
+          const authorNotes = visibleNotes(notes, activeActor)
+            .filter((n) => n.authorId === authorId && n.transcript.trim().length > 0)
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          const latestFromAuthor = authorNotes[0];
+          if (!latestFromAuthor) return false;
+          const text = latestFromAuthor.transcript.trim();
+          const hasDevanagari = /[\u0900-\u097F]/.test(text);
+          const key = `calls:author:${authorId}:${latestFromAuthor.id}:${activeDisplayLocale}`;
+          const token = ++callsAudioTokenRef.current;
+          setPendingCallsAudioToken(token);
+          void requestNarration({
+            text,
+            languageCode: hasDevanagari ? "hi-IN" : activeDisplayLocale,
+            actorId: hasDevanagari ? "family-radio" : authorId,
+            sourceKey: key,
+            assetKey: key,
+          }).finally(() => {
+            if (callsAudioTokenRef.current === token) {
+              setPendingCallsAudioToken(null);
+            }
+          });
+          return true;
+        }}
         onStopAudio={() => {
           callsAudioTokenRef.current += 1;
           setPendingCallsAudioToken(null);

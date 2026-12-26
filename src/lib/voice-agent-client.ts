@@ -12,7 +12,7 @@ export type VoiceSessionStatus =
   | "listening"
   | "responding"
   | "muted"
-  | "ending"
+  | "stopping"
   | "review"
   | "error";
 
@@ -34,9 +34,6 @@ interface StartVoiceOptions {
   isCurrent: () => boolean;
 }
 
-/**
- * Checks whether the current browser supports secure-context Voice Agents.
- */
 export function isVoiceBrowserSupported(): boolean {
   if (typeof window === "undefined") return false;
   return Boolean(
@@ -48,9 +45,30 @@ export function isVoiceBrowserSupported(): boolean {
 }
 
 /**
+ * Stops every track on a MediaStream safely and idempotently.
+ */
+function stopStreamTracks(stream: MediaStream | null | undefined) {
+  if (!stream) return;
+  try {
+    for (const track of stream.getTracks()) {
+      try {
+        track.stop();
+      } catch {
+        // Ignore individual track stop errors
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+/**
  * Lazily imports `@sarvam/voice-agents-sdk/browser` and starts ONE bounded
  * browser conversation via APNA's same-origin proxy route.
- * Never passes private family data, real IDs, or API keys to the client SDK.
+ *
+ * Uses a session-owned cancellation wrapper around BrowserAudioInterface so
+ * any late `getUserMedia` resolution after Stop/close/pagehide immediately
+ * stops every MediaStreamTrack and never leaves the microphone open.
  */
 export async function startVoiceAgentSession(
   opts: StartVoiceOptions
@@ -64,14 +82,14 @@ export async function startVoiceAgentSession(
     return { stop: async () => {}, setMuted: () => {} };
   }
 
-  const sdk = await import("@sarvam/voice-agents-sdk/browser");
-  if (!opts.isCurrent()) {
-    return { stop: async () => {}, setMuted: () => {} };
-  }
-
+  let cancelled = false;
+  let captureReady = false;
   let stopped = false;
+  let stopPromise: Promise<void> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
+  let activeAgent: { stop: () => Promise<void>; mute: () => void; unmute: () => void } | null = null;
+  const trackedStreams = new Set<MediaStream>();
 
   const clearTimers = () => {
     if (idleTimer) {
@@ -84,7 +102,119 @@ export async function startVoiceAgentSession(
     }
   };
 
+  const stopAllStreams = () => {
+    for (const stream of trackedStreams) {
+      stopStreamTracks(stream);
+    }
+    trackedStreams.clear();
+  };
+
+  const cleanup = (): Promise<void> => {
+    cancelled = true;
+    captureReady = false;
+    clearTimers();
+    stopAllStreams();
+    if (stopPromise) return stopPromise;
+    stopped = true;
+    stopPromise = (async () => {
+      try {
+        if (activeAgent) {
+          await activeAgent.stop();
+        }
+      } catch {
+        // Idempotent cleanup — ignore partial teardown errors
+      } finally {
+        stopAllStreams();
+      }
+    })();
+    return stopPromise;
+  };
+
+  // Synchronous handle returned immediately so Stop works even while importing/connecting
+  const handle: VoiceClientHandle = {
+    stop: cleanup,
+    setMuted: (muted: boolean) => {
+      if (stopped || cancelled || !captureReady || !activeAgent) return;
+      if (muted) {
+        activeAgent.mute();
+        opts.onStatus("muted");
+      } else {
+        activeAgent.unmute();
+        opts.onStatus("listening");
+      }
+    },
+  };
+
+  const sdk = await import("@sarvam/voice-agents-sdk/browser");
+  if (cancelled || !opts.isCurrent()) {
+    await cleanup();
+    return handle;
+  }
+
   const audioInterface = new sdk.BrowserAudioInterface();
+  const internal = audioInterface as unknown as {
+    mediaStream?: MediaStream;
+    getMicStreamWithFallback: () => Promise<MediaStream>;
+    start: (cb: (data: Uint8Array) => void) => Promise<void>;
+    stop: () => Promise<void>;
+  };
+
+  const origGetMic = internal.getMicStreamWithFallback.bind(audioInterface);
+  internal.getMicStreamWithFallback = async () => {
+    if (cancelled || !opts.isCurrent()) {
+      throw new Error("Voice session cancelled before mic request");
+    }
+    const stream = await origGetMic();
+    trackedStreams.add(stream);
+    if (cancelled || !opts.isCurrent()) {
+      stopStreamTracks(stream);
+      trackedStreams.delete(stream);
+      throw new Error("Voice session cancelled after late mic grant");
+    }
+    return stream;
+  };
+
+  const origStart = internal.start.bind(audioInterface);
+  internal.start = async (cb: (data: Uint8Array) => void) => {
+    if (cancelled || !opts.isCurrent()) {
+      throw new Error("Voice session cancelled");
+    }
+    const guardedCb = (data: Uint8Array) => {
+      if (cancelled || stopped || !opts.isCurrent()) return;
+      cb(data);
+    };
+    try {
+      await origStart(guardedCb);
+      if (cancelled || !opts.isCurrent()) {
+        stopStreamTracks(internal.mediaStream);
+        stopAllStreams();
+        throw new Error("Voice session cancelled after audio init");
+      }
+      captureReady = true;
+      if (opts.isCurrent()) {
+        opts.onStatus("listening");
+      }
+    } catch (err) {
+      captureReady = false;
+      stopStreamTracks(internal.mediaStream);
+      stopAllStreams();
+      throw err;
+    }
+  };
+
+  const origStop = internal.stop.bind(audioInterface);
+  internal.stop = async () => {
+    captureReady = false;
+    stopStreamTracks(internal.mediaStream);
+    stopAllStreams();
+    try {
+      await origStop();
+    } finally {
+      stopStreamTracks(internal.mediaStream);
+      stopAllStreams();
+    }
+  };
+
   const agent = new sdk.ConversationAgent({
     apiKey: "",
     baseUrl: `${window.location.origin}/api/assistant/voice-runtime/`,
@@ -103,9 +233,10 @@ export async function startVoiceAgentSession(
     },
     audioInterface,
     stateCallback: (state: string) => {
-      if (stopped || !opts.isCurrent()) return;
+      if (stopped || cancelled || !opts.isCurrent()) return;
       if (state === sdk.AgentState.LISTENING) {
-        opts.onStatus("listening");
+        if (captureReady) opts.onStatus("listening");
+        else opts.onStatus("connecting");
       } else if (state === sdk.AgentState.SPEAKING) {
         opts.onStatus("responding");
       } else if (state === sdk.AgentState.CONNECTING) {
@@ -113,10 +244,10 @@ export async function startVoiceAgentSession(
       }
     },
     transcriptCallback: async (msg: { role: string; content: string }) => {
-      if (stopped || !opts.isCurrent() || !msg?.content?.trim()) return;
+      if (stopped || cancelled || !opts.isCurrent() || !msg?.content?.trim()) return;
       if (idleTimer) clearTimeout(idleTimer);
       idleTimer = setTimeout(() => {
-        if (!stopped && opts.isCurrent()) {
+        if (!stopped && !cancelled && opts.isCurrent()) {
           void cleanup();
           opts.onEnd();
         }
@@ -129,33 +260,26 @@ export async function startVoiceAgentSession(
     endCallback: async () => {
       if (stopped) return;
       clearTimers();
+      cancelled = true;
+      captureReady = false;
+      stopAllStreams();
       stopped = true;
       if (opts.isCurrent()) opts.onEnd();
     },
   });
 
-  const cleanup = async () => {
-    if (stopped) return;
-    stopped = true;
-    clearTimers();
-    try {
-      await agent.stop();
-    } catch {
-      // Idempotent cleanup — ignore teardown errors
-    }
-  };
-
+  activeAgent = agent;
   opts.onStatus("connecting");
 
   maxTimer = setTimeout(() => {
-    if (!stopped && opts.isCurrent()) {
+    if (!stopped && !cancelled && opts.isCurrent()) {
       void cleanup();
       opts.onError("timeout");
     }
   }, VOICE_MAX_SESSION_MS);
 
   idleTimer = setTimeout(() => {
-    if (!stopped && opts.isCurrent()) {
+    if (!stopped && !cancelled && opts.isCurrent()) {
       void cleanup();
       opts.onEnd();
     }
@@ -163,21 +287,24 @@ export async function startVoiceAgentSession(
 
   try {
     await agent.start();
-    if (stopped || !opts.isCurrent()) {
+    if (stopped || cancelled || !opts.isCurrent()) {
       await cleanup();
-      return { stop: cleanup, setMuted: () => {} };
+      return handle;
     }
     const connected = await agent.waitForConnect(VOICE_CONNECT_TIMEOUT_SECONDS);
-    if (!connected || stopped || !opts.isCurrent()) {
+    if (!connected || stopped || cancelled || !opts.isCurrent()) {
       await cleanup();
-      if (opts.isCurrent()) opts.onError("timeout");
-      return { stop: cleanup, setMuted: () => {} };
+      if (opts.isCurrent() && !cancelled) opts.onError("timeout");
+      return handle;
     }
-    opts.onStatus("listening");
+    if (captureReady) {
+      opts.onStatus("listening");
+    }
   } catch (err) {
+    const wasCancelled = cancelled;
     await cleanup();
     const msg = err instanceof Error ? err.message.toLowerCase() : "";
-    if (opts.isCurrent()) {
+    if (!wasCancelled && opts.isCurrent()) {
       if (msg.includes("permission") || msg.includes("denied") || msg.includes("notallowed")) {
         opts.onError("mic-denied");
       } else {
@@ -186,17 +313,5 @@ export async function startVoiceAgentSession(
     }
   }
 
-  return {
-    stop: cleanup,
-    setMuted: (muted: boolean) => {
-      if (stopped) return;
-      if (muted) {
-        agent.mute();
-        opts.onStatus("muted");
-      } else {
-        agent.unmute();
-        opts.onStatus("listening");
-      }
-    },
-  };
+  return handle;
 }

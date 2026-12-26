@@ -81,7 +81,12 @@ describe("Voice Agents server config & proxy boundary", () => {
 
     setValidEnv();
     process.env.VERCEL_ENV = "preview";
-    expect(getVoiceAgentConfig()?.orgId).toBe("org-test");
+    expect(getVoiceAgentConfig()).toBeNull();
+    delete process.env.VERCEL_ENV;
+
+    setValidEnv();
+    expect(getVoiceAgentConfig(new Request("http://example.com/api/assistant/voice-session"))).toBeNull();
+    expect(getVoiceAgentConfig(new Request("http://127.0.0.1:3000/api/assistant/voice-session"))?.orgId).toBe("org-test");
   });
 
   it("validates trusted wss:// Sarvam URLs strictly", () => {
@@ -108,7 +113,6 @@ describe("Voice Agents server config & proxy boundary", () => {
 
   it("runtime GET enforces custom header, same-origin, query allowlist, and inbound key rejection", async () => {
     setValidEnv();
-    process.env.VERCEL_ENV = "preview";
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
     const base = "http://127.0.0.1:3000/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url";
@@ -152,6 +156,17 @@ describe("Voice Agents server config & proxy boundary", () => {
     );
     expect(r4.status).toBe(400);
 
+    // Invalid non-numeric version -> 400
+    const r5 = await runtimeGet(
+      new Request(`${base}?interaction_type=call&version=abc`, {
+        headers: {
+          Origin: "http://127.0.0.1:3000",
+          "x-apna-voice-request": "1",
+        },
+      })
+    );
+    expect(r5.status).toBe(400);
+
     expect(fetchSpy).not.toHaveBeenCalled();
 
     // Valid mock -> exact upstream URL & server X-API-Key
@@ -186,7 +201,7 @@ describe("Voice Agents server config & proxy boundary", () => {
     );
   });
 
-  it("SDK webpack log stripper removes signedUrl, wsUrl, requestUrl, and raw message logs", () => {
+  it("SDK webpack log stripper removes signedUrl, wsUrl, requestUrl, raw message, and message.js transcript logs", () => {
     const sdkPath = path.resolve(
       process.cwd(),
       "node_modules/@sarvam/voice-agents-sdk/dist/modules/socket-manager.js"
@@ -201,6 +216,16 @@ describe("Voice Agents server config & proxy boundary", () => {
     expect(stripped).not.toContain('console.error("Raw message:"');
     expect(stripped).not.toContain('console.error("WebSocket error:"');
     expect(stripped).not.toContain('console.error("Error processing WebSocket message:"');
+
+    const msgPath = path.resolve(
+      process.cwd(),
+      "node_modules/@sarvam/voice-agents-sdk/dist/utils/message.js"
+    );
+    const rawMsg = fs.readFileSync(msgPath, "utf8");
+    const strippedMsg = stripSdkLogsLoader(rawMsg) as string;
+    expect(rawMsg).toContain('console.warn("[SDK] Full message:", JSON.stringify(data, null, 2))');
+    expect(strippedMsg).not.toContain('console.warn("[SDK] Full message:"');
+    expect(strippedMsg).not.toContain("Unknown server message type");
   });
 });
 

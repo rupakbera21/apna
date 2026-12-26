@@ -1,5 +1,34 @@
 # APNA — Session Handoff
 
+## Day 2.4B.1 · Late-mic teardown, SDK transcript log sanitization & exact action routing · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Review fixes on draft PR #7 (`4c8eff0`). Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### Before → After Fixes
+- **Late `getUserMedia` mic leak (`src/lib/voice-agent-client.ts`, `src/features/VoiceGuideSheet.tsx`):**
+  - *Before:* Stopping while `getUserMedia` was pending left a live `MediaStreamTrack` open after resolution.
+  - *After:* Wrapped `BrowserAudioInterface` per session to cancel synchronously, track every returned `MediaStream`, stop every track immediately on late grant or failure, guard `Listening`/`Mute` until capture is ready, add explicit `stopping` state, and bind `visibilitychange` + `pagehide` teardown.
+- **SDK transcript console leakage (`scripts/strip-sdk-logs-loader.cjs`, `next.config.ts`):**
+  - *Before:* `dist/utils/message.js` logged `"[SDK] Full message:"` + JSON for `server.event.transcription` (leaking user and bot transcripts).
+  - *After:* Extended webpack loader strictly to `socket-manager.js`, `voice-agent.js`, `message.js`, and `audio-queue.js`, stripping signed URL, WS URL, request URL, full message JSON, unknown type, and raw error logs. Verified against the real compiled SDK bundle with `CANARY_SOCKET_7`, `CANARY_USER_OPEN_MEM`, and `CANARY_BOT_REPLY_9`.
+- **Exact `PLAY_UPDATE` identity (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Added `onPlayAuthorUpdate(authorId)` resolving strictly from `visibleNotes(notes, activeActor)` authored by `proposal.contactId`; returns `false` with an honest localized notice and zero `/api/narrate` calls when no eligible update exists.
+- **Exact `DRAFT_REMINDER` recipient (`src/features/CallsAssistantView.tsx`):**
+  - Threaded `draftContactId` into `openReminderSheet`, reminder summary (`Reminder for: Papa`), and confirmation without substituting Dadi or fabricating a source note.
+- **`OPEN_CONVERSATION` dispatch (`src/features/CallsAssistantView.tsx`):**
+  - Wired `OPEN_CONVERSATION` to scroll & focus the current visible `Adhuri baat` card via `conversationCardRef`.
+- **Capability gate (`src/lib/server/sarvam/voice-agent-config.ts`, `voice-runtime/.../route.ts`):**
+  - Fails closed on **both** `VERCEL_ENV === "production"` and `VERCEL_ENV === "preview"`; allows only explicitly opted-in loopback (`127.0.0.1` / `localhost` / `::1`) QA. Rejects non-numeric `version` query parameters.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 201/201 tests PASS**
+- Clean offline flag-OFF build (`252 kB` First Load JS): **PASS**
+- `day2-4b-voice-agents.mjs` (real bundled SDK + fake WebSocket + delayed `getUserMedia`): **ALL PASS** (`6a/6b/6c` zero console canaries, `7` zero live mic tracks after Stop + late `getUserMedia`)
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Isolated offline flag-ON build (voice OFF) & private regressions (`day2-2g-receiver.mjs`, `day2-2h-regressions.mjs`): verified in current session
+- Live Samvaad verification remains **pending** for the owner.
+
 ## Day 2.4B · Sarvam Voice Agents (Samvaad) safe integration · 26 December 2026 IST · feature/day2-4b-voice-agents
 
 Implemented on `feature/day2-4b-voice-agents` from `origin/main` (`286bbba`, PR #6 merged). Production, Vercel settings, hosted Supabase, private flags, and Voice Agents remain **OFF** (zero paid API calls made).

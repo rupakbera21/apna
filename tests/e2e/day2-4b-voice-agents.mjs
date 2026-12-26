@@ -1,13 +1,12 @@
 /**
- * APNA Day 2.4B — Sarvam Voice Agents (Flag-OFF Safe UX & Readiness E2E Suite)
+ * APNA Day 2.4B.1 — Sarvam Voice Agents E2E Suite
  *
- * Verifies:
- *   1. ZERO runtime/WebSocket calls on load or ordinary navigation.
- *   2. Opening Calls -> Voice guide calls readiness-only POST /api/assistant/voice-session
- *      (never GET /api/assistant/voice-runtime/... and never requests mic).
- *   3. Honest fallback copy & working "Open Yaadein" shortcut when disabled.
- *   4. No horizontal overflow at 320px and 390px viewports.
- *   5. Zero /api/family calls in public Demo mode.
+ * Tests:
+ *   1–5: Flag-OFF safe UX (zero runtime calls, 1 readiness check, 390/320px overflow,
+ *        Open Yaadein shortcut, zero /api/family calls).
+ *   6:   Real bundled `@sarvam/voice-agents-sdk/browser` simulation with fake WebSocket,
+ *        synthetic user/bot transcripts, and secret/URL/transcript console canary assertions.
+ *   7:   Delayed `getUserMedia` cancelled via Stop before resolving -> every track ended.
  */
 
 import { createRequire } from "node:module";
@@ -27,12 +26,17 @@ function assert(cond, msg) {
 async function run() {
   const browser = await chromium.launch({
     headless: true,
+    args: [
+      "--use-fake-device-for-media-stream",
+      "--use-fake-ui-for-media-stream",
+    ],
     ...(CHROME_PATH ? { executablePath: CHROME_PATH } : {}),
   });
 
   try {
-    const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
-    const page = await context.newPage();
+    // ── PART 1: Flag-OFF safe UX ─────────────────────────────────────────────
+    const ctxOff = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const page = await ctxOff.newPage();
 
     let runtimeCalls = 0;
     let readinessCalls = 0;
@@ -64,21 +68,169 @@ async function run() {
     assert(readinessCalls === 1, `2a. Exactly 1 readiness check on opening Voice guide (got ${readinessCalls})`);
     assert(runtimeCalls === 0, `2b. Zero runtime mint calls when disabled (got ${runtimeCalls})`);
 
-    // Responsive check at 390px and 320px
     const overflow390 = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert(!overflow390, "3a. No horizontal overflow at 390px");
     await page.setViewportSize({ width: 320, height: 700 });
     const overflow320 = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
     assert(!overflow320, "3b. No horizontal overflow at 320px");
 
-    // Honest tap shortcut opens Yaadein
     await page.getByRole("button", { name: /Open Yaadein/i }).click();
     await page.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible" });
     assert(true, "4. Open Yaadein shortcut navigated cleanly");
-
     assert(familyCalls === 0, `5. Zero /api/family calls in public Demo (got ${familyCalls})`);
+    await ctxOff.close();
 
-    console.log("\n=== ALL DAY 2.4B VOICE AGENTS E2E CHECKS PASSED ===");
+    // ── PART 2: Real bundled SDK simulation + console canary + late-mic stop ──
+    const ctxSim = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const simPage = await ctxSim.newPage();
+
+    const capturedConsole = [];
+    simPage.on("console", (msg) => {
+      capturedConsole.push(msg.text());
+    });
+
+    await simPage.addInitScript(() => {
+      window.__lateMicTracks = [];
+      window.__holdMic = false;
+      window.__releaseMic = null;
+
+      // Track every MediaStreamTrack & optionally hold getUserMedia
+      const origGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+      navigator.mediaDevices.getUserMedia = async (constraints) => {
+        if (window.__holdMic) {
+          await new Promise((resolve) => {
+            window.__releaseMic = resolve;
+          });
+        }
+        const stream = await origGUM(constraints);
+        for (const t of stream.getTracks()) window.__lateMicTracks.push(t);
+        return stream;
+      };
+
+      // Fake WebSocket implementing Sarvam Voice Agents server protocol
+      class FakeVoiceWebSocket {
+        static CONNECTING = 0;
+        static OPEN = 1;
+        static CLOSING = 2;
+        static CLOSED = 3;
+        readyState = 0;
+        onopen = null;
+        onmessage = null;
+        onclose = null;
+        onerror = null;
+        constructor(url) {
+          this.url = url;
+          window.__lastFakeWs = this;
+          setTimeout(() => {
+            if (this.readyState !== 0) return;
+            this.readyState = 1;
+            this.onopen?.({ type: "open" });
+          }, 20);
+        }
+        send(raw) {
+          try {
+            const msg = JSON.parse(raw);
+            if (msg.type === "client.action.interaction_start") {
+              setTimeout(() => {
+                if (this.readyState !== 1) return;
+                this.onmessage?.({
+                  data: JSON.stringify({
+                    type: "server.action.interaction_connected",
+                    interaction_id: "dummy",
+                  }),
+                });
+                if (!window.__suppressTranscripts) {
+                  setTimeout(() => {
+                    if (this.readyState !== 1) return;
+                    this.onmessage?.({
+                      data: JSON.stringify({
+                        type: "server.event.transcription",
+                        role: "user",
+                        content: "मेरी यादें खोलो CANARY_USER_OPEN_MEM",
+                      }),
+                    });
+                    this.onmessage?.({
+                      data: JSON.stringify({
+                        type: "server.event.transcription",
+                        role: "agent",
+                        content: "CANARY_BOT_REPLY_9",
+                      }),
+                    });
+                  }, 40);
+                }
+              }, 20);
+            }
+          } catch {}
+        }
+        close() {
+          if (this.readyState === 3) return;
+          this.readyState = 3;
+          this.onclose?.({ code: 1000, reason: "closed" });
+        }
+        addEventListener(type, fn) {
+          if (type === "open") this.onopen = fn;
+          if (type === "message") this.onmessage = fn;
+          if (type === "close") this.onclose = fn;
+          if (type === "error") this.onerror = fn;
+        }
+        removeEventListener() {}
+      }
+      window.WebSocket = FakeVoiceWebSocket;
+    });
+
+    await simPage.route("**/api/assistant/voice-session", (r) =>
+      r.fulfill({ status: 200, json: { enabled: true } })
+    );
+    await simPage.route("**/api/assistant/voice-runtime/**", (r) =>
+      r.fulfill({
+        status: 200,
+        json: {
+          url: "wss://qa.invalid/test?mock=CANARY_SOCKET_7",
+          reference_id: "mock-ref",
+        },
+      })
+    );
+
+    await simPage.goto(BASE_URL, { waitUntil: "networkidle" });
+    await simPage.getByRole("button", { name: "Calls" }).click();
+    await simPage.getByRole("button", { name: /Voice guide/i }).click();
+    await simPage.getByRole("button", { name: /Start voice/i }).waitFor({ state: "visible" });
+
+    // 6. Full bundled-SDK Hindi OPEN_MEMORIES flow + zero canary console leaks
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByText(/CANARY_USER_OPEN_MEM/).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.getByRole("button", { name: /Finish & review/i }).click();
+    await simPage.getByRole("button", { name: /Open memories/i }).click();
+    await simPage.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible" });
+
+    const allLogs = capturedConsole.join("\n");
+    assert(!allLogs.includes("CANARY_SOCKET_7"), "6a. Zero signed URL canary in browser console");
+    assert(!allLogs.includes("CANARY_USER_OPEN_MEM"), "6b. Zero user transcript canary in browser console");
+    assert(!allLogs.includes("CANARY_BOT_REPLY_9"), "6c. Zero bot transcript canary in browser console");
+
+    // 7. Delayed getUserMedia cancelled via Stop BEFORE resolving -> every track ended
+    await simPage.getByRole("button", { name: "Calls" }).click();
+    await simPage.getByRole("button", { name: /Voice guide/i }).click();
+    await simPage.evaluate(() => {
+      window.__lateMicTracks = [];
+      window.__holdMic = true;
+      window.__suppressTranscripts = true;
+    });
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByRole("button", { name: /Stop/i }).waitFor({ state: "visible", timeout: 5000 });
+    await simPage.getByRole("button", { name: /Stop/i }).click();
+    await simPage.getByRole("button", { name: /Start voice/i }).waitFor({ state: "visible", timeout: 5000 });
+    await simPage.evaluate(() => {
+      window.__releaseMic?.();
+    });
+    await simPage.waitForTimeout(400);
+    const liveTrackCount = await simPage.evaluate(
+      () => window.__lateMicTracks.filter((t) => t.readyState !== "ended").length
+    );
+    assert(liveTrackCount === 0, `7. Zero live mic tracks after Stop + late getUserMedia (got ${liveTrackCount})`);
+
+    await ctxSim.close();
+    console.log("\n=== ALL DAY 2.4B.1 VOICE AGENTS E2E CHECKS PASSED ===");
   } finally {
     await browser.close();
   }

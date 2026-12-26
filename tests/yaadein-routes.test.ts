@@ -189,4 +189,31 @@ describe("Yaadein provider adapters & route tests (mocked upstream fetch)", () =
     expect(diffJson.skipped).toBe(false);
     expect(diffJson.translatedText).toBe("मैं अपनी लाल साइकिल से स्कूल गया था।");
   });
+
+  it("POST /api/yaadein/translate supports a full 4,000-character page without 413", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ translated_text: "आम धोकर सुखा लें।" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const longText = "Wash the mangoes and dry them well. ".repeat(115).slice(0, 4000);
+    const res = await translatePost(
+      new Request("http://127.0.0.1/api/yaadein/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: longText,
+          sourceLanguage: "en-IN",
+          targetLanguage: "hi-IN",
+        }),
+      })
+    );
+    const json = await res.json();
+    expect(res.status).toBe(200);
+    expect(json.chunkCount).toBeGreaterThanOrEqual(4);
+    expect(json.chunkCount).toBeLessThanOrEqual(6);
+    expect(fetchMock.mock.calls.length).toBe(json.chunkCount);
+  });
 });

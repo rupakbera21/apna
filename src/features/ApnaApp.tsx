@@ -139,6 +139,16 @@ export function ApnaApp() {
   const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
   const narrationReqSeqRef = useRef(0);
   const narrationCacheRef = useRef<Map<string, string>>(new Map());
+  const narrationQueueRef = useRef<{
+    chunks: string[];
+    index: number;
+    languageCode: "en-IN" | "hi-IN";
+    actorId?: VoiceActorId;
+    deliveryTone?: DeliveryTone;
+    isMixedSource?: boolean;
+    sourceKey: string;
+    assetKey: string;
+  } | null>(null);
 
   // Single shared audio state across the entire app (zero duplicate <audio> instances)
   const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -330,19 +340,43 @@ export function ApnaApp() {
       isMixedSource?: boolean;
       sourceKey: string;
       assetKey?: string;
+      chunkIndex?: number;
+      chunksOverride?: string[];
     }) => {
-      const { text, languageCode, actorId, deliveryTone, isMixedSource, sourceKey, assetKey } = options;
+      const {
+        text,
+        languageCode,
+        actorId,
+        deliveryTone,
+        isMixedSource,
+        sourceKey,
+        assetKey,
+        chunkIndex = 0,
+        chunksOverride,
+      } = options;
       const targetKey = assetKey ?? sourceKey;
-      const chunks = chunkTextForNarration(text, 1200);
-      const firstChunkText = chunks[0] ?? text.slice(0, 1200);
+      const chunks = chunksOverride ?? chunkTextForNarration(text, 1200);
+      const activeChunkText = chunks[chunkIndex] ?? text.slice(0, 1200);
       const cacheKey = [
         sourceKey,
-        firstChunkText,
+        `c${chunkIndex}`,
+        activeChunkText,
         languageCode,
         isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
         deliveryTone ?? "everyday",
         VOICE_PROFILE_VERSION,
       ].join("|");
+
+      narrationQueueRef.current = {
+        chunks,
+        index: chunkIndex,
+        languageCode,
+        actorId,
+        deliveryTone,
+        isMixedSource,
+        sourceKey,
+        assetKey: targetKey,
+      };
 
       const cachedUrl = narrationCacheRef.current.get(cacheKey);
       if (cachedUrl) {
@@ -361,8 +395,11 @@ export function ApnaApp() {
 
       const reqId = ++narrationReqSeqRef.current;
       const scopeEpoch = sessionScopeEpochRef.current;
+      // Separate pending from playable ownership: never mark activeAudioKey until
+      // a valid playable WAV arrives, so retries after 503 stay tied to this memory.
       setOverrideAudioUrl(null);
-      setActiveAudioKey(targetKey);
+      setActiveAudioKey(null);
+      setNarrationAudioUrl(null);
       setIsGeneratingAudio(true);
       setNarrationError(null);
       setAnnouncement("Getting your family update ready.");
@@ -371,7 +408,7 @@ export function ApnaApp() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text: firstChunkText,
+            text: activeChunkText,
             languageCode,
             actorId: isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
             deliveryTone: deliveryTone ?? "everyday",
@@ -386,6 +423,9 @@ export function ApnaApp() {
         };
         if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
         if (!res.ok || !payload.audioBase64) {
+          narrationQueueRef.current = null;
+          setActiveAudioKey(null);
+          setNarrationAudioUrl(null);
           setNarrationError(
             languageCode === "hi-IN"
               ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
@@ -408,6 +448,7 @@ export function ApnaApp() {
         }
         narrationCacheRef.current.set(cacheKey, nextUrl);
         autoplayRef.current = nextUrl;
+        setActiveAudioKey(targetKey);
         setNarrationAudioUrl(nextUrl);
         setActiveAudioSource("narration");
         setMiniDismissed(false);
@@ -416,6 +457,9 @@ export function ApnaApp() {
         setAnnouncement("Radio audio ready to play.");
       } catch {
         if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
+        narrationQueueRef.current = null;
+        setActiveAudioKey(null);
+        setNarrationAudioUrl(null);
         setNarrationError(
           languageCode === "hi-IN"
             ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
@@ -603,6 +647,7 @@ export function ApnaApp() {
   const clearPlayer = () => {
     editionController.current?.abort();
     narrationReqSeqRef.current += 1;
+    narrationQueueRef.current = null;
     autoplayRef.current = null;
     pauseSharedAudio();
     setIsGeneratingAudio(false);
@@ -894,7 +939,11 @@ export function ApnaApp() {
     }
   };
 
-  const handleShareNote = (editedTranscript: string, recipientId: ActorId) => {
+  const handleShareNote = (
+    editedTranscript: string,
+    recipientId: ActorId,
+    saveToYaadein: boolean = false
+  ) => {
     if (!draft || sending.current || retryRef.current || activeActor === recipientId) return;
     sending.current = true;
     const reqId = crypto.randomUUID();
@@ -905,6 +954,7 @@ export function ApnaApp() {
           ? "en-IN"
           : draft.languageCode;
 
+    const nowIso = new Date().toISOString();
     const newNote: FamilyNote = {
       id: crypto.randomUUID(),
       familyId: SANDBOX_FAMILY_ID,
@@ -916,7 +966,7 @@ export function ApnaApp() {
       originalTranscript: draft.originalTranscript || editedTranscript,
       edited: Boolean(draft.originalTranscript) && editedTranscript !== draft.originalTranscript,
       durationSec: draft.durationSec,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       parentNoteId: replyParentNoteId ?? undefined,
       isSample: draft.source === "sample",
       source: draft.source,
@@ -932,10 +982,51 @@ export function ApnaApp() {
       clips.current.delete(expired.id);
     }
     setNotes([newNote, ...retained]);
+    if (saveToYaadein && !isPrivateMode) {
+      const targetName = SHARMA_MEMBERS[recipientId]?.name ?? "Family";
+      const linkedMemory: YaadeinMemory = {
+        id: `mem-${newNote.id}`,
+        familyId: SANDBOX_FAMILY_ID,
+        kind: draft.audioUrl ? "voice" : "document",
+        provenance: draft.source === "live-mic" ? "live-provider" : "manual",
+        title: `${currentMember.name}’s reply`,
+        approvedText: editedTranscript,
+        originalText: draft.originalTranscript || undefined,
+        textChecked: true,
+        pageLocale: resolvedLocale,
+        locale: resolvedLocale,
+        confirmedDate: null,
+        storytellerId: activeActor,
+        storytellerName: currentMember.name,
+        storytellerAvatar: activeActor,
+        recipientId,
+        recipientName: targetName,
+        originalAudioUrl: draft.audioUrl ?? undefined,
+        originalAudioDurationSec: draft.audioUrl ? draft.durationSec : undefined,
+        sourceNoteId: newNote.id,
+        parentNoteId: newNote.parentNoteId,
+        resurfaceEnabled: false,
+        hiddenForDate: null,
+        savedAt: nowIso,
+        isSample: false,
+        clientOpId: `op-${reqId}`,
+        consentOwnerId: activeActor,
+        consentAt: nowIso,
+      };
+      setDemoMemories((prev) =>
+        prev.some((m) => m.clientOpId === linkedMemory.clientOpId)
+          ? prev
+          : [linkedMemory, ...prev]
+      );
+    }
     setDraft(null);
     setReplyParentNoteId(null);
     editionCacheRef.current.clear();
-    setAnnouncement(activeActor === "dadi" ? "जवाब इस टैब में है" : "Added to this demo tab");
+    setAnnouncement(
+      activeActor === "dadi"
+        ? saveToYaadein ? "जवाब भेजा और यादों में सहेजा गया" : "जवाब इस टैब में है"
+        : saveToYaadein ? "Sent and saved to Yaadein" : "Added to this demo tab"
+    );
     navigateTo("radio", "forward");
     void showEdition(newNote, currentMember.locale);
   };
@@ -1918,6 +2009,23 @@ export function ApnaApp() {
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onEnded={() => {
+            const q = narrationQueueRef.current;
+            if (activeAudioSource === "narration" && q && q.index + 1 < q.chunks.length) {
+              const nextIndex = q.index + 1;
+              void requestNarration({
+                text: q.chunks[nextIndex],
+                languageCode: q.languageCode,
+                actorId: q.actorId,
+                deliveryTone: q.deliveryTone,
+                isMixedSource: q.isMixedSource,
+                sourceKey: q.sourceKey,
+                assetKey: q.assetKey,
+                chunkIndex: nextIndex,
+                chunksOverride: q.chunks,
+              });
+              return;
+            }
+            narrationQueueRef.current = null;
             setIsPlaying(false);
             setIsCompleted(true);
             setAnnouncement("Finished playing family radio.");
@@ -2143,7 +2251,10 @@ export function ApnaApp() {
                 if (selectedMemory.imageUrl?.startsWith("blob:")) {
                   URL.revokeObjectURL(selectedMemory.imageUrl);
                 }
-                if (selectedMemory.originalAudioUrl?.startsWith("blob:")) {
+                if (
+                  selectedMemory.originalAudioUrl?.startsWith("blob:") &&
+                  !Array.from(clips.current.values()).includes(selectedMemory.originalAudioUrl)
+                ) {
                   URL.revokeObjectURL(selectedMemory.originalAudioUrl);
                 }
                 setSelectedMemoryId(null);

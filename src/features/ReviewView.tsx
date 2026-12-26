@@ -32,7 +32,7 @@ interface ReviewViewProps {
   onBack: () => void;
   onRecordAgain: () => void;
   onRetryTranscribe: () => void;
-  onShare: (editedTranscript: string, recipient: ActorId) => void;
+  onShare: (editedTranscript: string, recipient: ActorId, saveToYaadein?: boolean) => void;
 }
 
 export function ReviewView({
@@ -496,7 +496,7 @@ export function ReviewView({
               onSharePrivate(text.trim(), selectedPrivateRecipient.userId);
             }
           } else if (recipient) {
-            onShare(text.trim(), recipient);
+            onShare(text.trim(), recipient, false);
           }
         }}
       >
@@ -507,8 +507,22 @@ export function ReviewView({
             : "Sending…"
           : hindi
             ? "सिर्फ़ जवाब भेजें"
-            : "Share & open radio"}
+            : isPrivateMode
+              ? "Send update"
+              : "Send only"}
       </button>
+
+      {!isPrivateMode && replyTo && recipient && (
+        <button
+          type="button"
+          className="apna-btn-secondary"
+          disabled={locked || !text.trim() || text.trim().length > 2000}
+          onClick={() => onShare(text.trim(), recipient, true)}
+        >
+          <Send size={16} />
+          {hindi ? "भेजें और यादों में सहेजें" : "Send & save to Yaadein"}
+        </button>
+      )}
 
       <div style={{ textAlign: "center" }}>
         <button

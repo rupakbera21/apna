@@ -159,27 +159,24 @@ export function YaadeinComposer({
   }, []);
 
   const hasMeaningfulEdits = Boolean(
-    storyText.trim() || originalText.trim() || modelObservation.trim() || groundedQuestion.trim()
+    storyText.trim() ||
+      originalText.trim() ||
+      modelObservation.trim() ||
+      groundedQuestion.trim() ||
+      originalAudioUrl ||
+      isRecording ||
+      (title.trim() && title.trim() !== (preset?.title ?? "")) ||
+      confirmedDate.trim() ||
+      confirmedPlace.trim()
   );
 
   const applyReplacementFile = async (file: File) => {
-    cancelActiveWork();
-    const seq = uploadSeqRef.current;
     setPendingReplaceFile(null);
     setImageError(null);
-    setProviderError(null);
-    setPartialWarning(null);
-    setModelObservation("");
-    setOriginalText("");
-    setStoryText("");
-    setGroundedQuestion("");
-    setTextChecked(false);
-    setProvenance("manual");
-    opIdRef.current =
-      typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : `mem-${Date.now()}`;
+    const seq = ++uploadSeqRef.current;
 
+    // Validate & decode the NEW file FIRST so an invalid replacement
+    // preserves the entire previous usable draft intact.
     setNormalizing(true);
     const norm = await normalizeImageForUpload(file);
     if (seq !== uploadSeqRef.current) {
@@ -192,6 +189,40 @@ export function YaadeinComposer({
       setImageError(norm.error);
       return;
     }
+
+    // New file decoded successfully — NOW cancel in-flight work, detach
+    // recorder callbacks, revoke prior media URLs, and reset ALL fields.
+    cancelActiveWork();
+    if (mediaRecorderRef.current) {
+      mediaRecorderRef.current.ondataavailable = null;
+      mediaRecorderRef.current.onstop = null;
+      if (mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      mediaRecorderRef.current = null;
+    }
+    stopRecorderTracks();
+    setIsRecording(false);
+    setRecordElapsed(0);
+    discardRecording();
+    setMicError(null);
+
+    setProviderError(null);
+    setPartialWarning(null);
+    setModelObservation("");
+    setOriginalText("");
+    setTitle("");
+    setStoryText("");
+    setConfirmedDate("");
+    setConfirmedPlace("");
+    setGroundedQuestion("");
+    setTextChecked(false);
+    setProvenance("manual");
+    opIdRef.current =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `mem-${Date.now()}`;
+
     if (imagePreviewUrl && imagePreviewUrl.startsWith("blob:")) {
       URL.revokeObjectURL(imagePreviewUrl);
     }

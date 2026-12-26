@@ -82,6 +82,7 @@ export async function POST(request: Request) {
       text: trimmed,
       sourceLanguage,
       targetLanguage: parsed.data.targetLanguage,
+      maxChunks: 6,
     });
     return NextResponse.json(result, { headers: PRIVATE_NO_STORE_HEADERS });
   } catch (err) {

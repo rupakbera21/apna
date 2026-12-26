@@ -18,6 +18,8 @@ export interface TranslateInput {
   sourceLanguage: SupportedLocale;
   targetLanguage: SupportedLocale;
   speakerGender?: "Male" | "Female";
+  /** Override max chunks (default 4 for Radio; Yaadein passes 6 for 4,000-char pages). */
+  maxChunks?: number;
 }
 
 export interface TranslateResult {
@@ -185,9 +187,10 @@ export async function translateWithMayura(
   }
 
   const chunks = splitTextForMayura(trimmed, CHUNK_TARGET_CHARS);
-  if (chunks.length > MAX_CHUNKS_PER_NOTE) {
+  const allowedChunks = input.maxChunks ?? MAX_CHUNKS_PER_NOTE;
+  if (chunks.length > allowedChunks) {
     throw new SarvamApiError({
-      message: "This note is too long to translate in a single radio edition.",
+      message: "This note is too long to translate in a single request.",
       status: 413,
       code: "BAD_REQUEST",
       retryable: false,

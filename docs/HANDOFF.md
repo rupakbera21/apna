@@ -1,5 +1,30 @@
 # APNA — Session Handoff
 
+## Day 2.3B · Ordered long-text narration, 4,000-char Mayura, retry ownership, replace-clear & Demo reply consent · 26 December 2026 IST · feature/day2-3-yaadein
+
+Follow-up fixes for real-Preview findings on draft PR #5 (`398377b`). Production (`https://apna-home-radio.vercel.app/`), both private flags, and hosted Supabase remain untouched (OFF).
+
+### Fixes completed
+- **4,000-char translation (`src/lib/server/sarvam/translate.ts`, `POST /api/yaadein/translate`):** Added optional `maxChunks` to `TranslateInput` (default `4` preserved for Radio; Yaadein passes `6` so 4,000-char recipes no longer return HTTP `413`).
+- **Ordered multi-chunk narration (`src/features/ApnaApp.tsx`, `src/lib/yaadein-selectors.ts`):** Added `narrationQueueRef` so `<audio onEnded>` automatically fetches and plays every segment in order through the single shared audio element; fixed `cut + 1` boundary in `chunkTextForNarration`. Clears queue on `clearPlayer`, navigation, removal, and logout.
+- **Pending vs playable retry ownership (`src/features/ApnaApp.tsx`):** `activeAudioKey` is no longer set until a narration response succeeds (or hits cache). On 503/timeout/malformed audio, `activeAudioKey` and `narrationAudioUrl` clear so tapping Listen again retries the exact same approved memory instead of falling back to `edition.spokenScript` (`"Namaste from Ghar ki khabar."`).
+- **Complete photo replacement (`src/features/YaadeinComposer.tsx`):** `hasMeaningfulEdits` now covers recorded audio, active recording, title, date, and place. Validates & decodes the new image **first** (preserving the draft on invalid file), then detaches `recorder.onstop`, stops tracks, revokes old URLs, discards recording, and clears title/date/place/question/story/OCR/provenance.
+- **Demo reply consent (`src/features/ReviewView.tsx`, `src/features/ApnaApp.tsx`):** Public Demo reply review now shows **`Send only` / `सिर्फ़ जवाब भेजें`** as default and **`Send & save to Yaadein` / `भेजें और यादों में सहेजें`** as explicit opt-in, linking one memory to the exact note/parent and protecting shared audio blob revocation on memory removal. Private `Send & save` stays disabled/hidden while durable private Yaadein persistence is deferred.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 174/174 tests**, including new 4,000-char translate route test)
+- `git diff --check`: PASS
+- Clean builds: flag-OFF (`236 kB` first load JS) and flag-ON both PASS
+- `node tests/e2e/day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS** (`1501-chars` 2 chunks, `4000-chars` 4 chunks with `"Add the spices last."`, `retry-after-503` exact memory retry, `replace-and-clear`)
+- `node tests/e2e/day2-3-yaadein.mjs` (**2/2 back-to-back runs**): **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified after flag-ON build
+
+### Remaining / Deferred
+- Private durable Yaadein persistence (`20261226000005_yaadein.sql`, `APNA_PRIVATE_YAADEIN_ENABLED`) remains **deferred / disabled** in this public PR.
+- Hosted `20261226000004`, migration-history reconciliation, real Email OTP, WebSocket, and physical handset QA remain separate activation items.
+
 ## Day 2.3A · Bilingual narration, Voice story, safe replace & fail-closed private Yaadein · 26 December 2026 IST · feature/day2-3-yaadein
 
 Follow-up fixes for draft PR #5 (`899574e`). Production (`https://apna-home-radio.vercel.app/`), `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED`, and hosted Supabase remain untouched (OFF).

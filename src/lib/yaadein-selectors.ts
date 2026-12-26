@@ -204,12 +204,14 @@ export function chunkTextForNarration(text: string, maxChars: number = 420): str
         current = para;
       } else {
         // Hard-split oversized paragraph on sentence boundaries or whitespace
+        // without exceeding maxChars (handles cut + 1 boundary cleanly).
         let rest = para;
         while (rest.length > maxChars) {
-          let cut = rest.lastIndexOf("।", maxChars);
-          if (cut < maxChars * 0.4) cut = rest.lastIndexOf(".", maxChars);
-          if (cut < maxChars * 0.4) cut = rest.lastIndexOf(" ", maxChars);
-          if (cut < 1) cut = maxChars;
+          const searchEnd = Math.max(1, maxChars - 1);
+          let cut = rest.lastIndexOf("।", searchEnd);
+          if (cut < maxChars * 0.4) cut = rest.lastIndexOf(".", searchEnd);
+          if (cut < maxChars * 0.4) cut = rest.lastIndexOf(" ", searchEnd);
+          if (cut < 1) cut = searchEnd;
           chunks.push(rest.slice(0, cut + 1).trim());
           rest = rest.slice(cut + 1).trim();
         }

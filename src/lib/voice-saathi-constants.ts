@@ -1,0 +1,92 @@
+import type { SupportedLocale } from "./contracts";
+
+export const SAATHI_IDLE_TIMEOUT_MS = 60_000;
+export const SAATHI_SAFETY_CAP_MS = 110_000;
+export const SAATHI_CONNECT_TIMEOUT_SECONDS = 10;
+
+export const SAATHI_LANGUAGE_NAME: Record<SupportedLocale, "Hindi" | "English"> = {
+  "hi-IN": "Hindi",
+  "en-IN": "English",
+};
+
+export const SAATHI_GREETINGS: Record<SupportedLocale, string> = {
+  "hi-IN": "नमस्ते, मैं अपना का एआई सहायक हूँ। क्या मदद करूँ?",
+  "en-IN": "Hello, I’m APNA’s AI assistant. How can I help?",
+};
+
+export const SAATHI_GOODBYE: Record<SupportedLocale, string> = {
+  "hi-IN": "दादी, अभी मैं चलता हूँ। जब मन हो, फिर से बात कीजिए।",
+  "en-IN": "I’ll stop here for now. I’m here whenever you want to talk.",
+};
+
+export const SAATHI_STATUS_LABELS = {
+  "hi-IN": {
+    connecting: "जुड़ रहा है…",
+    listening: "आप बोलिए, दादी",
+    thinking: "समझ रहा हूँ…",
+    responding: "अपना साथी बोल रहा है",
+    muted: "माइक बंद है",
+    stopping: "बंद हो रहा है…",
+    ended: "बातचीत समाप्त",
+  },
+  "en-IN": {
+    connecting: "Connecting…",
+    listening: "I’m listening",
+    thinking: "Understanding…",
+    responding: "APNA Saathi is speaking",
+    muted: "Microphone muted",
+    stopping: "Stopping…",
+    ended: "Conversation ended",
+  },
+} as const;
+
+/**
+ * Plays the short localized farewell once via browser speechSynthesis when
+ * available. Cancels cleanly via the returned cancel function. Never throws.
+ */
+export function speakGoodbyeOnce(
+  locale: SupportedLocale,
+  onDone: () => void
+): () => void {
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    clearTimeout(timer);
+    onDone();
+  };
+
+  const timer = setTimeout(finish, 5_000);
+
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+    finish();
+    return () => {
+      clearTimeout(timer);
+    };
+  }
+
+  try {
+    const synth = window.speechSynthesis;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(SAATHI_GOODBYE[locale]);
+    utter.lang = locale;
+    utter.rate = 0.96;
+    utter.onend = finish;
+    utter.onerror = finish;
+    synth.speak(utter);
+    return () => {
+      finished = true;
+      clearTimeout(timer);
+      try {
+        synth.cancel();
+      } catch {
+        // Ignore cancel errors
+      }
+    };
+  } catch {
+    finish();
+    return () => {
+      clearTimeout(timer);
+    };
+  }
+}

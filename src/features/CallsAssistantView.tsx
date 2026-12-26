@@ -72,6 +72,7 @@ interface CallsAssistantViewProps {
   onCancelCallsAudio?: () => void;
   onOpenSource: () => void;
   onBack?: () => void;
+  onGoHome?: () => void;
   onConfirmReminder: (reminder: CallReminder) => void;
   onRescheduleReminder: (reminderId: string, dueAtIso: string) => void;
   onCompleteReminder: (reminderId: string) => void;
@@ -121,6 +122,7 @@ export function CallsAssistantView({
   onCancelCallsAudio,
   onOpenSource,
   onBack,
+  onGoHome,
   onConfirmReminder,
   onRescheduleReminder,
   onCompleteReminder,
@@ -980,6 +982,10 @@ export function CallsAssistantView({
           setVoiceNotice(null);
           if (proposal.kind === "OPEN_MEMORIES") {
             onOpenYaadein();
+          } else if (proposal.kind === "GO_HOME") {
+            onGoHome?.();
+          } else if (proposal.kind === "GO_BACK") {
+            onBack?.();
           } else if (proposal.kind === "OPEN_CONVERSATION") {
             // Defer focus past BottomSheet cleanup so prevActive restore does not override it.
             window.setTimeout(() => {

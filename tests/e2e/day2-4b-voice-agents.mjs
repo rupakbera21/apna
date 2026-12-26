@@ -244,7 +244,7 @@ async function run() {
       window.__suppressTranscripts = true;
     });
     await simPage.getByRole("button", { name: /Start voice/i }).click();
-    await simPage.getByText(/Listening/i).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.getByText(/I’m listening|आप बोलिए, दादी|Listening/i).waitFor({ state: "visible", timeout: 8000 });
     await simPage.evaluate(() => {
       window.__lastFakeWs?.close(1011, "server error");
     });
@@ -341,7 +341,7 @@ async function run() {
     assert(afterStop.ended && afterStop.sockets === 0,
       `11b. Late signing after Stop leaves mic ended and zero sockets (got ${JSON.stringify(afterStop)})`);
     await startVoice.click();
-    await simPage.getByText(/Listening…/).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.getByText(/I’m listening|आप बोलिए, दादी|Listening…/i).waitFor({ state: "visible", timeout: 8000 });
     assert(await simPage.evaluate(() => window.__wsCount === 1), "11c. Explicit retry opens one socket");
     await simPage.getByRole("button", { name: "Stop", exact: true }).click();
     await startVoice.waitFor({ state: "visible" });

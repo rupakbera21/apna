@@ -1,10 +1,20 @@
 "use client";
 
+import type { SupportedLocale } from "./contracts";
+import {
+  SAATHI_CONNECT_TIMEOUT_SECONDS,
+  SAATHI_GREETINGS,
+  SAATHI_IDLE_TIMEOUT_MS,
+  SAATHI_LANGUAGE_NAME,
+  SAATHI_SAFETY_CAP_MS,
+  speakGoodbyeOnce,
+} from "./voice-saathi-constants";
+
 export const VOICE_RUNTIME_HEADER_NAME = "X-APNA-Voice-Request";
 export const VOICE_RUNTIME_HEADER_VALUE = "1";
-export const VOICE_IDLE_TIMEOUT_MS = 15_000;
-export const VOICE_MAX_SESSION_MS = 45_000;
-export const VOICE_CONNECT_TIMEOUT_SECONDS = 10;
+export const VOICE_IDLE_TIMEOUT_MS = SAATHI_IDLE_TIMEOUT_MS;
+export const VOICE_MAX_SESSION_MS = SAATHI_SAFETY_CAP_MS;
+export const VOICE_CONNECT_TIMEOUT_SECONDS = SAATHI_CONNECT_TIMEOUT_SECONDS;
 
 export type VoiceSessionStatus =
   | "idle"
@@ -35,8 +45,12 @@ export interface VoiceClientHandle {
 }
 
 interface StartVoiceOptions {
+  locale: SupportedLocale;
   onStatus: (status: VoiceSessionStatus) => void;
   onTranscript: (ev: VoiceTranscriptEvent) => void;
+  onAudioLevel?: (level: number, direction: "input" | "output") => void;
+  onIdleDeadlineChange?: (deadlineMs: number | null) => void;
+  onGoodbye?: () => void;
   onError: (code: VoiceErrorCode) => void;
   onEnd: () => void;
   isCurrent: () => boolean;
@@ -93,7 +107,28 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
   let stopPromise: Promise<void> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
+  let cancelGoodbye: (() => void) | null = null;
   let preAcquiredStream: MediaStream | null = null;
+  let smoothedLevel = 0;
+
+  const resetIdleWindow = () => {
+    if (stopped || cancelled) return;
+    if (idleTimer) clearTimeout(idleTimer);
+    const deadline = Date.now() + VOICE_IDLE_TIMEOUT_MS;
+    opts.onIdleDeadlineChange?.(deadline);
+    idleTimer = setTimeout(() => {
+      if (stopped || cancelled || !opts.isCurrent()) return;
+      void (async () => {
+        await cleanup(false);
+        if (!opts.isCurrent()) return;
+        opts.onGoodbye?.();
+        cancelGoodbye = speakGoodbyeOnce(opts.locale, () => {
+          cancelGoodbye = null;
+          if (opts.isCurrent()) opts.onEnd();
+        });
+      })();
+    }, VOICE_IDLE_TIMEOUT_MS);
+  };
   let activeAgent: {
     stop: () => Promise<void>;
     mute: () => void;
@@ -115,6 +150,8 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       clearInterval(activeAgent._apnaFlushInterval);
       activeAgent._apnaFlushInterval = null;
     }
+    opts.onIdleDeadlineChange?.(null);
+    opts.onAudioLevel?.(0, "input");
   };
 
   const stopAllStreams = () => {
@@ -126,10 +163,14 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     trackedStreams.clear();
   };
 
-  const cleanup = (): Promise<void> => {
+  const cleanup = (abortGoodbye = true): Promise<void> => {
     cancelled = true;
     captureReady = false;
     transportConnected = false;
+    if (abortGoodbye && cancelGoodbye) {
+      cancelGoodbye();
+      cancelGoodbye = null;
+    }
     clearTimers();
     stopAllStreams();
     if (stopPromise) return stopPromise;
@@ -290,13 +331,30 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         interaction_type: sdk.InteractionType.CALL,
         input_sample_rate: 16000,
         output_sample_rate: 16000,
+        initial_language_name: SAATHI_LANGUAGE_NAME[opts.locale] as never,
+        initial_bot_message: SAATHI_GREETINGS[opts.locale],
       },
       audioInterface,
+      audioLevelCallback: (level: { direction?: string; rms?: number }) => {
+        if (stopped || cancelled || !opts.isCurrent()) return;
+        const raw = Math.max(0, Math.min(1, Number(level?.rms ?? 0) * 3.2));
+        smoothedLevel = raw > smoothedLevel
+          ? smoothedLevel * 0.4 + raw * 0.6
+          : smoothedLevel * 0.85 + raw * 0.15;
+        opts.onAudioLevel?.(
+          smoothedLevel,
+          level?.direction === "output" ? "output" : "input"
+        );
+      },
       stateCallback: (state: string) => {
         if (stopped || cancelled || !opts.isCurrent()) return;
         if (state === sdk.AgentState.LISTENING) {
-          if (transportConnected && captureReady) opts.onStatus("listening");
-          else opts.onStatus("connecting");
+          if (transportConnected && captureReady) {
+            opts.onStatus("listening");
+            resetIdleWindow();
+          } else {
+            opts.onStatus("connecting");
+          }
         } else if (state === sdk.AgentState.SPEAKING) {
           opts.onStatus("responding");
         } else if (state === sdk.AgentState.CONNECTING) {
@@ -305,13 +363,10 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       },
       transcriptCallback: async (msg: { role: string; content: string }) => {
         if (stopped || cancelled || !opts.isCurrent() || !msg?.content?.trim()) return;
-        if (idleTimer) clearTimeout(idleTimer);
-        idleTimer = setTimeout(() => {
-          if (!stopped && !cancelled && opts.isCurrent()) {
-            void cleanup();
-            opts.onEnd();
-          }
-        }, VOICE_IDLE_TIMEOUT_MS);
+        // Only a genuine USER transcript resets the 60-second idle wait window.
+        if (msg.role === "user") {
+          resetIdleWindow();
+        }
         opts.onTranscript({
           role: msg.role === "user" ? "user" : "agent",
           content: msg.content.trim().slice(0, 240),
@@ -333,12 +388,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       }
     }, VOICE_MAX_SESSION_MS);
 
-    idleTimer = setTimeout(() => {
-      if (!stopped && !cancelled && opts.isCurrent()) {
-        void cleanup();
-        opts.onEnd();
-      }
-    }, VOICE_IDLE_TIMEOUT_MS);
+    resetIdleWindow();
 
     try {
       await agent.start();

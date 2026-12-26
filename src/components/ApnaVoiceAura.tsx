@@ -1,0 +1,226 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import type { VoiceSessionStatus } from "@/lib/voice-agent-client";
+
+interface ApnaVoiceAuraProps {
+  /** Normalized audio level from 0 (silence) to 1 (peak). */
+  volume: number;
+  /** Live session state controlling motion energy. */
+  state: VoiceSessionStatus;
+  /** Full hero Aura or compact in-app strip Aura. */
+  variant?: "full" | "compact";
+  className?: string;
+}
+
+interface ResolvedPalette {
+  aura: string;
+  glow: string;
+  surface: string;
+  stop: string;
+}
+
+function readPalette(el: HTMLElement | null): ResolvedPalette {
+  if (typeof window === "undefined" || !el) {
+    return { aura: "currentColor", glow: "currentColor", surface: "transparent", stop: "currentColor" };
+  }
+  const cs = window.getComputedStyle(el);
+  const pick = (prop: string, fallback: string) => cs.getPropertyValue(prop).trim() || fallback;
+  return {
+    aura: pick("--saathi-aura", pick("--primary", "#165846")),
+    glow: pick("--saathi-glow", pick("--sunlight", "#ffdb94")),
+    surface: pick("--saathi-surface", pick("--paper", "#fffaf1")),
+    stop: pick("--saathi-stop", pick("--record", "#b33c20")),
+  };
+}
+
+/**
+ * Theme-aware fluid Aura visualizer inspired by LiveKit's Agent Audio Visualizer Aura.
+ * - Pure local HTML5 Canvas renderer (zero LiveKit room, zero extra mic, zero deps).
+ * - Resolves APNA semantic CSS tokens (`--saathi-aura`, `--saathi-glow`, `--saathi-surface`)
+ *   and refreshes automatically via MutationObserver when theme tokens change —
+ *   NEVER calling getComputedStyle per frame.
+ * - Automatically falls back to a calm static SVG ring for `prefers-reduced-motion`
+ *   or when canvas 2D context is unavailable.
+ */
+export function ApnaVoiceAura({
+  volume,
+  state,
+  variant = "full",
+  className = "",
+}: ApnaVoiceAuraProps) {
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const volumeRef = useRef(0);
+  const stateRef = useRef<VoiceSessionStatus>(state);
+  const paletteRef = useRef<ResolvedPalette>(readPalette(null));
+  const [reducedMotion, setReducedMotion] = useState(false);
+
+  volumeRef.current = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0));
+  stateRef.current = state;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const sync = () => setReducedMotion(mq.matches);
+    sync();
+    mq.addEventListener?.("change", sync);
+    return () => mq.removeEventListener?.("change", sync);
+  }, []);
+
+  // Observe theme token changes without per-frame style reads
+  useEffect(() => {
+    const syncPalette = () => {
+      paletteRef.current = readPalette(hostRef.current);
+    };
+    syncPalette();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(syncPalette);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["style", "class", "data-theme"],
+    });
+    if (document.body) {
+      observer.observe(document.body, {
+        attributes: true,
+        attributeFilter: ["style", "class", "data-theme"],
+      });
+    }
+    return () => observer.disconnect();
+  }, []);
+
+  // Canvas animation loop (paused when reduced motion, hidden tab, or inactive)
+  useEffect(() => {
+    if (reducedMotion) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let rafId = 0;
+    let phase = 0;
+    let smoothVol = 0;
+
+    const draw = () => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const size = variant === "compact" ? 40 : 220;
+      if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
+        canvas.width = size * dpr;
+        canvas.height = size * dpr;
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, size, size);
+
+      const st = stateRef.current;
+      const targetVol = st === "muted" || st === "idle" || st === "stopping" ? 0 : volumeRef.current;
+      smoothVol = targetVol > smoothVol
+        ? smoothVol * 0.45 + targetVol * 0.55
+        : smoothVol * 0.88 + targetVol * 0.12;
+
+      const speed =
+        st === "responding" ? 0.048 : st === "listening" ? 0.032 : st === "connecting" ? 0.022 : 0.012;
+      phase += speed;
+
+      const cx = size / 2;
+      const cy = size / 2;
+      const baseR = size * (variant === "compact" ? 0.34 : 0.33);
+      const pulse = baseR * (0.04 + smoothVol * 0.24);
+      const pal = paletteRef.current;
+
+      // Soft outer glow halo
+      const outer = ctx.createRadialGradient(cx, cy, baseR * 0.25, cx, cy, baseR + pulse + size * 0.14);
+      outer.addColorStop(0, pal.glow);
+      outer.addColorStop(0.58, pal.aura);
+      outer.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = st === "muted" ? 0.22 : st === "responding" ? 0.55 : 0.42;
+      ctx.fillStyle = outer;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR + pulse + size * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Fluid asymmetric luminous blob edge
+      ctx.globalAlpha = st === "muted" ? 0.35 : 0.86;
+      ctx.fillStyle = pal.aura;
+      ctx.beginPath();
+      const steps = 48;
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * Math.PI * 2;
+        const wobble =
+          Math.sin(theta * 3 + phase) * (0.045 + smoothVol * 0.09) +
+          Math.cos(theta * 5 - phase * 1.3) * (0.028 + smoothVol * 0.055);
+        const r = baseR * (1 + wobble) + pulse * 0.45;
+        const x = cx + Math.cos(theta) * r;
+        const y = cy + Math.sin(theta) * r;
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      }
+      ctx.closePath();
+      ctx.fill();
+
+      // Translucent layered sunlight inner core
+      const inner = ctx.createRadialGradient(
+        cx - baseR * 0.18,
+        cy - baseR * 0.18,
+        baseR * 0.05,
+        cx,
+        cy,
+        baseR * 0.78
+      );
+      inner.addColorStop(0, pal.surface);
+      inner.addColorStop(0.55, pal.glow);
+      inner.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.globalAlpha = st === "muted" ? 0.2 : 0.62;
+      ctx.fillStyle = inner;
+      ctx.beginPath();
+      ctx.arc(cx, cy, baseR * (0.72 + smoothVol * 0.12), 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.globalAlpha = 1;
+      rafId = window.requestAnimationFrame(draw);
+    };
+
+    const onVisibility = () => {
+      if (!document.hidden && !rafId) rafId = window.requestAnimationFrame(draw);
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    rafId = window.requestAnimationFrame(draw);
+
+    return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, [reducedMotion, variant]);
+
+  const dim = variant === "compact" ? 40 : undefined;
+
+  return (
+    <div
+      ref={hostRef}
+      className={`apna-saathi-aura apna-saathi-aura--${variant} ${className}`}
+      data-aura-state={state}
+      aria-hidden="true"
+      style={
+        variant === "compact"
+          ? { width: dim, height: dim }
+          : { width: "clamp(156px, 54vw, 244px)", height: "clamp(156px, 54vw, 244px)" }
+      }
+    >
+      {reducedMotion ? (
+        <svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true">
+          <circle cx="60" cy="60" r="46" fill="var(--saathi-glow, var(--sunlight))" opacity="0.45" />
+          <circle cx="60" cy="60" r="34" fill="var(--saathi-aura, var(--primary))" opacity={state === "muted" ? 0.4 : 0.85} />
+          <circle cx="52" cy="52" r="14" fill="var(--saathi-surface, var(--paper))" opacity="0.6" />
+        </svg>
+      ) : (
+        <canvas
+          ref={canvasRef}
+          style={{ width: "100%", height: "100%", display: "block" }}
+        />
+      )}
+    </div>
+  );
+}

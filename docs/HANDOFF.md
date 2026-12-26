@@ -1,5 +1,35 @@
 # APNA — Session Handoff
 
+## Day 2.4C · APNA Saathi greeting overrides, 60s idle goodbye & theme-aware fluid Aura · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Implemented on `feature/day2-4b-voice-agents` from `337612f`. Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### What Shipped
+- **Greeting & 60s farewell constants (`src/lib/voice-saathi-constants.ts`, `src/lib/voice-agent-client.ts`):**
+  - Sends exact `initial_language_name` (`"Hindi"` / `"English"`) and `initial_bot_message` (`"नमस्ते, मैं अपना का एआई सहायक हूँ। क्या मदद करूँ?"` / `"Hello, I’m APNA’s AI assistant. How can I help?"`) into `new ConversationAgent({ config })`.
+  - Replaced 15s idle / 45s cap with **60s monotonic idle wait** (`SAATHI_IDLE_TIMEOUT_MS = 60_000`) reset *only* on genuine user transcripts, plus **110s safety cap** (`SAATHI_SAFETY_CAP_MS = 110_000`).
+  - On 60s expiry: immediately releases mic & provider session, displays localized farewell (`SAATHI_GOODBYE`), plays once via cancellable `speechSynthesis` when available (graceful silent text fallback if unavailable).
+- **Real `audioLevelCallback` & theme-aware fluid Aura (`src/components/ApnaVoiceAura.tsx`, `src/app/globals.css`, `src/features/VoiceGuideSheet.tsx`):**
+  - Zero-dependency local HTML5 Canvas fluid Aura inspired by LiveKit's Agent Audio Visualizer Aura (no LiveKit room, credentials, WebRTC, or extra mic).
+  - Resolves semantic CSS tokens (`--saathi-surface: var(--paper)`, `--saathi-aura: var(--primary)`, `--saathi-glow: var(--sunlight)`, `--saathi-ink: var(--ink)`, `--saathi-stop: var(--record)`) dynamically via `MutationObserver` (zero per-frame `getComputedStyle`).
+  - Ships calm SVG fallback for `prefers-reduced-motion` and pauses `requestAnimationFrame` when tab is hidden.
+- **Navigation intents & Dadi entry (`src/lib/voice-intent.ts`, `src/features/CallsAssistantView.tsx`, `src/features/ApnaApp.tsx`):**
+  - Added `GO_HOME`, `GO_BACK`, `"बस"`, and `"stop listening"` (stop always takes priority).
+  - Added prominent **`अपना साथी से बोलें`** button on Dadi Simple View even with zero incoming notes.
+  - Wired localized status labels (`"जुड़ रहा है…"`, `"आप बोलिए, दादी"`, `"अपना साथी बोल रहा है"`, `"माइक बंद है"`, `"बातचीत समाप्त"`).
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 202/202 tests PASS**
+- Clean offline flag-OFF build (`255 kB` First Load JS, **+3 kB** over `252 kB` baseline): **PASS**
+- `day2-4b-voice-agents.mjs` (`1`–`12` incl. `11b` late signing & `11c` retry): **ALL PASS**
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+
+### Owner Prerequisites Before Live Paid Test
+- Set `SARVAM_VOICE_APP_ID` to the Samvaad agent's `app_id` (and optional `SARVAM_VOICE_AGENT_VERSION` to a committed numeric version).
+- Ensure provider max call duration allows greeting + 60s idle wait + wrap-up (a 1-minute hard cap is too short).
+- **Status:** **Implementation ready, live proof pending.** Keep PR #7 in draft.
+
 ## Day 2.4B.2 · Remote-close teardown, pre-acquired mic, empty draft picker & focus restore · 26 December 2026 IST · feature/day2-4b-voice-agents
 
 Review follow-up on draft PR #7 (`5d81358`). Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.

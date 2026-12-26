@@ -1910,6 +1910,15 @@ export function ApnaApp() {
           : "अभी कोई संदेश नहीं है।"}
       </p>
 
+      <button
+        type="button"
+        className="apna-simple-btn outline apna-hindi"
+        onClick={() => navigateTo("calls", "forward")}
+      >
+        <Mic size={20} />
+        <span>अपना साथी से बोलें</span>
+      </button>
+
       {(() => {
         const vr = selectViewerReminders(reminders, activeActor);
         if (vr.active.length === 0 && !incoming) return null;
@@ -2116,6 +2125,7 @@ export function ApnaApp() {
           }
         }}
         onBack={activeActor === "dadi" ? () => navigateTo("dadi-home", "back") : undefined}
+        onGoHome={() => navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "tab")}
         onOpenSource={() => {
           if (!resolvedSource) return;
           if (resolvedSource.sourceKind === "memory") {

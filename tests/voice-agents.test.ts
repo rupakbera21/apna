@@ -9,6 +9,13 @@ import {
 import { POST as readinessPost } from "@/app/api/assistant/voice-session/route";
 import { GET as runtimeGet } from "@/app/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url/route";
 import { resolveVoiceIntent } from "@/lib/voice-intent";
+import {
+  SAATHI_GOODBYE,
+  SAATHI_GREETINGS,
+  SAATHI_IDLE_TIMEOUT_MS,
+  SAATHI_LANGUAGE_NAME,
+  SAATHI_SAFETY_CAP_MS,
+} from "@/lib/voice-saathi-constants";
 import { SHARMA_MEMBERS } from "@/lib/sample-data";
 
 const require = createRequire(import.meta.url);
@@ -276,5 +283,21 @@ describe("Deterministic voice intent resolver", () => {
     expect(resolveVoiceIntent({ utterance: "don't remind me to call Dadi", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("STOP");
     expect(resolveVoiceIntent({ utterance: "Remind me to call Dadi tomorrow if I can", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
     expect(resolveVoiceIntent({ utterance: "Open my memories and remind me to call Dadi", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
+  });
+
+  it("supports GO_HOME, GO_BACK, Hindi stop words, and exact Saathi greeting/60s constants", () => {
+    expect(SAATHI_LANGUAGE_NAME["hi-IN"]).toBe("Hindi");
+    expect(SAATHI_LANGUAGE_NAME["en-IN"]).toBe("English");
+    expect(SAATHI_GREETINGS["hi-IN"]).toBe("नमस्ते, मैं अपना का एआई सहायक हूँ। क्या मदद करूँ?");
+    expect(SAATHI_GREETINGS["en-IN"]).toBe("Hello, I’m APNA’s AI assistant. How can I help?");
+    expect(SAATHI_GOODBYE["hi-IN"]).toBe("दादी, अभी मैं चलता हूँ। जब मन हो, फिर से बात कीजिए।");
+    expect(SAATHI_IDLE_TIMEOUT_MS).toBe(60_000);
+    expect(SAATHI_SAFETY_CAP_MS).toBe(110_000);
+
+    expect(resolveVoiceIntent({ utterance: "घर चलो", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("GO_HOME");
+    expect(resolveVoiceIntent({ utterance: "Go home", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("GO_HOME");
+    expect(resolveVoiceIntent({ utterance: "वापस चलो", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("GO_BACK");
+    expect(resolveVoiceIntent({ utterance: "बस", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("STOP");
+    expect(resolveVoiceIntent({ utterance: "stop listening", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("STOP");
   });
 });

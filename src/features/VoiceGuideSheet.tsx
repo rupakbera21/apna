@@ -9,6 +9,11 @@ import {
   type VoiceClientHandle,
   type VoiceSessionStatus,
 } from "@/lib/voice-agent-client";
+import {
+  SAATHI_GOODBYE,
+  SAATHI_STATUS_LABELS,
+} from "@/lib/voice-saathi-constants";
+import { ApnaVoiceAura } from "@/components/ApnaVoiceAura";
 import { BottomSheet } from "@/components/BottomSheet";
 
 interface VoiceGuideSheetProps {
@@ -41,9 +46,12 @@ export function VoiceGuideSheet({
   onExecuteProposal,
 }: VoiceGuideSheetProps) {
   const hindi = locale === "hi-IN";
+  const labels = SAATHI_STATUS_LABELS[locale];
   const [readiness, setReadiness] = useState<"checking" | "enabled" | "disabled">("checking");
   const [status, setStatus] = useState<VoiceSessionStatus>("idle");
   const [muted, setMuted] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [goodbyeText, setGoodbyeText] = useState<string | null>(null);
   const [lastUserCaption, setLastUserCaption] = useState("");
   const [lastUserCapturedAt, setLastUserCapturedAt] = useState<number | null>(null);
   const [lastAgentCaption, setLastAgentCaption] = useState("");
@@ -60,12 +68,14 @@ export function VoiceGuideSheet({
     const h = handleRef.current;
     handleRef.current = null;
     setMuted(false);
+    setAudioLevel(0);
     if (!keepReview) {
       setLastUserCaption("");
       setLastUserCapturedAt(null);
       setLastAgentCaption("");
       setProposal(null);
       setErrorMsg(null);
+      setGoodbyeText(null);
     }
     if (h) {
       if (!keepReview) setStatus("stopping");
@@ -76,7 +86,6 @@ export function VoiceGuideSheet({
     }
   };
 
-  // Explicit readiness check on sheet open (ZERO upstream fetch, ZERO mic, ZERO spend)
   useEffect(() => {
     if (!open) {
       void stopAndClear(false);
@@ -134,16 +143,28 @@ export function VoiceGuideSheet({
 
     const gen = ++sessionGenRef.current;
     setErrorMsg(null);
+    setGoodbyeText(null);
     setLastUserCaption("");
     setLastUserCapturedAt(null);
     setLastAgentCaption("");
     setProposal(null);
+    setAudioLevel(0);
     setStatus("connecting");
 
     const h = createVoiceAgentSession({
+      locale,
       isCurrent: () => sessionGenRef.current === gen,
       onStatus: (next) => {
         if (sessionGenRef.current === gen) setStatus(next);
+      },
+      onAudioLevel: (lvl) => {
+        if (sessionGenRef.current === gen) setAudioLevel(lvl);
+      },
+      onGoodbye: () => {
+        if (sessionGenRef.current === gen) {
+          setGoodbyeText(SAATHI_GOODBYE[locale]);
+          setAudioLevel(0);
+        }
       },
       onTranscript: (ev) => {
         if (sessionGenRef.current !== gen) return;
@@ -158,6 +179,7 @@ export function VoiceGuideSheet({
         if (sessionGenRef.current !== gen) return;
         startingRef.current = false;
         handleRef.current = null;
+        setAudioLevel(0);
         setStatus("error");
         const map: Record<string, string> = hindi
           ? {
@@ -182,6 +204,7 @@ export function VoiceGuideSheet({
         if (sessionGenRef.current === gen) {
           startingRef.current = false;
           handleRef.current = null;
+          setAudioLevel(0);
           setStatus("idle");
         }
       },
@@ -213,10 +236,21 @@ export function VoiceGuideSheet({
     status === "stopping";
   const captureActive = status === "listening" || status === "responding" || status === "muted";
 
+  const statusText =
+    status === "stopping"
+      ? labels.stopping
+      : status === "connecting"
+        ? labels.connecting
+        : status === "responding"
+          ? labels.responding
+          : status === "muted"
+            ? labels.muted
+            : labels.listening;
+
   return (
     <BottomSheet
       open={open}
-      title={hindi ? "APNA से बोलें (गाइड)" : "APNA voice guide"}
+      title={hindi ? "अपना साथी" : "APNA Saathi"}
       onClose={() => {
         void stopAndClear(false);
         onClose();
@@ -229,12 +263,20 @@ export function VoiceGuideSheet({
             : "Live Voice Agents are not configured on this server yet. Use the direct tap shortcuts below."}
         </p>
       ) : (
-        <div style={{ display: "grid", gap: "10px" }}>
-          <p className="apna-muted" style={{ fontSize: "13px", margin: 0 }}>
+        <div style={{ display: "grid", gap: "12px", justifyItems: "center" }}>
+          <ApnaVoiceAura volume={audioLevel} state={status} variant="full" />
+
+          <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>
             {hindi
               ? "आवाज़ और बातचीत का टेक्स्ट Sarvam AI के पास रह सकता है। सिर्फ़ डेमो की बातें बोलें। उदाहरण: “मेरी यादें खोलो”।"
               : "APNA uses Sarvam AI for voice. Audio and transcripts may be stored by Sarvam. Use demo details only. Try: “Open my memories”."}
           </p>
+
+          {goodbyeText && (
+            <div className="apna-callout" role="status" style={{ width: "100%", textAlign: "center" }}>
+              <p style={{ margin: 0, fontSize: "14.5px", fontWeight: 600 }}>{goodbyeText}</p>
+            </div>
+          )}
 
           {(status === "idle" || status === "error") && (
             <button
@@ -248,26 +290,18 @@ export function VoiceGuideSheet({
           )}
 
           {active && (
-            <div className="apna-callout" style={{ display: "grid", gap: "8px" }}>
-              <strong style={{ fontSize: "13.5px" }}>
-                {status === "stopping"
-                  ? hindi ? "बंद हो रहा है…" : "Stopping…"
-                  : status === "connecting"
-                    ? hindi ? "जुड़ रहा है…" : "Connecting…"
-                    : status === "responding"
-                      ? hindi ? "APNA बोल रहा है…" : "APNA is replying…"
-                      : status === "muted"
-                        ? hindi ? "माइक बंद है" : "Muted"
-                        : hindi ? "सुन रहा है…" : "Listening…"}
+            <div className="apna-callout" style={{ width: "100%", display: "grid", gap: "8px" }}>
+              <strong role="status" aria-live="polite" style={{ fontSize: "14.5px" }}>
+                {statusText}
               </strong>
               {lastUserCaption && (
-                <p style={{ margin: 0, fontSize: "13px" }}>
+                <p style={{ margin: 0, fontSize: "13.5px" }}>
                   <strong>{hindi ? "आप: " : "You: "}</strong>
                   {lastUserCaption}
                 </p>
               )}
               {lastAgentCaption && (
-                <p style={{ margin: 0, fontSize: "13px" }}>
+                <p style={{ margin: 0, fontSize: "13.5px" }}>
                   <strong>APNA: </strong>
                   {lastAgentCaption}
                 </p>
@@ -277,7 +311,7 @@ export function VoiceGuideSheet({
                   type="button"
                   className="apna-btn-secondary"
                   disabled={!captureActive}
-                  style={{ width: "auto", minHeight: "44px", padding: "0 12px" }}
+                  style={{ width: "auto", minHeight: "48px", padding: "0 14px" }}
                   onClick={() => {
                     const next = !muted;
                     setMuted(next);
@@ -291,7 +325,7 @@ export function VoiceGuideSheet({
                   type="button"
                   className="apna-btn-primary"
                   disabled={!lastUserCaption.trim() || status === "stopping"}
-                  style={{ width: "auto", minHeight: "44px", padding: "0 12px" }}
+                  style={{ width: "auto", minHeight: "48px", padding: "0 14px" }}
                   onClick={() => void handleFinishAndReview()}
                 >
                   <Check size={16} />
@@ -300,6 +334,7 @@ export function VoiceGuideSheet({
                 <button
                   type="button"
                   className="apna-btn-danger-link"
+                  style={{ minHeight: "48px" }}
                   disabled={status === "stopping"}
                   onClick={() => void stopAndClear(false)}
                 >
@@ -311,8 +346,8 @@ export function VoiceGuideSheet({
           )}
 
           {status === "review" && proposal && (
-            <div className="apna-callout" style={{ display: "grid", gap: "8px" }}>
-              <p style={{ margin: 0, fontSize: "13.5px", fontWeight: 600 }}>{proposal.message}</p>
+            <div className="apna-callout" style={{ width: "100%", display: "grid", gap: "8px" }}>
+              <p style={{ margin: 0, fontSize: "14px", fontWeight: 600 }}>{proposal.message}</p>
               {proposal.kind !== "NONE" && proposal.kind !== "STOP" && proposal.kind !== "CLARIFY" && (
                 <button
                   type="button"
@@ -331,7 +366,11 @@ export function VoiceGuideSheet({
                         ? hindi ? "ख़बर सुनें" : "Play update"
                         : proposal.kind === "OPEN_CONVERSATION"
                           ? hindi ? "अधूरी बात खोलें" : "Open conversation"
-                          : hindi ? "रिमाइंडर देखें" : "Review reminder"}
+                          : proposal.kind === "GO_HOME"
+                            ? hindi ? "घर चलें" : "Go home"
+                            : proposal.kind === "GO_BACK"
+                              ? hindi ? "वापस चलें" : "Go back"
+                              : hindi ? "रिमाइंडर देखें" : "Review reminder"}
                   </span>
                 </button>
               )}

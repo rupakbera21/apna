@@ -7,6 +7,8 @@ export type VoiceActionKind =
   | "PLAY_UPDATE"
   | "OPEN_CONVERSATION"
   | "DRAFT_REMINDER"
+  | "GO_HOME"
+  | "GO_BACK"
   | "STOP"
   | "CLARIFY"
   | "NONE";
@@ -69,11 +71,11 @@ export function resolveVoiceIntent(options: {
     };
   }
 
-  // Stop / cancel always wins
-  if (/^(?:stop|cancel|never mind|रुको|बंद करो|रद्द करो|छोड़ो)[.!।?]*$/i.test(lower)) {
+  // Stop / cancel always wins over every other command
+  if (/^(?:stop|stop listening|cancel|never mind|रुको|बस|बंद करो|रद्द करो|छोड़ो)[.!।?]*$/i.test(lower)) {
     return {
       kind: "STOP",
-      message: hi ? "ठीक है, रुक गए।" : "Okay, cancelled.",
+      message: hi ? "ठीक है, रुक गए।" : "Okay, stopped.",
     };
   }
 
@@ -116,13 +118,42 @@ export function resolveVoiceIntent(options: {
     /\b(remind me|set a reminder|reminder to call)\b/i.test(lower) ||
     /याद\s*दिला/.test(raw);
 
-  const matchedIntents = [wantsMemories, wantsPlayUpdate, wantsConversation, wantsReminder].filter(Boolean).length;
+  const wantsGoHome =
+    /\b(go home|open home|ghar chalo|ghar jao)\b/i.test(lower) ||
+    /घर\s*(?:चलो|जाओ|खोलो|ले चलो)/.test(raw);
+
+  const wantsGoBack =
+    /\b(go back|back|peeche|wapas chalo|vapas chalo)\b/i.test(lower) ||
+    /(?:वापस|पीछे)\s*(?:चलो|जाओ)?/.test(raw);
+
+  const matchedIntents = [
+    wantsMemories,
+    wantsPlayUpdate,
+    wantsConversation,
+    wantsReminder,
+    wantsGoHome,
+    wantsGoBack,
+  ].filter(Boolean).length;
   if (matchedIntents > 1) {
     return {
       kind: "CLARIFY",
       message: hi
         ? "एक समय में एक काम बताइए — यादें खोलें, ख़बर सुनें, या रिमाइंडर बनाएँ।"
         : "Please pick one action at a time — open memories, play an update, or draft a reminder.",
+    };
+  }
+
+  if (wantsGoHome) {
+    return {
+      kind: "GO_HOME",
+      message: hi ? "घर पर जा रहे हैं।" : "Going home.",
+    };
+  }
+
+  if (wantsGoBack) {
+    return {
+      kind: "GO_BACK",
+      message: hi ? "वापस जा रहे हैं।" : "Going back.",
     };
   }
 

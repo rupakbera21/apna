@@ -402,12 +402,19 @@ export function ApnaApp() {
   const isPrivateModeNow = Boolean(
     privateFamily.enabled && privateFamily.family && privateFamily.session
   );
+  const syncedSincePrivateSelection =
+    privateFamily.inboxSyncVersion > selectedPrivateSyncVersion;
   const resolvedClipNoteId = isPrivateModeNow
     ? (() => {
-        const candidate = selectedPrivateNoteId
-          ? (privateFamily.notes.find((n) => n.id === selectedPrivateNoteId) ??
-              (selectedPrivateNote?.id === selectedPrivateNoteId ? selectedPrivateNote : null))
-          : null;
+        if (!selectedPrivateNoteId) return undefined;
+        const inInbox = privateFamily.notes.find((n) => n.id === selectedPrivateNoteId);
+        const candidate =
+          inInbox ??
+          (syncedSincePrivateSelection
+            ? null
+            : selectedPrivateNote?.id === selectedPrivateNoteId
+              ? selectedPrivateNote
+              : null);
         return candidate?.audio_object_path ? candidate.id : undefined;
       })()
     : edition.sourceIds[0];
@@ -767,10 +774,11 @@ export function ApnaApp() {
       return;
     }
     if (lockedParentId) {
-      const parentExists =
-        privateFamily.notes.some((n) => n.id === lockedParentId) ||
+      const parentInInbox = privateFamily.notes.some((n) => n.id === lockedParentId);
+      const parentFreshOptimistic =
+        privateFamily.inboxSyncVersion <= selectedPrivateSyncVersion &&
         selectedPrivateNote?.id === lockedParentId;
-      if (!parentExists) {
+      if (!parentInInbox && !parentFreshOptimistic) {
         setToastMsg("This update is no longer available to reply to.");
         return;
       }
@@ -946,6 +954,9 @@ export function ApnaApp() {
   // Reconcile selected private note against authoritative inbox refreshes.
   // Skips transient network failures (inboxSyncVersion does not advance)
   // and keeps freshly sent optimistic notes until a newer sync completes.
+  // Evicts immediately when a newer successful page omits the selected note —
+  // even on a full 50-note page, since a full page cannot prove whether a
+  // missing note was withdrawn or simply paged out.
   useEffect(() => {
     if (!isPrivateMode || !selectedPrivateNoteId) return;
     if (privateFamily.inboxSyncVersion <= selectedPrivateSyncVersion) return;
@@ -957,17 +968,19 @@ export function ApnaApp() {
       return;
     }
 
-    if (!privateFamily.inboxHasMore) {
-      evictPrivateNoteState(selectedPrivateNoteId);
-      if (screen === "radio") {
-        setScreen("ghar");
-      }
-      setToastMsg(
-        activeDisplayLocale === "hi-IN"
+    evictPrivateNoteState(selectedPrivateNoteId);
+    if (screen === "radio") {
+      setScreen("ghar");
+    }
+    setToastMsg(
+      privateFamily.inboxHasMore
+        ? activeDisplayLocale === "hi-IN"
+          ? "ताज़ा करने पर यह संदेश अभी सूची में नहीं दिखा। इनबॉक्स से फिर चुनें।"
+          : "Selection cleared after refresh. Open an update from your inbox."
+        : activeDisplayLocale === "hi-IN"
           ? "यह संदेश अब उपलब्ध नहीं है।"
           : "This update is no longer available."
-      );
-    }
+    );
   }, [
     isPrivateMode,
     selectedPrivateNoteId,
@@ -985,8 +998,14 @@ export function ApnaApp() {
     if (!selectedPrivateNoteId) return null;
     const inInbox = privateFamily.notes.find((n) => n.id === selectedPrivateNoteId);
     const syncedSinceSelection =
-      privateFamily.inboxSyncVersion > selectedPrivateSyncVersion && !privateFamily.inboxHasMore;
-    const candidate = inInbox ?? (syncedSinceSelection ? null : (selectedPrivateNote?.id === selectedPrivateNoteId ? selectedPrivateNote : null));
+      privateFamily.inboxSyncVersion > selectedPrivateSyncVersion;
+    const candidate =
+      inInbox ??
+      (syncedSinceSelection
+        ? null
+        : selectedPrivateNote?.id === selectedPrivateNoteId
+          ? selectedPrivateNote
+          : null);
     if (!candidate) return null;
     if (
       !isAuthorisedPrivateNote(

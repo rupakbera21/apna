@@ -1,5 +1,21 @@
 # APNA — Session Handoff
 
+## Day 2.2I · Full 50-note page eviction & deterministic expiry test · 26 December 2026 IST · feature/day2-family-sync
+
+Fixes the 50-note boundary edge case found on `c3c08ba`. Demo mode, V4 layout, sender UUID routing, and all five Sarvam integrations remain unchanged. No merge, hosted SQL, or production flag change performed.
+
+- **Full-page eviction (`src/features/ApnaApp.tsx`):** Removed the `!privateFamily.inboxHasMore` guard from selected-note reconciliation and removed stale `selectedPrivateNote` fallbacks in `activePrivateNote`, `resolvedClipNoteId`, and `handleSharePrivate` reply-parent validation once a newer successful `GET /api/family/notes` completes (`inboxSyncVersion > selectedPrivateSyncVersion`). When omitted on a full 50-note page, the app clears the selection immediately with neutral copy (does not falsely claim withdrawal). Transient network failures and freshly sent optimistic notes remain safe.
+- **Deterministic `expiry` + `49`/`50` regressions (`tests/e2e/day2-2h-regressions.mjs`):** `expiry` now establishes the household first, triggers a later 401 refresh held open via a Promise gate until after sign-out, releases it, verifies `localStorage` remains `null`, and reloads without reinjecting. Added `page-limit-49` and `page-limit-50` browser checks verifying hero/inbox clear, CTA reset, and no cached Hindi radio reopen.
+- **Verification:**
+  - `npm run typecheck`: PASS (0 errors)
+  - `npm run lint`: PASS (0 errors, 0 warnings)
+  - `npm run test`: PASS (**11 files, 154/154 tests**)
+  - `git diff --check`: PASS
+  - Clean builds: flag-ON (`224 kB` first load JS) and flag-OFF both PASS
+  - `node tests/e2e/day2-2g-receiver.mjs`: **Checks 1–7 ALL PASS** (`currentTime=0.62s`)
+  - `node tests/e2e/day2-2h-regressions.mjs`: **`expiry`, `withdraw`, `withdraw-207`, `page-limit-49`, `page-limit-50` ALL PASS**
+- **Remaining live activation items (separate from local mocks):** Real multi-context Supabase + Email OTP + WebSocket QA, `20261226000004_limit_family_table_grants.sql` + migration-history reconciliation, and physical phone handset QA.
+
 ## Day 2.2H · Pending refresh race & removed-note reconciliation · 26 December 2026 IST · feature/day2-family-sync
 
 Follow-up fixes for the two reproducible client-state issues found on `730bdd2`. Demo mode, V4 layout, sender UUID routing, and all five Sarvam integrations remain unchanged. No merge, hosted SQL, or production flag change performed.

@@ -82,14 +82,17 @@ async function testExpiry(browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
 
-  let refreshStarted = false;
+  let force401 = false;
+  let refreshStartedResolve;
+  const refreshStarted = new Promise((res) => { refreshStartedResolve = res; });
+  let releaseRefresh;
+  const refreshGate = new Promise((res) => { releaseRefresh = res; });
   let refreshCompleted = false;
   let refreshAborted = false;
 
   await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
   await page.route("**/api/family", (r) => {
-    const auth = r.request().headers()["authorization"] || "";
-    if (auth.includes("expired-jwt")) {
+    if (force401) {
       return r.fulfill({ status: 401, json: { error: "expired" } });
     }
     return r.fulfill({
@@ -100,15 +103,14 @@ async function testExpiry(browser) {
     });
   });
   await page.route("**/api/family/notes", (r) => {
-    const auth = r.request().headers()["authorization"] || "";
-    if (auth.includes("expired-jwt")) {
+    if (force401) {
       return r.fulfill({ status: 401, json: { error: "expired" } });
     }
     return r.fulfill({ json: { notes: [TRAIN_NOTE] } });
   });
   await page.route("**/api/family/auth/refresh", async (r) => {
-    refreshStarted = true;
-    await new Promise((res) => setTimeout(res, 900));
+    refreshStartedResolve(true);
+    await refreshGate;
     try {
       await r.fulfill({
         json: {
@@ -134,7 +136,7 @@ async function testExpiry(browser) {
         localStorage.setItem(
           "apna-private-session-v1",
           JSON.stringify({
-            accessToken: "expired-jwt",
+            accessToken: "initial-valid-jwt",
             refreshToken: "old-refresh-token",
             userId,
             email: "dadi@fixture.local",
@@ -148,9 +150,14 @@ async function testExpiry(browser) {
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
   await page.waitForTimeout(1600);
   await page.waitForSelector('text="Fixture Home"', { timeout: 5000 });
-  assert(refreshStarted, "expiry: refresh request started on 401");
 
-  // Sign out WHILE refresh is still pending
+  // NOW simulate token expiry on a later refresh and HOLD the refresh response open
+  force401 = true;
+  await page.getByRole("button", { name: "Refresh family updates" }).click();
+  await refreshStarted;
+  assert(true, "expiry: refresh request started on 401 and held open");
+
+  // Sign out WHILE refresh is deterministically held open
   await page.getByRole("button", { name: "Open family settings" }).click();
   await page.waitForTimeout(200);
   await page.getByRole("button", { name: /Sign out/i }).click();
@@ -159,8 +166,9 @@ async function testExpiry(browser) {
   const afterLogoutStored = await page.evaluate(() => localStorage.getItem("apna-private-session-v1"));
   assert(afterLogoutStored === null, "expiry: localStorage cleared immediately on sign-out");
 
-  // Wait long enough for the delayed refresh to finish (or be aborted)
-  await page.waitForTimeout(1100);
+  // Release the held refresh response AFTER local logout completed
+  releaseRefresh();
+  await page.waitForTimeout(400);
   const afterDelayedRefresh = await page.evaluate(() => localStorage.getItem("apna-private-session-v1"));
   assert(
     afterDelayedRefresh === null,
@@ -355,6 +363,141 @@ async function testWithdraw207(browser) {
   await context.close();
 }
 
+function makeOlderNotes(count) {
+  const baseMs = Date.now() - 60_000;
+  return Array.from({ length: count }, (_, idx) => ({
+    id: `66666666-6666-4666-8666-${String(idx + 1).padStart(12, "0")}`,
+    family_id: FAMILY_ID,
+    sender_id: ROHAN_ID,
+    recipient_id: DADI_ID,
+    transcript: `Older family update ${idx + 1}`,
+    original_transcript: `Older family update ${idx + 1}`,
+    edited: false,
+    refined: false,
+    source_locale: "en-IN",
+    source_type: "typed",
+    duration_sec: 0,
+    audio_object_path: null,
+    audio_mime_type: null,
+    parent_note_id: null,
+    client_request_id: `req-old-${idx + 1}`,
+    read_at: new Date(baseMs - idx * 60_000).toISOString(),
+    created_at: new Date(baseMs - idx * 60_000).toISOString(),
+  }));
+}
+
+async function testPageLimit(browser, remainingCount) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+
+  const olderNotes = makeOlderNotes(50);
+  let notesResponse = [TRAIN_NOTE, ...olderNotes.slice(0, 49)];
+
+  await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
+  await page.route("**/api/family", (r) =>
+    r.fulfill({
+      json: {
+        family: { id: FAMILY_ID, name: "Fixture Home", created_by: ROHAN_ID },
+        members: MEMBERS,
+      },
+    })
+  );
+  await page.route("**/api/family/notes", (r) => r.fulfill({ json: { notes: notesResponse } }));
+  await page.route(`**/api/family/notes/${TRAIN_NOTE_ID}/read`, (r) => r.fulfill({ json: { ok: true } }));
+  await page.route(`**/api/family/notes/${TRAIN_NOTE_ID}/audio`, (r) =>
+    r.fulfill({ status: 404, json: { error: "not found" } })
+  );
+  await page.route("**/api/edition", (r) => {
+    const body = JSON.parse(r.request().postData() || "{}");
+    const isHi = body.targetLanguage === "hi-IN";
+    return r.fulfill({
+      json: {
+        id: `ed-${body.targetLanguage}`,
+        familyId: body.familyId,
+        headline: isHi ? "ट्रेन देर से है" : "Private train update",
+        spokenScript: isHi
+          ? "रोहन ने बताया कि उनकी ट्रेन देर से चल रही है।"
+          : "The train is late.",
+        speaker: "Rohan",
+        speakerId: "rohan",
+        certainty: "confirmed",
+        sourceIds: [TRAIN_NOTE_ID],
+        sourceRevisions: [TRAIN_NOTE_ID],
+        languageCode: body.targetLanguage,
+        createdAt: new Date().toISOString(),
+        isLiveModel: true,
+        modelId: isHi ? "mayura:v1" : "sarvam-105b",
+        isLiveAudio: false,
+      },
+    });
+  });
+
+  await page.addInitScript(
+    ({ userId }) => {
+      localStorage.setItem(
+        "apna-private-session-v1",
+        JSON.stringify({
+          accessToken: "fixture-jwt-dadi",
+          refreshToken: null,
+          userId,
+          email: "dadi@fixture.local",
+        })
+      );
+    },
+    { userId: DADI_ID }
+  );
+
+  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.waitForTimeout(1600);
+  await page.waitForSelector('text="Fixture Home"', { timeout: 5000 });
+
+  // Receiver opens the newest note and caches Hindi edition
+  await page.getByText("Dadi, the train is late.").first().click();
+  await page.waitForTimeout(500);
+  const radioText = await page.innerText("body");
+  assert(radioText.includes("ट्रेन देर से चल रही है"), `page-limit-${remainingCount}: opened private Hindi radio`);
+
+  // Go back to Ghar
+  await page.getByRole("button", { name: "Back to Ghar" }).click();
+  await page.waitForTimeout(300);
+
+  // Refresh returns remainingCount older notes WITHOUT TRAIN_NOTE
+  notesResponse = olderNotes.slice(0, remainingCount);
+  await page.getByRole("button", { name: "Refresh family updates" }).click();
+  await page.waitForTimeout(500);
+
+  const gharAfter = await page.innerText("body");
+  assert(
+    !gharAfter.includes("Dadi, the train is late."),
+    `page-limit-${remainingCount}: omitted note cleared from Ghar hero & inbox`
+  );
+  assert(
+    !gharAfter.includes("ट्रेन देर से"),
+    `page-limit-${remainingCount}: omitted Hindi headline cleared from Ghar hero`
+  );
+  assert(
+    gharAfter.includes("संदेश रिकॉर्ड करें"),
+    `page-limit-${remainingCount}: hero CTA reset to Record update`
+  );
+  if (remainingCount === 50) {
+    assert(
+      !gharAfter.includes("withdrawn"),
+      "page-limit-50: does NOT falsely claim note was withdrawn on full page"
+    );
+  }
+
+  // Hero button must NOT reopen cached Hindi radio
+  await page.getByRole("button", { name: /Record your first private family update/i }).click();
+  await page.waitForTimeout(300);
+  const afterHeroTap = await page.innerText("body");
+  assert(
+    !afterHeroTap.includes("ट्रेन देर से चल रही है"),
+    `page-limit-${remainingCount}: hero CTA does NOT reopen omitted cached radio`
+  );
+
+  await context.close();
+}
+
 async function run() {
   const browser = await chromium.launch({
     headless: true,
@@ -364,7 +507,9 @@ async function run() {
     await testExpiry(browser);
     await testWithdraw(browser);
     await testWithdraw207(browser);
-    console.log("\n=== ALL DAY 2.2H PLAYWRIGHT REGRESSIONS PASSED ===");
+    await testPageLimit(browser, 49);
+    await testPageLimit(browser, 50);
+    console.log("\n=== ALL DAY 2.2H/2.2I PLAYWRIGHT REGRESSIONS PASSED ===");
   } finally {
     await browser.close();
   }

@@ -1808,8 +1808,12 @@ a {
   }
 }
 
-/* Semantic APNA Saathi theme aliases (inherit future family/festival themes automatically) */
-:root {
+/* Semantic APNA Saathi theme aliases (re-evaluate at active scope so overrides on main/.apna-shell propagate) */
+:root,
+main,
+.apna-shell,
+.apna-sheet-backdrop,
+.apna-saathi-strip {
   --saathi-surface: var(--paper);
   --saathi-aura: var(--primary);
   --saathi-glow: var(--sunlight);

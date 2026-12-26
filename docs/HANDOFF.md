@@ -1,5 +1,38 @@
 # APNA — Session Handoff
 
+## Day 2.4C.2 · Compact lifecycle, mute gating, turn buffer, GO_BACK history & scoped Aura theme · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Implemented on `feature/day2-4b-voice-agents` from `af0d51a`. Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### What Shipped
+- **P0.1 Permanent owner lifecycle listeners (`src/features/VoiceGuideSheet.tsx`, `src/features/ApnaApp.tsx`):**
+  - Separated open-dependent readiness check from `visibilitychange` (`document.hidden`), `pagehide`, and unmount teardown listeners so minimizing the sheet never detaches exit protection.
+  - Also stops active Saathi sessions immediately on `record` navigation, `changeActor`, `resetPrivateToDemo`, and `confirmResetSampleData`.
+- **P0.3 Synchronous mute gate & P0.4 turn buffer (`src/lib/voice-agent-client.ts`, `src/features/VoiceGuideSheet.tsx`):**
+  - Added synchronous `isMuted` / `mutedRef` gating before transcript forwarding, idle timer resets, or audio-level emission; `LISTENING` state updates never auto-unmute.
+  - Added a 250ms buffered turn window for reversible navigation so immediate negation corrections (e.g. `"मेरी यादें खोलो"` → `"यादें मत खोलो"`) cancel cleanly while explicit `STOP` wins immediately.
+- **P1.5 Bounded `GO_BACK` history & P1.6 real lifted `Play current prompt` (`src/features/ApnaApp.tsx`):**
+  - Added bounded per-session `saathiHistoryRef` so `Calls → Open memories → go back` returns to Calls (`Adhuri baat`), cleared on persona/reset/logout.
+  - Restored live `canPlayCurrentPrompt` & `onPlayCurrentPrompt` on the lifted `VoiceGuideSheet` using `resolveActiveCallsSource`.
+- **P1.7 / P1.8 Explicit farewell state & idle timing (`src/lib/voice-saathi-constants.ts`, `src/lib/voice-agent-client.ts`, `src/features/SaathiPersistentStrip.tsx`):**
+  - Added `ended` status shown immediately before socket/speech cleanup; both UI and `speechSynthesis` consume `getSaathiGoodbye(locale, isDadi)` (never addressing non-Dadi as Dadi); stuck synthesis cancelled on timeout.
+  - Distinguished `session-cap` (110s) from connection `timeout`, wired `onIdleDeadlineChange` with a subtle `<= 15s` warning (`aria-live="off"`), and kept compact strip visible during farewell without live mic controls.
+- **P1.9 Scoped theme tokens, SVG fallback & 48px targets (`src/app/globals.css`, `src/components/BottomSheet.tsx`, `src/components/ApnaVoiceAura.tsx`, `src/features/SaathiPersistentStrip.tsx`):**
+  - Re-declared `--saathi-*` aliases at active scope (`main`, `.apna-shell`, `.apna-sheet-backdrop`, `.apna-saathi-strip`) and propagated overrides from `main`/`.apna-shell` into the body portal and Aura canvas (`canvas.dataset.auraFill`).
+  - Added static SVG fallback when `getContext("2d")` returns `null` or throws, paused `requestAnimationFrame` when inactive/muted, and enlarged compact Mute/Stop touch targets to `48px × 48px`.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 202/202 tests PASS** (incl. `getSaathiGoodbye` identity assertion)
+- Clean offline flag-OFF build (`261 kB` First Load JS, **+1 kB** over `260 kB` Day 2.4C.1 baseline): **PASS**
+- `day2-4b-voice-agents.mjs` (`1`–`18` incl. `13a` 48px targets, `13b` compact `pagehide(persisted=true)`, `14` delayed transcript after mute, `15` late negation correction, `16` `GO_BACK` to Calls, `17` `<main>` theme override → portal + canvas `#880088`, `18` lifted `Play current prompt`, zero console canaries, zero page errors): **ALL PASS**
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`261 kB` First Load JS) & private regressions (`day2-2g-receiver.mjs` Checks 1–7, `day2-2h-regressions.mjs`): **ALL PASS**
+
+### Coverage Gaps (explicit)
+- Live Samvaad verification (`SARVAM_VOICE_APP_ID`, real mic, real provider latency/greeting/idle playback) remains **pending** for the owner.
+- **Actual spend:** `$0` (100% offline/faked transport & media). Keep PR #7 in draft.
+
 ## Day 2.4C.1 · Hands-free APNA Saathi, lifted session & theme-reactive Aura · 26 December 2026 IST · feature/day2-4b-voice-agents
 
 Implemented on `feature/day2-4b-voice-agents` from `29db182`. Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.

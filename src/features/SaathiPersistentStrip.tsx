@@ -12,6 +12,8 @@ interface SaathiPersistentStripProps {
   status: VoiceSessionStatus;
   muted: boolean;
   audioLevel: number;
+  goodbyeText?: string | null;
+  idleSecondsLeft?: number | null;
   onExpand: () => void;
   onToggleMute: () => void;
   onStop: () => void;
@@ -27,15 +29,19 @@ export function SaathiPersistentStrip({
   status,
   muted,
   audioLevel,
+  goodbyeText,
+  idleSecondsLeft,
   onExpand,
   onToggleMute,
   onStop,
 }: SaathiPersistentStripProps) {
   const hindi = locale === "hi-IN";
   const labels = SAATHI_STATUS_LABELS[locale];
+  const isEnded = status === "ended";
 
-  const text =
-    status === "stopping"
+  const baseText = isEnded
+    ? goodbyeText || labels.ended
+    : status === "stopping"
       ? labels.stopping
       : status === "connecting"
         ? labels.connecting
@@ -45,11 +51,27 @@ export function SaathiPersistentStrip({
             ? labels.muted
             : labels.listening;
 
+  const text =
+    !isEnded &&
+    status === "listening" &&
+    typeof idleSecondsLeft === "number" &&
+    idleSecondsLeft > 0 &&
+    idleSecondsLeft <= 15
+      ? hindi
+        ? `${baseText} · ${idleSecondsLeft} से`
+        : `${baseText} · ${idleSecondsLeft}s`
+      : baseText;
+
   return (
     <div
       className="apna-saathi-strip"
       role="region"
-      aria-label={hindi ? "अपना साथी सक्रिय है" : "APNA Saathi active"}
+      aria-label={
+        isEnded
+          ? hindi ? "अपना साथी बंद हो रहा है" : "APNA Saathi ending"
+          : hindi ? "अपना साथी सक्रिय है" : "APNA Saathi active"
+      }
+      data-saathi-status={status}
     >
       <button
         type="button"
@@ -57,7 +79,7 @@ export function SaathiPersistentStrip({
         style={{
           display: "flex",
           alignItems: "center",
-          gap: "10px",
+          gap: "8px",
           flex: 1,
           minWidth: 0,
           background: "transparent",
@@ -68,27 +90,33 @@ export function SaathiPersistentStrip({
           textAlign: "left",
         }}
       >
-        <ApnaVoiceAura volume={audioLevel} state={status} variant="compact" />
+        <ApnaVoiceAura volume={isEnded ? 0 : audioLevel} state={status} variant="compact" />
         <span className="apna-saathi-strip-label">{text}</span>
       </button>
 
-      <button
-        type="button"
-        className="apna-icon-btn"
-        aria-label={muted ? (hindi ? "माइक चालू करें" : "Unmute microphone") : (hindi ? "माइक म्यूट करें" : "Mute microphone")}
-        onClick={onToggleMute}
-        style={{ minWidth: "40px", minHeight: "40px" }}
-      >
-        {muted ? <Mic size={18} /> : <MicOff size={18} />}
-      </button>
+      {!isEnded && (
+        <button
+          type="button"
+          className="apna-icon-btn"
+          aria-label={
+            muted
+              ? hindi ? "माइक चालू करें" : "Unmute microphone"
+              : hindi ? "माइक म्यूट करें" : "Mute microphone"
+          }
+          onClick={onToggleMute}
+          style={{ minWidth: "48px", minHeight: "48px", flexShrink: 0 }}
+        >
+          {muted ? <Mic size={18} /> : <MicOff size={18} />}
+        </button>
+      )}
 
       <button
         type="button"
         aria-label={hindi ? "अपना साथी बंद करें" : "Stop APNA Saathi"}
         onClick={onStop}
         style={{
-          minWidth: "40px",
-          minHeight: "40px",
+          minWidth: "48px",
+          minHeight: "48px",
           borderRadius: "999px",
           border: 0,
           background: "var(--saathi-stop, var(--record))",
@@ -97,6 +125,7 @@ export function SaathiPersistentStrip({
           alignItems: "center",
           justifyContent: "center",
           cursor: "pointer",
+          flexShrink: 0,
         }}
       >
         <Square size={14} fill="currentColor" />

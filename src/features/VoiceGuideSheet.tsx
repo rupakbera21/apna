@@ -10,7 +10,7 @@ import {
   type VoiceSessionStatus,
 } from "@/lib/voice-agent-client";
 import {
-  SAATHI_GOODBYE,
+  getSaathiGoodbye,
   SAATHI_STATUS_LABELS,
 } from "@/lib/voice-saathi-constants";
 import { ApnaVoiceAura } from "@/components/ApnaVoiceAura";
@@ -37,6 +37,8 @@ interface VoiceGuideSheetProps {
     status: VoiceSessionStatus;
     muted: boolean;
     audioLevel: number;
+    goodbyeText: string | null;
+    idleSecondsLeft: number | null;
     stop: () => void;
     toggleMute: () => void;
   }) => void;
@@ -68,6 +70,7 @@ export function VoiceGuideSheet({
   const [muted, setMuted] = useState(false);
   const [audioLevel, setAudioLevel] = useState(0);
   const [goodbyeText, setGoodbyeText] = useState<string | null>(null);
+  const [idleSecondsLeft, setIdleSecondsLeft] = useState<number | null>(null);
   const [lastUserCaption, setLastUserCaption] = useState("");
   const [lastUserCapturedAt, setLastUserCapturedAt] = useState<number | null>(null);
   const [lastAgentCaption, setLastAgentCaption] = useState("");
@@ -77,13 +80,31 @@ export function VoiceGuideSheet({
   const sessionGenRef = useRef(0);
   const handleRef = useRef<VoiceClientHandle | null>(null);
   const startingRef = useRef(false);
+  const mutedRef = useRef(false);
   const lastDispatchedUtteranceRef = useRef<string>("");
+  const lastDispatchedTurnSeqRef = useRef<number>(-1);
+  const turnSeqRef = useRef(0);
+  const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idleDeadlinePerfRef = useRef<number | null>(null);
   const mountedInSessionRef = useRef(false);
+
+  const clearPendingNav = () => {
+    if (pendingNavTimerRef.current) {
+      clearTimeout(pendingNavTimerRef.current);
+      pendingNavTimerRef.current = null;
+    }
+  };
 
   const stopAndClear = async (keepReview = false) => {
     sessionGenRef.current += 1;
     startingRef.current = false;
+    mutedRef.current = false;
+    mountedInSessionRef.current = false;
     lastDispatchedUtteranceRef.current = "";
+    lastDispatchedTurnSeqRef.current = -1;
+    clearPendingNav();
+    idleDeadlinePerfRef.current = null;
+    setIdleSecondsLeft(null);
     const h = handleRef.current;
     handleRef.current = null;
     setMuted(false);
@@ -105,41 +126,93 @@ export function VoiceGuideSheet({
     }
   };
 
-  // External hard stop (persona switch, logout, reset)
+  const stopAndClearRef = useRef(stopAndClear);
+  stopAndClearRef.current = stopAndClear;
+
+  // Permanent lifecycle listeners owned for the lifetime of the stable sheet owner.
+  // Works identically in full sheet, compact strip, muted, pending permission/signing, and farewell.
+  useEffect(() => {
+    const onHide = () => {
+      if (document.hidden) {
+        void stopAndClearRef.current(false);
+      }
+    };
+    const onPageHide = () => {
+      void stopAndClearRef.current(false);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", onPageHide);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", onPageHide);
+      void stopAndClearRef.current(false);
+    };
+  }, []);
+
+  // Tick remaining idle seconds smoothly from the monotonic deadline (no per-second aria-live spam).
+  useEffect(() => {
+    if (status !== "listening" || idleDeadlinePerfRef.current === null) {
+      return;
+    }
+    const id = window.setInterval(() => {
+      const deadline = idleDeadlinePerfRef.current;
+      if (deadline === null) {
+        setIdleSecondsLeft(null);
+        return;
+      }
+      const rem = Math.max(0, Math.ceil((deadline - performance.now()) / 1000));
+      setIdleSecondsLeft(rem);
+    }, 500);
+    return () => window.clearInterval(id);
+  }, [status, idleSecondsLeft]);
+
+  const toggleMute = () => {
+    const next = !mutedRef.current;
+    mutedRef.current = next;
+    if (next) {
+      clearPendingNav();
+      idleDeadlinePerfRef.current = null;
+      setIdleSecondsLeft(null);
+      setAudioLevel(0);
+    }
+    setMuted(next);
+    handleRef.current?.setMuted(next);
+  };
+
+  // External hard stop (persona switch, logout, reset, private entry)
   useEffect(() => {
     if (stopSignal && stopSignal > 0) {
       void stopAndClear(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stopSignal]);
 
-  // Publish live session state to the compact persistent strip in ApnaApp
+  // Publish live session state (and visible farewell when ended) to the compact persistent strip in ApnaApp
   useEffect(() => {
     const isSessionActive =
       status === "connecting" ||
       status === "listening" ||
       status === "responding" ||
       status === "muted" ||
-      status === "stopping";
+      status === "stopping" ||
+      (status === "ended" && Boolean(goodbyeText));
     onCompactStateChange?.({
       active: isSessionActive,
       status,
       muted,
       audioLevel,
-      stop: () => void stopAndClear(false),
-      toggleMute: () => {
-        const next = !muted;
-        setMuted(next);
-        handleRef.current?.setMuted(next);
-      },
+      goodbyeText,
+      idleSecondsLeft,
+      stop: () => void stopAndClearRef.current(false),
+      toggleMute,
     });
-  }, [status, muted, audioLevel, onCompactStateChange]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status, muted, audioLevel, goodbyeText, idleSecondsLeft, onCompactStateChange]);
 
+  // Readiness check strictly scoped to sheet open / private mode.
+  // Never detaches pagehide / visibilitychange listeners when minimized.
   useEffect(() => {
     if (!open) {
-      // Do NOT tear down an active hands-free session when minimized to compact strip.
-      if (!mountedInSessionRef.current) {
-        void stopAndClear(false);
-      }
       return;
     }
     if (isPrivateMode) {
@@ -159,23 +232,8 @@ export function VoiceGuideSheet({
           if (!cancelled) setReadiness("disabled");
         });
     }
-
-    const onHide = () => {
-      if (document.hidden) {
-        mountedInSessionRef.current = false;
-        void stopAndClear(false);
-      }
-    };
-    const onPageHide = () => {
-      mountedInSessionRef.current = false;
-      void stopAndClear(false);
-    };
-    document.addEventListener("visibilitychange", onHide);
-    window.addEventListener("pagehide", onPageHide);
     return () => {
       cancelled = true;
-      document.removeEventListener("visibilitychange", onHide);
-      window.removeEventListener("pagehide", onPageHide);
     };
   }, [open, isPrivateMode, readiness]);
 
@@ -197,6 +255,13 @@ export function VoiceGuideSheet({
     onBeforeStartVoice?.();
 
     const gen = ++sessionGenRef.current;
+    mutedRef.current = false;
+    turnSeqRef.current = 0;
+    lastDispatchedTurnSeqRef.current = -1;
+    clearPendingNav();
+    idleDeadlinePerfRef.current = null;
+    setIdleSecondsLeft(null);
+    setMuted(false);
     setErrorMsg(null);
     setGoodbyeText(null);
     setLastUserCaption("");
@@ -210,51 +275,82 @@ export function VoiceGuideSheet({
       locale,
       isCurrent: () => sessionGenRef.current === gen,
       onStatus: (next) => {
-        if (sessionGenRef.current === gen) setStatus(next);
+        if (sessionGenRef.current !== gen) return;
+        if (next === "muted") mutedRef.current = true;
+        else if (next === "listening" && !mutedRef.current) mutedRef.current = false;
+        setStatus(next);
       },
       onAudioLevel: (lvl) => {
         if (sessionGenRef.current === gen) setAudioLevel(lvl);
       },
-      onGoodbye: () => {
+      onIdleDeadlineChange: (remainingMs) => {
+        if (sessionGenRef.current !== gen) return;
+        if (remainingMs === null) {
+          idleDeadlinePerfRef.current = null;
+          setIdleSecondsLeft(null);
+        } else {
+          idleDeadlinePerfRef.current = performance.now() + remainingMs;
+          setIdleSecondsLeft(Math.max(0, Math.ceil(remainingMs / 1000)));
+        }
+      },
+      onGoodbye: (resolvedFarewell) => {
         if (sessionGenRef.current === gen) {
-          setGoodbyeText(SAATHI_GOODBYE[locale]);
+          clearPendingNav();
+          idleDeadlinePerfRef.current = null;
+          setIdleSecondsLeft(null);
+          setGoodbyeText(resolvedFarewell || getSaathiGoodbye(locale, viewerId === "dadi"));
           setAudioLevel(0);
+          setStatus("ended");
         }
       },
       onTranscript: (ev) => {
         if (sessionGenRef.current !== gen) return;
         if (ev.role === "user") {
-          setLastUserCaption(ev.content);
-          setLastUserCapturedAt(Date.now());
+          // Defense in depth: strictly ignore delayed user transcripts while muted.
+          if (mutedRef.current) return;
           const trimmed = ev.content.trim();
-          if (trimmed && trimmed !== lastDispatchedUtteranceRef.current) {
-            const resolved = resolveVoiceIntent({
-              utterance: trimmed,
-              viewerId,
-              members,
-              locale,
-              now: new Date(),
-            });
-            // Explicit STOP takes immediate precedence — release mic & socket right away.
-            if (resolved.kind === "STOP") {
+          if (!trimmed) return;
+          setLastUserCaption(trimmed);
+          setLastUserCapturedAt(Date.now());
+          const seq = ++turnSeqRef.current;
+          const resolved = resolveVoiceIntent({
+            utterance: trimmed,
+            viewerId,
+            members,
+            locale,
+            now: new Date(),
+          });
+          // Explicit STOP wins immediately — cancel any pending navigation and tear down.
+          if (resolved.kind === "STOP") {
+            clearPendingNav();
+            lastDispatchedUtteranceRef.current = trimmed;
+            lastDispatchedTurnSeqRef.current = seq;
+            void stopAndClear(false);
+            return;
+          }
+          // Negation / cancellation cancels any buffered navigation and keeps session alive.
+          if (resolved.kind === "CANCEL_ACTION") {
+            clearPendingNav();
+            return;
+          }
+          // Reversible navigation buffered briefly (250ms) so late corrections cancel cleanly.
+          if (
+            resolved.kind === "OPEN_MEMORIES" ||
+            resolved.kind === "GO_HOME" ||
+            resolved.kind === "GO_BACK" ||
+            resolved.kind === "OPEN_CONVERSATION"
+          ) {
+            if (seq === lastDispatchedTurnSeqRef.current) return;
+            clearPendingNav();
+            pendingNavTimerRef.current = setTimeout(() => {
+              pendingNavTimerRef.current = null;
+              if (sessionGenRef.current !== gen || mutedRef.current) return;
               lastDispatchedUtteranceRef.current = trimmed;
-              mountedInSessionRef.current = false;
-              void stopAndClear(false);
-              return;
-            }
-            // Reversible navigation acts hands-free WITHOUT closing the mic session.
-            if (
-              resolved.kind === "OPEN_MEMORIES" ||
-              resolved.kind === "GO_HOME" ||
-              resolved.kind === "GO_BACK" ||
-              resolved.kind === "OPEN_CONVERSATION"
-            ) {
-              lastDispatchedUtteranceRef.current = trimmed;
+              lastDispatchedTurnSeqRef.current = seq;
               mountedInSessionRef.current = true;
               onExecuteProposal(resolved);
               onMinimizeForNavigation?.();
-              return;
-            }
+            }, 250);
           }
         } else {
           setLastAgentCaption(ev.content);
@@ -262,8 +358,11 @@ export function VoiceGuideSheet({
       },
       onError: (code) => {
         if (sessionGenRef.current !== gen) return;
+        clearPendingNav();
         startingRef.current = false;
         handleRef.current = null;
+        idleDeadlinePerfRef.current = null;
+        setIdleSecondsLeft(null);
         setAudioLevel(0);
         setStatus("error");
         const map: Record<string, string> = hindi
@@ -272,6 +371,7 @@ export function VoiceGuideSheet({
               offline: "इंटरनेट बंद है। नीचे बटन से काम करें।",
               unsupported: "यह ब्राउज़र लाइव वॉयस को सपोर्ट नहीं करता।",
               timeout: "कनेक्ट होने में समय लगा। फिर कोशिश करें या नीचे बटन चुनें।",
+              "session-cap": "लंबी बातचीत पूरी हुई। फिर से बोलने के लिए बटन दबाएँ।",
               disconnected: "वॉयस कनेक्शन बंद हो गया। फिर कोशिश करें या नीचे बटन चुनें।",
               "connect-failed": "अभी वॉयस सहायक से बात नहीं हो सकी। नीचे बटन चुनें।",
             }
@@ -280,6 +380,7 @@ export function VoiceGuideSheet({
               offline: "You appear to be offline. Use the tap shortcuts below.",
               unsupported: "This browser does not support live voice sessions.",
               timeout: "Voice connection timed out. Try again or use the tap buttons below.",
+              "session-cap": "Session reached the maximum length. Tap Start voice to talk again.",
               disconnected: "Voice connection dropped. Try again or use the tap buttons below.",
               "connect-failed": "Could not start the voice assistant right now. Use the buttons below.",
             };
@@ -288,9 +389,12 @@ export function VoiceGuideSheet({
       isDadi: viewerId === "dadi",
       onEnd: () => {
         if (sessionGenRef.current === gen) {
+          clearPendingNav();
           mountedInSessionRef.current = false;
           startingRef.current = false;
           handleRef.current = null;
+          idleDeadlinePerfRef.current = null;
+          setIdleSecondsLeft(null);
           setAudioLevel(0);
           setStatus("idle");
         }
@@ -365,7 +469,7 @@ export function VoiceGuideSheet({
             </div>
           )}
 
-          {(status === "idle" || status === "error") && (
+          {(status === "idle" || status === "error" || status === "ended") && (
             <button
               type="button"
               className="apna-btn-primary"
@@ -378,9 +482,19 @@ export function VoiceGuideSheet({
 
           {active && (
             <div className="apna-callout" style={{ width: "100%", display: "grid", gap: "8px" }}>
-              <strong role="status" aria-live="polite" style={{ fontSize: "14.5px" }}>
-                {statusText}
-              </strong>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
+                <strong role="status" aria-live="polite" style={{ fontSize: "14.5px" }}>
+                  {statusText}
+                </strong>
+                {status === "listening" &&
+                  typeof idleSecondsLeft === "number" &&
+                  idleSecondsLeft > 0 &&
+                  idleSecondsLeft <= 15 && (
+                    <span className="apna-muted" style={{ fontSize: "12.5px" }} aria-live="off">
+                      {hindi ? `${idleSecondsLeft} सेकंड शेष` : `${idleSecondsLeft}s left`}
+                    </span>
+                  )}
+              </div>
               {lastUserCaption && (
                 <p style={{ margin: 0, fontSize: "13.5px" }}>
                   <strong>{hindi ? "आप: " : "You: "}</strong>
@@ -399,11 +513,7 @@ export function VoiceGuideSheet({
                   className="apna-btn-secondary"
                   disabled={!captureActive}
                   style={{ width: "auto", minHeight: "48px", padding: "0 14px" }}
-                  onClick={() => {
-                    const next = !muted;
-                    setMuted(next);
-                    handleRef.current?.setMuted(next);
-                  }}
+                  onClick={toggleMute}
                 >
                   {muted ? <Mic size={16} /> : <MicOff size={16} />}
                   <span>{muted ? (hindi ? "माइक चालू" : "Unmute") : (hindi ? "म्यूट" : "Mute")}</span>

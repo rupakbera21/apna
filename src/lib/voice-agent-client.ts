@@ -2,6 +2,7 @@
 
 import type { SupportedLocale } from "./contracts";
 import {
+  getSaathiGoodbye,
   SAATHI_CONNECT_TIMEOUT_SECONDS,
   SAATHI_GREETINGS,
   SAATHI_IDLE_TIMEOUT_MS,
@@ -23,6 +24,7 @@ export type VoiceSessionStatus =
   | "responding"
   | "muted"
   | "stopping"
+  | "ended"
   | "review"
   | "error";
 
@@ -31,6 +33,7 @@ export type VoiceErrorCode =
   | "offline"
   | "unsupported"
   | "timeout"
+  | "session-cap"
   | "disconnected"
   | "connect-failed";
 
@@ -51,7 +54,7 @@ interface StartVoiceOptions {
   onTranscript: (ev: VoiceTranscriptEvent) => void;
   onAudioLevel?: (level: number, direction: "input" | "output") => void;
   onIdleDeadlineChange?: (remainingMs: number | null) => void;
-  onGoodbye?: () => void;
+  onGoodbye?: (text: string) => void;
   onError: (code: VoiceErrorCode) => void;
   onEnd: () => void;
   isCurrent: () => boolean;
@@ -105,6 +108,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
   let captureReady = false;
   let transportConnected = false;
   let stopped = false;
+  let isMuted = false;
   let stopPromise: Promise<void> | null = null;
   let idleTimer: ReturnType<typeof setTimeout> | null = null;
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
@@ -122,10 +126,11 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       idleTimer = null;
     }
     idleArmed = false;
+    opts.onIdleDeadlineChange?.(null);
   };
 
   const armIdleWindow = (force = false) => {
-    if (stopped || cancelled || (!force && idleArmed)) return;
+    if (stopped || cancelled || isMuted || (!force && idleArmed)) return;
     if (idleTimer) clearTimeout(idleTimer);
     idleArmed = true;
     const elapsed = sessionStartPerf > 0 ? performance.now() - sessionStartPerf : 0;
@@ -134,14 +139,22 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     opts.onIdleDeadlineChange?.(waitMs);
     idleTimer = setTimeout(() => {
       if (stopped || cancelled || !opts.isCurrent()) return;
+      const farewell = getSaathiGoodbye(opts.locale, Boolean(opts.isDadi));
+      // Immediately switch UI to explicit ended/farewell state BEFORE waiting for socket/speech.
+      opts.onStatus("ended");
+      opts.onGoodbye?.(farewell);
       void (async () => {
         await cleanup(false);
+        if (cancelled && !opts.isCurrent()) return;
         if (!opts.isCurrent()) return;
-        opts.onGoodbye?.();
-        cancelGoodbye = speakGoodbyeOnce(opts.locale, () => {
-          cancelGoodbye = null;
-          if (opts.isCurrent()) opts.onEnd();
-        });
+        cancelGoodbye = speakGoodbyeOnce(
+          opts.locale,
+          () => {
+            cancelGoodbye = null;
+            if (opts.isCurrent()) opts.onEnd();
+          },
+          farewell
+        );
       })();
     }, waitMs);
   };
@@ -209,13 +222,22 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
   const handle: VoiceClientHandle = {
     stop: cleanup,
     setMuted: (muted: boolean) => {
-      if (stopped || cancelled || !captureReady || !activeAgent) return;
+      if (stopped || cancelled) return;
+      isMuted = muted;
       if (muted) {
-        activeAgent.mute();
+        lastUserTranscript = "";
+        pauseIdleWindow();
+        opts.onAudioLevel?.(0, "input");
+        if (captureReady && activeAgent) activeAgent.mute();
         opts.onStatus("muted");
       } else {
-        activeAgent.unmute();
-        opts.onStatus("listening");
+        if (captureReady && activeAgent) activeAgent.unmute();
+        if (captureReady && transportConnected) {
+          opts.onStatus("listening");
+          armIdleWindow(true);
+        } else {
+          opts.onStatus("connecting");
+        }
       }
     },
   };
@@ -353,6 +375,10 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       audioInterface,
       audioLevelCallback: (level: { direction?: string; rms?: number }) => {
         if (stopped || cancelled || !opts.isCurrent()) return;
+        if (isMuted && level?.direction !== "output") {
+          opts.onAudioLevel?.(0, "input");
+          return;
+        }
         const raw = Math.max(0, Math.min(1, Number(level?.rms ?? 0) * 3.2));
         smoothedLevel = raw > smoothedLevel
           ? smoothedLevel * 0.4 + raw * 0.6
@@ -365,6 +391,11 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       stateCallback: (state: string) => {
         if (stopped || cancelled || !opts.isCurrent()) return;
         if (state === sdk.AgentState.LISTENING) {
+          if (isMuted) {
+            // Muting must NEVER unmute itself on a LISTENING state update.
+            opts.onStatus("muted");
+            return;
+          }
           if (transportConnected && captureReady) {
             opts.onStatus("listening");
             if (wasSpeaking) {
@@ -379,18 +410,21 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         } else if (state === sdk.AgentState.SPEAKING) {
           wasSpeaking = true;
           pauseIdleWindow();
-          opts.onStatus("responding");
+          if (!isMuted) opts.onStatus("responding");
         } else if (state === sdk.AgentState.CONNECTING) {
-          opts.onStatus("connecting");
+          if (!isMuted) opts.onStatus("connecting");
         }
       },
       transcriptCallback: async (msg: { role: string; content: string }) => {
         if (stopped || cancelled || !opts.isCurrent() || !msg?.content?.trim()) return;
         const clean = msg.content.trim().slice(0, 240);
-        // Only a genuinely new USER turn re-arms the 60s window (duplicates ignored).
-        if (msg.role === "user" && clean !== lastUserTranscript) {
-          lastUserTranscript = clean;
-          armIdleWindow(true);
+        // Strictly ignore delayed USER transcripts while muted (no forward, no timer reset, no state change).
+        if (msg.role === "user") {
+          if (isMuted) return;
+          if (clean !== lastUserTranscript) {
+            lastUserTranscript = clean;
+            armIdleWindow(true);
+          }
         }
         opts.onTranscript({
           role: msg.role === "user" ? "user" : "agent",
@@ -410,7 +444,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     maxTimer = setTimeout(() => {
       if (!stopped && !cancelled && opts.isCurrent()) {
         void cleanup();
-        opts.onError("timeout");
+        opts.onError("session-cap");
       }
     }, VOICE_MAX_SESSION_MS);
 

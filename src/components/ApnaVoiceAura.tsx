@@ -24,27 +24,34 @@ function readPalette(el: HTMLElement | null): ResolvedPalette {
   if (typeof window === "undefined") {
     return { aura: "currentColor", glow: "currentColor", surface: "transparent", stop: "currentColor" };
   }
-  const source =
-    el ??
-    document.querySelector<HTMLElement>(".apna-shell") ??
-    document.querySelector<HTMLElement>("main") ??
-    document.documentElement;
-  const cs = window.getComputedStyle(source);
-  const shell =
-    document.querySelector<HTMLElement>(".apna-shell") ??
-    document.querySelector<HTMLElement>("main");
-  const shellCs = shell ? window.getComputedStyle(shell) : cs;
-  const pick = (prop: string, fallback: string) =>
-    cs.getPropertyValue(prop).trim() || shellCs.getPropertyValue(prop).trim() || fallback;
-  const primary = pick("--primary", "#165846");
-  const sunlight = pick("--sunlight", "#ffdb94");
-  const paper = pick("--paper", "#fffaf1");
-  const record = pick("--record", "#b33c20");
+  const main = document.querySelector<HTMLElement>("main");
+  const shell = document.querySelector<HTMLElement>(".apna-shell");
+  const hostCs = el ? window.getComputedStyle(el) : null;
+  const mainCs = main ? window.getComputedStyle(main) : null;
+  const shellCs = shell ? window.getComputedStyle(shell) : null;
+  const rootCs = window.getComputedStyle(document.documentElement);
+
+  const pickBase = (prop: string, fallback: string) =>
+    main?.style.getPropertyValue(prop).trim() ||
+    shell?.style.getPropertyValue(prop).trim() ||
+    el?.style.getPropertyValue(prop).trim() ||
+    mainCs?.getPropertyValue(prop).trim() ||
+    shellCs?.getPropertyValue(prop).trim() ||
+    hostCs?.getPropertyValue(prop).trim() ||
+    rootCs.getPropertyValue(prop).trim() ||
+    fallback;
+
+  const pickAlias = (alias: string, baseProp: string, fallback: string) =>
+    main?.style.getPropertyValue(alias).trim() ||
+    shell?.style.getPropertyValue(alias).trim() ||
+    el?.style.getPropertyValue(alias).trim() ||
+    pickBase(baseProp, fallback);
+
   return {
-    aura: pick("--saathi-aura", primary),
-    glow: pick("--saathi-glow", sunlight),
-    surface: pick("--saathi-surface", paper),
-    stop: pick("--saathi-stop", record),
+    aura: pickAlias("--saathi-aura", "--primary", "#165846"),
+    glow: pickAlias("--saathi-glow", "--sunlight", "#ffdb94"),
+    surface: pickAlias("--saathi-surface", "--paper", "#fffaf1"),
+    stop: pickAlias("--saathi-stop", "--record", "#b33c20"),
   };
 }
 
@@ -69,6 +76,8 @@ export function ApnaVoiceAura({
   const stateRef = useRef<VoiceSessionStatus>(state);
   const paletteRef = useRef<ResolvedPalette>(readPalette(null));
   const [reducedMotion, setReducedMotion] = useState(false);
+  const [canvasFailed, setCanvasFailed] = useState(false);
+  const [paletteTick, setPaletteTick] = useState(0);
 
   volumeRef.current = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0));
   stateRef.current = state;
@@ -82,19 +91,22 @@ export function ApnaVoiceAura({
     return () => mq.removeEventListener?.("change", sync);
   }, []);
 
-  // Observe theme token changes across document, shell, and main without per-frame style reads
+  // Observe theme token changes across document, shell, main, and portal without per-frame style reads
   useEffect(() => {
     const syncPalette = () => {
       paletteRef.current = readPalette(hostRef.current);
+      setPaletteTick((t) => t + 1);
     };
     syncPalette();
     if (typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(syncPalette);
+    const portal = hostRef.current?.closest<HTMLElement>(".apna-sheet-backdrop");
     const targets = [
       document.documentElement,
       document.body,
       document.querySelector<HTMLElement>(".apna-shell"),
       document.querySelector<HTMLElement>("main"),
+      portal,
       hostRef.current,
     ].filter((node): node is HTMLElement => Boolean(node));
     for (const node of targets) {
@@ -106,41 +118,52 @@ export function ApnaVoiceAura({
     return () => observer.disconnect();
   }, []);
 
-  // Canvas animation loop (paused when reduced motion, hidden tab, or inactive)
+  // Canvas animation loop (paused when reduced motion, canvas unavailable, hidden tab, inactive, or muted)
   useEffect(() => {
-    if (reducedMotion) return;
+    if (reducedMotion || canvasFailed) return;
     const canvas = canvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    let ctx: CanvasRenderingContext2D | null = null;
+    try {
+      ctx = canvas.getContext("2d");
+    } catch {
+      ctx = null;
+    }
+    if (!ctx) {
+      setCanvasFailed(true);
+      return;
+    }
+    const drawCtx = ctx;
 
     let rafId = 0;
     let phase = 0;
     let smoothVol = 0;
 
-    const draw = () => {
-      if (document.hidden) {
-        rafId = 0;
-        return;
-      }
+    const shouldAnimate = (st: VoiceSessionStatus) =>
+      st === "connecting" || st === "listening" || st === "responding";
+
+    const drawFrame = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const size = variant === "compact" ? 40 : 220;
       if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
         canvas.width = size * dpr;
         canvas.height = size * dpr;
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, size, size);
+      drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      drawCtx.clearRect(0, 0, size, size);
 
       const st = stateRef.current;
-      const targetVol = st === "muted" || st === "idle" || st === "stopping" ? 0 : volumeRef.current;
+      const animating = shouldAnimate(st);
+      const targetVol = animating ? volumeRef.current : 0;
       smoothVol = targetVol > smoothVol
         ? smoothVol * 0.45 + targetVol * 0.55
         : smoothVol * 0.88 + targetVol * 0.12;
 
-      const speed =
-        st === "responding" ? 0.048 : st === "listening" ? 0.032 : st === "connecting" ? 0.022 : 0.012;
-      phase += speed;
+      if (animating) {
+        const speed =
+          st === "responding" ? 0.048 : st === "listening" ? 0.032 : 0.022;
+        phase += speed;
+      }
 
       const cx = size / 2;
       const cy = size / 2;
@@ -148,20 +171,25 @@ export function ApnaVoiceAura({
       const pulse = baseR * (0.04 + smoothVol * 0.24);
       const pal = paletteRef.current;
 
+      // Expose resolved painted fill color deterministically for theme inspection
+      canvas.dataset.auraFill = pal.aura;
+      canvas.dataset.auraGlow = pal.glow;
+      canvas.dataset.auraSurface = pal.surface;
+
       // Soft translucent outer glow halo (no dark/black fringe)
-      ctx.globalAlpha = st === "muted" ? 0.16 : st === "responding" ? 0.34 : 0.24;
-      const outer = ctx.createRadialGradient(cx, cy, baseR * 0.45, cx, cy, baseR + pulse + size * 0.14);
+      drawCtx.globalAlpha = st === "muted" || !animating ? 0.16 : st === "responding" ? 0.34 : 0.24;
+      const outer = drawCtx.createRadialGradient(cx, cy, baseR * 0.45, cx, cy, baseR + pulse + size * 0.14);
       outer.addColorStop(0, pal.glow);
       outer.addColorStop(1, "rgba(255,250,241,0)");
-      ctx.fillStyle = outer;
-      ctx.beginPath();
-      ctx.arc(cx, cy, baseR + pulse + size * 0.14, 0, Math.PI * 2);
-      ctx.fill();
+      drawCtx.fillStyle = outer;
+      drawCtx.beginPath();
+      drawCtx.arc(cx, cy, baseR + pulse + size * 0.14, 0, Math.PI * 2);
+      drawCtx.fill();
 
       // Fluid asymmetric luminous blob edge
-      ctx.globalAlpha = st === "muted" ? 0.35 : 0.86;
-      ctx.fillStyle = pal.aura;
-      ctx.beginPath();
+      drawCtx.globalAlpha = st === "muted" || st === "ended" ? 0.35 : 0.86;
+      drawCtx.fillStyle = pal.aura;
+      drawCtx.beginPath();
       const steps = 48;
       for (let i = 0; i <= steps; i++) {
         const theta = (i / steps) * Math.PI * 2;
@@ -171,14 +199,14 @@ export function ApnaVoiceAura({
         const r = baseR * (1 + wobble) + pulse * 0.45;
         const x = cx + Math.cos(theta) * r;
         const y = cy + Math.sin(theta) * r;
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
+        if (i === 0) drawCtx.moveTo(x, y);
+        else drawCtx.lineTo(x, y);
       }
-      ctx.closePath();
-      ctx.fill();
+      drawCtx.closePath();
+      drawCtx.fill();
 
       // Translucent layered sunlight inner core
-      const inner = ctx.createRadialGradient(
+      const inner = drawCtx.createRadialGradient(
         cx - baseR * 0.18,
         cy - baseR * 0.18,
         baseR * 0.05,
@@ -189,27 +217,47 @@ export function ApnaVoiceAura({
       inner.addColorStop(0, pal.surface);
       inner.addColorStop(0.55, pal.glow);
       inner.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.globalAlpha = st === "muted" ? 0.2 : 0.62;
-      ctx.fillStyle = inner;
-      ctx.beginPath();
-      ctx.arc(cx, cy, baseR * (0.72 + smoothVol * 0.12), 0, Math.PI * 2);
-      ctx.fill();
+      drawCtx.globalAlpha = st === "muted" || !animating ? 0.2 : 0.62;
+      drawCtx.fillStyle = inner;
+      drawCtx.beginPath();
+      drawCtx.arc(cx, cy, baseR * (0.72 + smoothVol * 0.12), 0, Math.PI * 2);
+      drawCtx.fill();
 
-      ctx.globalAlpha = 1;
-      rafId = window.requestAnimationFrame(draw);
+      drawCtx.globalAlpha = 1;
+    };
+
+    const tick = () => {
+      if (document.hidden) {
+        rafId = 0;
+        return;
+      }
+      drawFrame();
+      if (shouldAnimate(stateRef.current)) {
+        rafId = window.requestAnimationFrame(tick);
+      } else {
+        rafId = 0;
+      }
     };
 
     const onVisibility = () => {
-      if (!document.hidden && !rafId) rafId = window.requestAnimationFrame(draw);
+      if (!document.hidden && !rafId && shouldAnimate(stateRef.current)) {
+        rafId = window.requestAnimationFrame(tick);
+      }
     };
     document.addEventListener("visibilitychange", onVisibility);
-    rafId = window.requestAnimationFrame(draw);
+    drawFrame();
+    if (shouldAnimate(stateRef.current) && !document.hidden) {
+      rafId = window.requestAnimationFrame(tick);
+    }
 
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
       if (rafId) window.cancelAnimationFrame(rafId);
     };
-  }, [reducedMotion, variant]);
+  }, [reducedMotion, canvasFailed, variant, state, paletteTick]);
+
+  const useSvg = reducedMotion || canvasFailed;
+  const pal = paletteRef.current;
 
   const dim = variant === "compact" ? 40 : undefined;
 
@@ -218,6 +266,7 @@ export function ApnaVoiceAura({
       ref={hostRef}
       className={`apna-saathi-aura apna-saathi-aura--${variant} ${className}`}
       data-aura-state={state}
+      data-aura-renderer={useSvg ? "svg" : "canvas"}
       aria-hidden="true"
       style={
         variant === "compact"
@@ -225,11 +274,11 @@ export function ApnaVoiceAura({
           : { width: "clamp(156px, 54vw, 244px)", height: "clamp(156px, 54vw, 244px)" }
       }
     >
-      {reducedMotion ? (
+      {useSvg ? (
         <svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true">
-          <circle cx="60" cy="60" r="46" fill="var(--saathi-glow, var(--sunlight))" opacity="0.45" />
-          <circle cx="60" cy="60" r="34" fill="var(--saathi-aura, var(--primary))" opacity={state === "muted" ? 0.4 : 0.85} />
-          <circle cx="52" cy="52" r="14" fill="var(--saathi-surface, var(--paper))" opacity="0.6" />
+          <circle cx="60" cy="60" r="46" fill={pal.glow} opacity="0.45" />
+          <circle cx="60" cy="60" r="34" fill={pal.aura} opacity={state === "muted" || state === "ended" ? 0.4 : 0.85} />
+          <circle cx="52" cy="52" r="14" fill={pal.surface} opacity="0.6" />
         </svg>
       ) : (
         <canvas

@@ -55,7 +55,8 @@ export const SAATHI_STATUS_LABELS = {
  */
 export function speakGoodbyeOnce(
   locale: SupportedLocale,
-  onDone: () => void
+  onDone: () => void,
+  textOverride?: string
 ): () => void {
   let finished = false;
   const finish = () => {
@@ -65,7 +66,16 @@ export function speakGoodbyeOnce(
     onDone();
   };
 
-  const timer = setTimeout(finish, 5_000);
+  const timer = setTimeout(() => {
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore cancel errors
+      }
+    }
+    finish();
+  }, 5_000);
 
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
     finish();
@@ -77,7 +87,7 @@ export function speakGoodbyeOnce(
   try {
     const synth = window.speechSynthesis;
     synth.cancel();
-    const utter = new SpeechSynthesisUtterance(SAATHI_GOODBYE[locale]);
+    const utter = new SpeechSynthesisUtterance(textOverride ?? SAATHI_GOODBYE[locale]);
     utter.lang = locale;
     utter.rate = 0.96;
     utter.onend = finish;

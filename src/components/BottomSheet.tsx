@@ -13,7 +13,7 @@ interface BottomSheetProps {
 
 const DISMISS_THRESHOLD_PX = 90;
 
-const THEME_PROPS = [
+const BASE_THEME_PROPS = [
   "--paper",
   "--paper-elevated",
   "--ink",
@@ -25,24 +25,41 @@ const THEME_PROPS = [
   "--sunlight-soft",
   "--rule",
   "--rule-strong",
-  "--saathi-surface",
-  "--saathi-aura",
-  "--saathi-glow",
-  "--saathi-ink",
-  "--saathi-stop",
 ] as const;
+
+const SAATHI_ALIAS_MAP = {
+  "--saathi-surface": "--paper",
+  "--saathi-aura": "--primary",
+  "--saathi-glow": "--sunlight",
+  "--saathi-ink": "--ink",
+  "--saathi-stop": "--record",
+} as const;
 
 function readActiveThemeVars(): Record<string, string> {
   if (typeof document === "undefined") return {};
   const scope =
-    document.querySelector<HTMLElement>(".apna-shell") ??
     document.querySelector<HTMLElement>("main") ??
+    document.querySelector<HTMLElement>(".apna-shell") ??
     document.documentElement;
+  const shell = document.querySelector<HTMLElement>(".apna-shell");
   const cs = window.getComputedStyle(scope);
+  const shellCs = shell ? window.getComputedStyle(shell) : cs;
+  const pick = (prop: string) =>
+    scope.style.getPropertyValue(prop).trim() ||
+    shell?.style.getPropertyValue(prop).trim() ||
+    cs.getPropertyValue(prop).trim() ||
+    shellCs.getPropertyValue(prop).trim();
   const out: Record<string, string> = {};
-  for (const prop of THEME_PROPS) {
-    const v = cs.getPropertyValue(prop).trim();
+  for (const prop of BASE_THEME_PROPS) {
+    const v = pick(prop);
     if (v) out[prop] = v;
+  }
+  for (const [alias, baseProp] of Object.entries(SAATHI_ALIAS_MAP)) {
+    const explicit =
+      scope.style.getPropertyValue(alias).trim() ||
+      shell?.style.getPropertyValue(alias).trim();
+    const val = explicit || out[baseProp];
+    if (val) out[alias] = val;
   }
   return out;
 }

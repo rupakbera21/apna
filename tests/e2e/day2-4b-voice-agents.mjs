@@ -339,11 +339,140 @@ async function run() {
     }));
     assert(afterStop.ended && afterStop.sockets === 0,
       `11b. Late signing after Stop leaves mic ended and zero sockets (got ${JSON.stringify(afterStop)})`);
+    // 11c. Explicit retry opens one socket
     await startVoice.click();
     await simPage.getByText(/I’m listening|आप बोलिए, दादी|Listening…/i).waitFor({ state: "visible", timeout: 8000 });
     assert(await simPage.evaluate(() => window.__wsCount === 1), "11c. Explicit retry opens one socket");
     await simPage.getByRole("button", { name: "Stop", exact: true }).click();
     await startVoice.waitFor({ state: "visible" });
+
+    // ── Day 2.4C.2 P0/P1 Regressions ─────────────────────────────────────────
+    // 13a. P0.1: Compact strip pagehide (persisted=true) ends live mic tracks immediately
+    await simPage.evaluate(() => {
+      window.__lateMicTracks = [];
+      window.__suppressTranscripts = true;
+    });
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByText(/I’m listening|आप बोलिए, दादी|Listening…/i).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.evaluate(() => {
+      window.__lastFakeWs?.onmessage?.({
+        data: JSON.stringify({ type: "server.event.transcription", role: "user", content: "मेरी यादें खोलो" }),
+      });
+    });
+    await simPage.locator(".apna-saathi-strip").waitFor({ state: "visible", timeout: 5000 });
+    // Assert 48px compact touch targets (P1.9)
+    const targetSizes = await simPage.evaluate(() => {
+      const strip = document.querySelector(".apna-saathi-strip");
+      const muteBtn = strip?.querySelector('button[aria-label*="Mute"], button[aria-label*="म्यूट"]');
+      const stopBtn = strip?.querySelector('button[aria-label*="Stop"], button[aria-label*="बंद"]');
+      const mr = muteBtn?.getBoundingClientRect();
+      const sr = stopBtn?.getBoundingClientRect();
+      return { muteW: mr?.width || 0, muteH: mr?.height || 0, stopW: sr?.width || 0, stopH: sr?.height || 0 };
+    });
+    assert(
+      targetSizes.muteW >= 48 && targetSizes.muteH >= 48 && targetSizes.stopW >= 48 && targetSizes.stopH >= 48,
+      `13a. Compact Mute/Stop are >=48px touch targets (${JSON.stringify(targetSizes)})`
+    );
+    await simPage.evaluate(() => {
+      window.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    });
+    await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
+    const afterPageHide = await simPage.evaluate(() => ({
+      total: window.__lateMicTracks.length,
+      live: window.__lateMicTracks.filter((t) => t.readyState !== "ended").length,
+    }));
+    assert(afterPageHide.total >= 1 && afterPageHide.live === 0,
+      `13b. Compact pagehide(persisted=true) ended mic tracks (${JSON.stringify(afterPageHide)})`);
+
+    // 14. P0.3: Delayed user transcript after Mute is ignored (no navigation, stays muted)
+    await simPage.getByRole("button", { name: "Calls" }).click();
+    await simPage.getByRole("button", { name: /Voice guide/i }).click();
+    await simPage.evaluate(() => {
+      window.__lateMicTracks = [];
+      window.__suppressTranscripts = true;
+    });
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByText(/I’m listening|आप बोलिए, दादी|Listening…/i).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.getByRole("button", { name: /^Mute$|^म्यूट$/i }).click();
+    await simPage.getByText(/Microphone muted|माइक बंद है/i).waitFor({ state: "visible", timeout: 5000 });
+    await simPage.evaluate(() => {
+      window.__lastFakeWs?.onmessage?.({
+        data: JSON.stringify({ type: "server.event.transcription", role: "user", content: "Open memories" }),
+      });
+    });
+    await simPage.waitForTimeout(450);
+    const stillMutedOnCalls = await simPage.evaluate(() => ({
+      mutedVisible: document.body.innerText.includes("Microphone muted") || document.body.innerText.includes("माइक बंद है"),
+      inDialog: Boolean(document.querySelector('[role="dialog"]')),
+    }));
+    assert(stillMutedOnCalls.mutedVisible && stillMutedOnCalls.inDialog,
+      `14. Delayed transcript after Mute ignored (${JSON.stringify(stillMutedOnCalls)})`);
+
+    // 15. P0.4: Unmute -> "मेरी यादें खोलो" corrected immediately to "यादें मत खोलो" stays on Calls
+    await simPage.getByRole("button", { name: /^Unmute$|^माइक चालू$/i }).click();
+    await simPage.getByText(/I’m listening|आप बोलिए, दादी|Listening…/i).waitFor({ state: "visible", timeout: 5000 });
+    await simPage.evaluate(() => {
+      window.__lastFakeWs?.onmessage?.({
+        data: JSON.stringify({ type: "server.event.transcription", role: "user", content: "मेरी यादें खोलो" }),
+      });
+      setTimeout(() => {
+        window.__lastFakeWs?.onmessage?.({
+          data: JSON.stringify({ type: "server.event.transcription", role: "user", content: "यादें मत खोलो" }),
+        });
+      }, 60);
+    });
+    await simPage.waitForTimeout(450);
+    assert(await simPage.evaluate(() => Boolean(document.querySelector('[role="dialog"]'))),
+      "15. Late negation correction cancelled buffered navigation");
+
+    // 16. P1.5: Calls -> "Open memories" -> "go back" returns to Calls (NOT Ghar!)
+    await simPage.evaluate(() => {
+      window.__lastFakeWs?.onmessage?.({
+        data: JSON.stringify({ type: "server.event.transcription", role: "user", content: "Open memories" }),
+      });
+    });
+    await simPage.locator(".apna-saathi-strip").waitFor({ state: "visible", timeout: 5000 });
+    await simPage.evaluate(() => {
+      window.__lastFakeWs?.onmessage?.({
+        data: JSON.stringify({ type: "server.event.transcription", role: "user", content: "go back" }),
+      });
+    });
+    await simPage.getByRole("heading", { name: /Adhuri baat|अधूरी बात/i }).waitFor({ state: "visible", timeout: 5000 });
+    assert(true, "16. GO_BACK returned to Calls (Adhuri baat) from Yaadein");
+    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop APNA Saathi|अपना साथी बंद करें/i }).click();
+    await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
+
+    // 17. P1.9: Theme override on <main> propagates to portal & Aura canvas fill
+    await simPage.getByRole("button", { name: /Voice guide/i }).click();
+    await simPage.evaluate(() => {
+      const m = document.querySelector("main");
+      m?.style.setProperty("--primary", "#880088");
+      m?.style.setProperty("--sunlight", "#ffe082");
+      m?.style.setProperty("--paper", "#f5f0ff");
+      m?.style.setProperty("--record", "#990033");
+    });
+    await simPage.waitForTimeout(200);
+    const themeCheck = await simPage.evaluate(() => {
+      const portal = document.querySelector(".apna-sheet-backdrop");
+      const canvas = portal?.querySelector("canvas");
+      const portalCs = portal ? window.getComputedStyle(portal) : null;
+      return {
+        saathiAura: portalCs?.getPropertyValue("--saathi-aura").trim() || "",
+        canvasFill: canvas?.dataset.auraFill || "",
+        canvasGlow: canvas?.dataset.auraGlow || "",
+      };
+    });
+    assert(
+      themeCheck.saathiAura === "#880088" && themeCheck.canvasFill === "#880088",
+      `17. Theme override propagated to portal & Aura canvas (${JSON.stringify(themeCheck)})`
+    );
+
+    // 18. P1.6: Play current prompt enabled when Calls has an eligible source
+    const playPromptEnabled = await simPage
+      .getByRole("button", { name: /Play current prompt|ताज़ा सवाल सुनें/i })
+      .isEnabled();
+    assert(playPromptEnabled, "18. Lifted Play current prompt is enabled for eligible Calls source");
+    await simPage.getByRole("button", { name: "Close sheet" }).click();
 
     assert(pageErrors.length === 0, `12. Zero uncaught page errors (got ${pageErrors.length}: ${pageErrors.join("; ")})`);
     await ctxSim.close();

@@ -10,6 +10,7 @@ import { POST as readinessPost } from "@/app/api/assistant/voice-session/route";
 import { GET as runtimeGet } from "@/app/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url/route";
 import { resolveVoiceIntent } from "@/lib/voice-intent";
 import {
+  getSaathiGoodbye,
   SAATHI_GOODBYE,
   SAATHI_GREETINGS,
   SAATHI_IDLE_TIMEOUT_MS,
@@ -292,6 +293,9 @@ describe("Deterministic voice intent resolver", () => {
     expect(SAATHI_GREETINGS["hi-IN"]).toBe("नमस्ते, मैं अपना का एआई सहायक हूँ। क्या मदद करूँ?");
     expect(SAATHI_GREETINGS["en-IN"]).toBe("Hello, I’m APNA’s AI assistant. How can I help?");
     expect(SAATHI_GOODBYE["hi-IN"]).toBe("दादी, अभी मैं चलता हूँ। जब मन हो, फिर से बात कीजिए।");
+    expect(getSaathiGoodbye("hi-IN", true)).toContain("दादी");
+    expect(getSaathiGoodbye("hi-IN", false)).not.toContain("दादी");
+    expect(getSaathiGoodbye("en-IN", false)).toBe(SAATHI_GOODBYE["en-IN"]);
     expect(SAATHI_IDLE_TIMEOUT_MS).toBe(60_000);
     expect(SAATHI_SAFETY_CAP_MS).toBe(110_000);
 

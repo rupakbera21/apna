@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "./contracts";
 
-export const VOICE_PROFILE_VERSION = "v1";
+export const VOICE_PROFILE_VERSION = "v2";
 
 export const DeliveryToneSchema = z.enum([
   "everyday",
@@ -61,12 +61,8 @@ export const DELIVERY_PACE_ADJUSTMENTS: Record<DeliveryTone, number> = {
   reminder: -0.02,
 };
 
-/**
- * Live-verified Bulbul v4 Flash persona IDs (all probed 200 OK with RIFF/WAV).
- * Note: For en-IN, dedicated male personas outside shubh_enhi_ads are not yet
- * verified, so Rohan/Papa reuse shubh_enhi_ads at distinct calmer paces while
- * Dadi/Anjali/Family Radio EN reuse simran_en_customer.
- */
+// English family members have distinct conversational, companion and
+// gentle narration profiles. Keep the prior voices available as fallbacks.
 export const VERIFIED_BULBUL_SPEAKERS = new Set([
   "aditya_hi_conversational",
   "shubh_hi_customer",
@@ -74,6 +70,10 @@ export const VERIFIED_BULBUL_SPEAKERS = new Set([
   "kavya_hi_conversational",
   "simran_en_customer",
   "shubh_enhi_ads",
+  "dev_en_conversational",
+  "shubh_en_narration_gentle",
+  "aparna_en_companion",
+  "roopa_en_conversational",
 ]);
 
 export const VOICE_PROFILES: Record<
@@ -93,8 +93,8 @@ export const VOICE_PROFILES: Record<
     "en-IN": {
       actorId: "rohan",
       languageCode: "en-IN",
-      speakerId: "shubh_enhi_ads",
-      fallbackSpeakerId: "simran_en_customer",
+      speakerId: "dev_en_conversational",
+      fallbackSpeakerId: "shubh_enhi_ads",
       basePace: 0.95,
       deliveryStyle: "conversational",
       profileVersion: VOICE_PROFILE_VERSION,
@@ -113,8 +113,8 @@ export const VOICE_PROFILES: Record<
     "en-IN": {
       actorId: "papa",
       languageCode: "en-IN",
-      speakerId: "shubh_enhi_ads",
-      fallbackSpeakerId: "simran_en_customer",
+      speakerId: "shubh_en_narration_gentle",
+      fallbackSpeakerId: "shubh_enhi_ads",
       basePace: 0.91,
       deliveryStyle: "reassuring",
       profileVersion: VOICE_PROFILE_VERSION,
@@ -133,8 +133,8 @@ export const VOICE_PROFILES: Record<
     "en-IN": {
       actorId: "dadi",
       languageCode: "en-IN",
-      speakerId: "simran_en_customer",
-      fallbackSpeakerId: "shubh_enhi_ads",
+      speakerId: "aparna_en_companion",
+      fallbackSpeakerId: "simran_en_customer",
       basePace: 0.89,
       deliveryStyle: "gentle",
       profileVersion: VOICE_PROFILE_VERSION,
@@ -153,8 +153,8 @@ export const VOICE_PROFILES: Record<
     "en-IN": {
       actorId: "anjali",
       languageCode: "en-IN",
-      speakerId: "simran_en_customer",
-      fallbackSpeakerId: "shubh_enhi_ads",
+      speakerId: "roopa_en_conversational",
+      fallbackSpeakerId: "simran_en_customer",
       basePace: 0.97,
       deliveryStyle: "friendly",
       profileVersion: VOICE_PROFILE_VERSION,
@@ -229,6 +229,6 @@ export function resolveVoiceProfile(options: {
     speakerId,
     pace,
     deliveryTone: safeTone,
-    usedFallbackProfile,
+    usedFallbackProfile: usedFallbackProfile || speakerId !== profile.speakerId,
   };
 }

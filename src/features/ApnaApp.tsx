@@ -34,6 +34,8 @@ import {
 import { BrandLogo } from "@/components/BrandLogo";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { FamilySyncPanel } from "@/features/FamilySyncPanel";
+import { PrivateInboxSection } from "@/features/PrivateInboxSection";
+import { usePrivateFamily } from "@/features/usePrivateFamily";
 import { TransistorHero } from "@/components/TransistorHero";
 import { BottomNav, type NavTab } from "@/components/BottomNav";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -197,6 +199,26 @@ export function ApnaApp() {
     }
     setIsPlaying(false);
   }, []);
+
+  const privateFamilyMembersRef = useRef<Array<{ user_id: string; display_name: string }>>([]);
+  const privateFamily = usePrivateFamily({
+    onIncomingNote: (note) => {
+      const sender = privateFamilyMembersRef.current.find((m) => m.user_id === note.sender_id);
+      setToastMsg(`New update from ${sender?.display_name ?? "your family"}`);
+      setAnnouncement(`New private update received from ${sender?.display_name ?? "your family"}.`);
+    },
+    onSignOutCleanup: () => {
+      pauseSharedAudio();
+      setNarrationAudioUrl(null);
+      setActiveAudioSource("narration");
+      for (const url of clips.current.values()) {
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      }
+      clips.current.clear();
+      setScreen("ghar");
+    },
+  });
+  privateFamilyMembersRef.current = privateFamily.members;
 
   const navigateTo = useCallback(
     (next: ActiveScreen, mode: TransitionMode) => {
@@ -830,6 +852,59 @@ export function ApnaApp() {
             </button>
           </div>
         </section>
+
+        {privateFamily.enabled && privateFamily.family && privateFamily.session && (
+          <PrivateInboxSection
+            familyName={privateFamily.family.name}
+            currentUserId={privateFamily.session.userId}
+            members={privateFamily.members}
+            notes={privateFamily.notes}
+            loading={privateFamily.loading}
+            syncError={privateFamily.syncError}
+            realtimeStatus={privateFamily.realtimeStatus}
+            onRefresh={() => void privateFamily.refreshInbox()}
+            onOpenNote={(privNote) => {
+              const sender = privateFamily.members.find((m) => m.user_id === privNote.sender_id);
+              const mapped: FamilyNote = {
+                id: privNote.id,
+                familyId: privNote.family_id,
+                authorId: sender?.avatar_key ?? "rohan",
+                authorName: sender?.display_name ?? "Family",
+                locale: privNote.source_locale,
+                transcript: privNote.transcript,
+                originalTranscript: privNote.original_transcript ?? undefined,
+                edited: privNote.edited,
+                durationSec: privNote.duration_sec,
+                createdAt: privNote.created_at,
+                isSample: false,
+                source: privNote.source_type,
+              };
+              if (privNote.recipient_id === privateFamily.session?.userId && !privNote.read_at) {
+                void privateFamily.markNoteRead(privNote.id);
+              }
+              if (privNote.audio_object_path) {
+                void privateFamily.fetchSignedAudioUrl(privNote.id).then((url) => {
+                  if (url) {
+                    clips.current.set(privNote.id, url);
+                  }
+                  openNote(mapped);
+                });
+              } else {
+                openNote(mapped);
+              }
+            }}
+            onWithdrawNote={(noteId) => {
+              void privateFamily.withdrawNote(noteId).then((r) => {
+                if (r.ok) setToastMsg("Shared update withdrawn");
+                else setToastMsg("Couldn’t withdraw update. Try again.");
+              });
+            }}
+            onRecord={() => {
+              setReplyParentNoteId(null);
+              navigateTo("record", "forward");
+            }}
+          />
+        )}
 
         <section>
           <div className="apna-section-head">

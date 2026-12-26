@@ -294,13 +294,15 @@ export async function DELETE(request: Request) {
     );
   }
   const audioPath = (await withdrawRes.json()) as string | null;
+  let storageCleaned = true;
   if (audioPath) {
-    await supabaseServiceFetch(`/storage/v1/object/family-audio/${audioPath}`, {
+    const delRes = await supabaseServiceFetch(`/storage/v1/object/family-audio/${audioPath}`, {
       method: "DELETE",
     });
+    storageCleaned = delRes.ok;
   }
   return NextResponse.json(
-    { withdrawn: true },
+    { withdrawn: true, storageCleaned },
     { status: 200, headers: PRIVATE_NO_STORE_HEADERS }
   );
 }

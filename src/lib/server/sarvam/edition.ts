@@ -1,3 +1,4 @@
+import { hasUncertainty as containsUncertainty } from "@/lib/transcript-review";
 import { z } from "zod";
 import {
   EditionSummarySchema,
@@ -51,9 +52,6 @@ const ALLOWED_DELIVERY_TONES = [
   "reminder",
 ] as const;
 
-const UNCERTAINTY_CUE_RE =
-  /\b(?:might|maybe|perhaps|possibly|not confirmed|unconfirmed|if\b|unsure)\b|शायद|पक्का नहीं|कंफर्म नहीं|हो सकता|अगर/iu;
-
 const QUESTION_CUE_RE =
   /\?|\b(?:can we|could you|will you|should we|what|when|where|how|why)\b|क्या|कब|कहाँ|कैसे|क्यों/iu;
 
@@ -69,7 +67,7 @@ export function normalizeCertainty(
   sourceText?: string
 ): EditionSummary["certainty"] {
   if (!sourceText) return certainty;
-  const hasUncertainty = UNCERTAINTY_CUE_RE.test(sourceText);
+  const hasUncertainty = containsUncertainty(sourceText);
   const hasQuestion = QUESTION_CUE_RE.test(sourceText);
 
   if (certainty === "question" && !hasQuestion) {

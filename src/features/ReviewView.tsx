@@ -7,6 +7,7 @@ import { SHARMA_MEMBERS, formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
+import { hasUncertainty, reviewableEnding } from "@/lib/transcript-review";
 import { suggestedRecipient } from "@/lib/selection";
 import type { DraftCapture } from "./RecordView";
 
@@ -53,20 +54,23 @@ export function ReviewView({
   const isEdited =
     Boolean(draft.originalTranscript) &&
     text.trim() !== draft.originalTranscript.trim();
-  const hasTentativeWord = /\b(might|maybe|not confirmed|isn['’]t confirmed|pending|शायद|पक्का नहीं)\b/i.test(
-    text
-  );
+  const suggestion = draft.source === "live-mic" && draft.audioUrl
+    ? reviewableEnding(draft.originalTranscript)
+    : null;
+  const canTrim = suggestion && text === draft.originalTranscript;
+  const [trimmed, setTrimmed] = useState(false);
+  const [playFailed, setPlayFailed] = useState(false);
 
   const togglePlayOriginal = () => {
-    if (!audioRef.current) return;
-    if (isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
+    const audio = audioRef.current;
+    if (!audio) return;
+    setPlayFailed(false);
+    if (audio.paused) {
+      void audio.play().catch((error) => {
+        if (error?.name !== "AbortError") setPlayFailed(true);
+      });
     } else {
-      audioRef.current
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch(() => setIsPlaying(false));
+      audio.pause();
     }
   };
 
@@ -111,6 +115,9 @@ export function ReviewView({
             ref={audioRef}
             src={draft.audioUrl}
             preload="metadata"
+            onPlaying={() => { setPlayFailed(false); setIsPlaying(true); }}
+            onPause={() => setIsPlaying(false)}
+            onError={() => { setIsPlaying(false); setPlayFailed(true); }}
             onEnded={() => setIsPlaying(false)}
           />
           <button
@@ -133,6 +140,12 @@ export function ReviewView({
         </div>
       ) : (
         <WaveformBars active={false} />
+      )}
+
+      {playFailed && (
+        <div role="alert" className="apna-error-callout">
+          {hindi ? "आवाज़ नहीं चली। दोबारा चलाएँ या फिर से रिकॉर्ड करें।" : "Couldn’t play the clip. Tap play again or record a new note."}
+        </div>
       )}
 
       {draft.transcribeError && (
@@ -179,11 +192,33 @@ export function ReviewView({
           value={text}
           placeholder={hindi ? "भेजने से पहले पढ़ें या बदलें…" : "Check or edit your words before sharing…"}
           maxLength={2000}
-          onChange={(e) => setEdited(e.target.value)}
+          onChange={(e) => { setTrimmed(false); setEdited(e.target.value); }}
         />
       </div>
 
-      {hasTentativeWord && (
+      {suggestion && (canTrim || trimmed) ? (
+        <div className="apna-callout">
+          <div role="status">
+            {trimmed
+              ? (hindi ? "आखिरी वाक्य हटा दिया। मूल रिकॉर्डिंग सुरक्षित है।" : "Last sentence removed. Your recording is unchanged.")
+              : (hindi ? "रिकॉर्डिंग के अंत में ये शब्द हैं?" : "Did the recording end with these words?")}
+            {!trimmed && <strong> “{suggestion.ending}”</strong>}
+          </div>
+          <button
+            type="button"
+            className="apna-btn-danger-link"
+            disabled={locked}
+            onClick={() => {
+              setEdited(trimmed ? null : suggestion.before);
+              setTrimmed(!trimmed);
+            }}
+          >
+            {trimmed
+              ? (hindi ? "वापस लाएँ" : "Undo removal")
+              : (hindi ? "आखिरी वाक्य हटाएँ" : "Remove last sentence")}
+          </button>
+        </div>
+      ) : hasUncertainty(text) && (
         <div className="apna-callout">
           {hindi ? "कृपया जाँच लें कि क्या अभी तय नहीं हुआ है।" : "Check which details are still uncertain before sharing."}
         </div>

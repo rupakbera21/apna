@@ -11,7 +11,8 @@ const PREFERRED_MIME_TYPES = [
 ];
 
 export function pickSupportedAudioMimeType(): string | undefined {
-  if (typeof window === "undefined" || typeof MediaRecorder === "undefined") {
+  if (typeof window === "undefined" || typeof MediaRecorder === "undefined" ||
+      typeof MediaRecorder.isTypeSupported !== "function") {
     return undefined;
   }
   for (const type of PREFERRED_MIME_TYPES) {

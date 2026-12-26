@@ -189,6 +189,19 @@ export function RecordView({ member, replyTo, onBack, onComplete }: RecordViewPr
         }
       };
 
+      recorder.onerror = () => {
+        // MediaRecorder can deliver a partial blob and stop after an error.
+        // Never submit an interrupted recording as if it were complete.
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        cleanupMedia();
+        busy.current = false;
+        setIsRecording(false);
+        setIsTranscribing(false);
+        setMicError(hindi ? "रिकॉर्डिंग रुक गई। कृपया फिर कोशिश करें।" :
+          "Recording was interrupted. Please try again.");
+      };
+
       recorder.onstop = () => {
         const durationSec = Math.max(
           1,
@@ -198,7 +211,7 @@ export function RecordView({ member, replyTo, onBack, onComplete }: RecordViewPr
           )
         );
         const resolvedMime =
-          recorder.mimeType || mimeType || "audio/webm";
+          recorder.mimeType || chunksRef.current[0]?.type || mimeType || "audio/webm";
         cleanupMedia();
 
         if (cancelledRef.current) return;
@@ -227,13 +240,15 @@ export function RecordView({ member, replyTo, onBack, onComplete }: RecordViewPr
           stopRecording();
         }
       }, 250);
-    } catch {
+    } catch (error) {
       cleanupMedia();
       busy.current = false;
       setOpening(false);
       setIsRecording(false);
+      const denied = error instanceof DOMException && error.name === "NotAllowedError";
       setMicError(hindi ? "माइक नहीं खुला। जवाब लिखें या उदाहरण चुनें।" :
-        "Microphone permission was denied. You can type your update or use a labelled sample note."
+        denied ? "Microphone permission was denied. You can type your update or use a labelled sample note." :
+          "Couldn’t start recording. Try again or type your update below."
       );
       setShowTypeBox(true);
     }

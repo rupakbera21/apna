@@ -1,8 +1,9 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
+  CalendarClock,
   CalendarPlus,
   Check,
   Mic,
@@ -10,23 +11,26 @@ import {
   Play,
   RotateCcw,
   Sparkles,
+  Square,
   Trash2,
 } from "lucide-react";
-import type { ActorId, FamilyMember, SupportedLocale } from "@/lib/contracts";
+import type { ActorId, SupportedLocale } from "@/lib/contracts";
 import type {
   ActiveCallsHandoff,
   CallReminder,
   FollowUpApiResponse,
 } from "@/lib/assistant-contracts";
 import {
+  buildIstPresetDate,
   buildReminderIcs,
   formatIstReminderLabel,
-  getIstParts,
-  buildIstDate,
+  parseCustomIstDateTime,
+  toIstDateTimeLocalValue,
 } from "@/lib/assistant-time";
 import {
   buildLocalFollowUpFallback,
   selectViewerReminders,
+  type ResolvedCallsSource,
 } from "@/lib/assistant-selectors";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
@@ -38,29 +42,27 @@ interface CallsAssistantViewProps {
   familyId: string;
   isPrivateMode: boolean;
   viewerId: ActorId;
-  viewerName: string;
   locale: SupportedLocale;
   showMiniPlayer: boolean;
-  /** Primary contact for the current suggestion. */
-  contactMember: FamilyMember | null;
-  contactId: ActorId | null;
-  /** Explicit handoff from Yaadein / Radio, if any. */
+  /** Single authoritative source resolved strictly from current visible data. */
+  source: ResolvedCallsSource | null;
+  /** Validated memory handoff (only passed when source still exists). */
   handoff: ActiveCallsHandoff | null;
-  /** Fallback question from Radio call starter. */
+  /** Fallback question from Radio call starter (only for note sources). */
   defaultQuestion: string | null;
   defaultHeading: string;
-  defaultSourceLabel: string;
-  defaultSourceText: string;
-  defaultSourceId: string;
-  defaultSourceCreatedAt: string;
-  defaultSourceKind: "note" | "memory";
   /** Current in-memory Demo reminders. */
   reminders: CallReminder[];
+  /** Whether the shared audio player is currently playing/loading this Calls text. */
+  isPlayingCallsAudio: boolean;
+  isGeneratingCallsAudio: boolean;
   onClearHandoff: () => void;
   onOpenCallPreview: (name: string) => void;
-  onListenSource: () => void;
+  onPlaySourceText: (text: string, label: string, key: string) => void;
+  onStopAudio: () => void;
   onOpenSource: () => void;
   onConfirmReminder: (reminder: CallReminder) => void;
+  onRescheduleReminder: (reminderId: string, dueAtIso: string) => void;
   onCompleteReminder: (reminderId: string) => void;
   onUndoCompleteReminder: (reminderId: string) => void;
   onRemoveReminder: (reminderId: string) => void;
@@ -89,108 +91,224 @@ export function CallsAssistantView({
   familyId,
   isPrivateMode,
   viewerId,
-  viewerName,
   locale,
   showMiniPlayer,
-  contactMember,
-  contactId,
+  source,
   handoff,
   defaultQuestion,
   defaultHeading,
-  defaultSourceLabel,
-  defaultSourceText,
-  defaultSourceId,
-  defaultSourceCreatedAt,
-  defaultSourceKind,
   reminders,
+  isPlayingCallsAudio,
+  isGeneratingCallsAudio,
   onClearHandoff,
   onOpenCallPreview,
-  onListenSource,
+  onPlaySourceText,
+  onStopAudio,
   onOpenSource,
   onConfirmReminder,
+  onRescheduleReminder,
   onCompleteReminder,
   onUndoCompleteReminder,
   onRemoveReminder,
   onOpenYaadein,
 }: CallsAssistantViewProps) {
   const hindi = locale === "hi-IN";
+  const scopeKey = source?.scopeKey ?? "none";
+
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState<FollowUpApiResponse | null>(null);
+  const [analysisScopeKey, setAnalysisScopeKey] = useState<string | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
+
   const [remindOpen, setRemindOpen] = useState(false);
+  const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
+  const [proposalMode, setProposalMode] = useState(false);
   const [selectedDueIso, setSelectedDueIso] = useState<string>("");
   const [customDateTime, setCustomDateTime] = useState<string>("");
+  const [customError, setCustomError] = useState<string | null>(null);
   const [voiceSheetOpen, setVoiceSheetOpen] = useState(false);
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
 
-  const { active, completed } = useMemo(
-    () => selectViewerReminders(reminders, viewerId, new Date()),
-    [reminders, viewerId]
+  const abortRef = useRef<AbortController | null>(null);
+  const reqSeqRef = useRef(0);
+  const confirmingRef = useRef(false);
+
+  // Immediately clear stale derived state & cancel in-flight requests whenever
+  // the viewer, source, revision, or mode changes.
+  useEffect(() => {
+    reqSeqRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setAnalyzing(false);
+    setAnalysis(null);
+    setAnalysisScopeKey(null);
+    setAnalysisError(null);
+    setRemindOpen(false);
+    setEditingReminderId(null);
+    setProposalMode(false);
+    setCustomError(null);
+  }, [scopeKey, isPrivateMode]);
+
+  // Refresh due/overdue state when returning to foreground or every 30s.
+  useEffect(() => {
+    const refresh = () => setNowTick(Date.now());
+    const id = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
+
+  const scopedAnalysis = analysisScopeKey === scopeKey ? analysis : null;
+  const isSuppressed = Boolean(
+    scopedAnalysis?.decision.suppressedForSensitivity ||
+      scopedAnalysis?.decision.nextStep === "skip"
   );
 
-  const activeQuestion =
-    analysis?.question ??
-    handoff?.question ??
-    defaultQuestion ??
-    null;
+  const { active, completed } = useMemo(
+    () => selectViewerReminders(reminders, viewerId, new Date(nowTick)),
+    [reminders, viewerId, nowTick]
+  );
 
-  const activeEvidence =
-    analysis?.evidenceQuote ??
-    handoff?.evidenceQuote ??
-    null;
+  const contactMember = source?.contactMember ?? null;
+  const contactName = contactMember
+    ? hindi
+      ? contactMember.hindiName
+      : contactMember.name
+    : null;
 
-  const openReminderSheet = () => {
+  const activeQuestion = isSuppressed
+    ? null
+    : scopedAnalysis
+      ? scopedAnalysis.question
+      : handoff
+        ? handoff.question
+        : defaultQuestion ?? null;
+
+  const activeEvidence = isSuppressed
+    ? null
+    : scopedAnalysis
+      ? scopedAnalysis.evidenceQuote
+      : handoff?.evidenceQuote ?? null;
+
+  const playableText = isSuppressed
+    ? ""
+    : (activeQuestion ?? source?.approvedText ?? "").trim();
+
+  const isThisEveningAvailable = useMemo(() => {
+    const now = new Date(nowTick);
+    const slot = buildIstPresetDate(now, 0, 19, 0);
+    return Boolean(slot && slot.getTime() > now.getTime());
+  }, [nowTick]);
+
+  const openReminderSheet = (options?: {
+    dueIso?: string | null;
+    fromProposal?: boolean;
+    rescheduleReminder?: CallReminder | null;
+  }) => {
     const now = new Date();
-    const parts = getIstParts(now);
-    const tomorrow7pm = buildIstDate(parts.year, parts.month, parts.day + 1, 19, 0);
-    const fallbackIso = tomorrow7pm
-      ? tomorrow7pm.toISOString()
-      : new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+    setNowTick(now.getTime());
+    setCustomError(null);
+    confirmingRef.current = false;
+
+    if (options?.rescheduleReminder) {
+      setEditingReminderId(options.rescheduleReminder.id);
+      setProposalMode(false);
+      setSelectedDueIso(options.rescheduleReminder.dueAtIso);
+      setCustomDateTime(toIstDateTimeLocalValue(options.rescheduleReminder.dueAtIso));
+      setRemindOpen(true);
+      return;
+    }
+
+    setEditingReminderId(null);
+    setProposalMode(Boolean(options?.fromProposal));
+
+    if (options?.dueIso) {
+      const parsed = new Date(options.dueIso);
+      if (!Number.isNaN(parsed.getTime()) && parsed.getTime() > now.getTime()) {
+        setSelectedDueIso(parsed.toISOString());
+        setCustomDateTime(toIstDateTimeLocalValue(parsed.toISOString()));
+        setRemindOpen(true);
+        return;
+      }
+    }
+
+    // If a proposal needs time clarification, do NOT silently substitute 19:00.
+    if (options?.fromProposal) {
+      setSelectedDueIso("");
+      setCustomDateTime("");
+      setRemindOpen(true);
+      return;
+    }
+
+    // Manual scheduling default: Tomorrow 7:00 pm IST via shared calendar math.
+    const tomorrow7pm = buildIstPresetDate(now, 1, 19, 0);
+    const fallbackIso = tomorrow7pm ? tomorrow7pm.toISOString() : "";
     setSelectedDueIso(fallbackIso);
-    setCustomDateTime("");
+    setCustomDateTime(fallbackIso ? toIstDateTimeLocalValue(fallbackIso) : "");
     setRemindOpen(true);
   };
 
   const applyPreset = (dayOffset: number, hour: number) => {
     const now = new Date();
-    const parts = getIstParts(now);
-    const candidate = buildIstDate(parts.year, parts.month, parts.day + dayOffset, hour, 0);
-    if (!candidate) return;
-    const finalDate =
-      candidate.getTime() > now.getTime()
-        ? candidate
-        : buildIstDate(parts.year, parts.month, parts.day + dayOffset + 1, hour, 0) ?? candidate;
-    setSelectedDueIso(finalDate.toISOString());
-    setCustomDateTime("");
+    setNowTick(now.getTime());
+    setCustomError(null);
+    const candidate = buildIstPresetDate(now, dayOffset, hour, 0);
+    if (!candidate || candidate.getTime() <= now.getTime()) {
+      setCustomError(
+        hindi
+          ? "यह समय पहले ही बीत चुका है। कृपया कोई आगे का समय चुनें।"
+          : "That time has already passed. Please choose a future time."
+      );
+      return;
+    }
+    const iso = candidate.toISOString();
+    setSelectedDueIso(iso);
+    setCustomDateTime(toIstDateTimeLocalValue(iso));
   };
 
   const handleFindFollowUp = async () => {
-    if (isPrivateMode || analyzing || !contactMember || !defaultSourceText.trim()) return;
+    if (isPrivateMode || analyzing || !source || !source.approvedText.trim()) return;
+    const reqId = ++reqSeqRef.current;
+    const activeScope = source.scopeKey;
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     setAnalyzing(true);
     setAnalysisError(null);
     try {
       const res = await fetch("/api/assistant/follow-up", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
         body: JSON.stringify({
-          text: defaultSourceText,
-          sourceKind: handoff?.sourceKind ?? defaultSourceKind,
-          sourceId: handoff?.sourceId ?? defaultSourceId,
-          sourceCreatedAt: defaultSourceCreatedAt,
-          speakerRole: "other",
-          speakerLabel: contactMember.name,
-          listenerLabel: viewerName,
+          text: source.approvedText,
+          sourceKind: source.sourceKind,
+          sourceId: source.sourceId,
+          sourceCreatedAt: source.sourceCreatedAt,
+          speakerRole: source.speakerRole,
+          speakerLabel: source.speakerLabel,
+          listenerLabel: source.listenerLabel,
           locale,
         }),
       });
+      if (reqSeqRef.current !== reqId) return;
       if (!res.ok) {
         const local = buildLocalFollowUpFallback({
-          text: defaultSourceText,
-          speakerRole: "other",
-          speakerLabel: contactMember.name,
+          text: source.approvedText,
+          speakerRole: source.speakerRole,
+          speakerLabel: source.speakerLabel,
+          listenerLabel: source.listenerLabel,
           locale,
-          sourceKind: handoff?.sourceKind ?? defaultSourceKind,
+          sourceKind: source.sourceKind,
+          sourceCreatedAt: source.sourceCreatedAt,
         });
         setAnalysis(local);
+        setAnalysisScopeKey(activeScope);
         setAnalysisError(
           hindi
             ? "अभी ऑनलाइन सुझाव उपलब्ध नहीं है। सुरक्षित स्थानीय सुझाव दिखाया गया है।"
@@ -199,55 +317,94 @@ export function CallsAssistantView({
         return;
       }
       const data = (await res.json()) as FollowUpApiResponse;
+      if (reqSeqRef.current !== reqId) return;
       setAnalysis(data);
-    } catch {
+      setAnalysisScopeKey(activeScope);
+    } catch (err) {
+      if ((err as Error)?.name === "AbortError") return;
+      if (reqSeqRef.current !== reqId) return;
       const local = buildLocalFollowUpFallback({
-        text: defaultSourceText,
-        speakerRole: "other",
-        speakerLabel: contactMember.name,
+        text: source.approvedText,
+        speakerRole: source.speakerRole,
+        speakerLabel: source.speakerLabel,
+        listenerLabel: source.listenerLabel,
         locale,
-        sourceKind: handoff?.sourceKind ?? defaultSourceKind,
+        sourceKind: source.sourceKind,
+        sourceCreatedAt: source.sourceCreatedAt,
       });
       setAnalysis(local);
+      setAnalysisScopeKey(activeScope);
       setAnalysisError(
         hindi
           ? "नेटवर्क समस्या है। सुरक्षित स्थानीय सुझाव दिखाया गया है।"
           : "Offline. Showing a cautious local suggestion."
       );
     } finally {
-      setAnalyzing(false);
+      if (reqSeqRef.current === reqId) {
+        abortRef.current = null;
+        setAnalyzing(false);
+      }
     }
   };
 
   const confirmSaveReminder = () => {
-    if (!contactMember || !contactId || !selectedDueIso) return;
+    if (confirmingRef.current) return;
+    if (!selectedDueIso) return;
     const due = new Date(selectedDueIso);
-    if (Number.isNaN(due.getTime()) || due.getTime() <= Date.now()) return;
+    if (Number.isNaN(due.getTime()) || due.getTime() <= Date.now()) {
+      setCustomError(
+        hindi ? "कृपया भविष्य का सही समय चुनें।" : "Please choose a valid future time."
+      );
+      return;
+    }
+
+    if (editingReminderId) {
+      confirmingRef.current = true;
+      onRescheduleReminder(editingReminderId, due.toISOString());
+      setRemindOpen(false);
+      setEditingReminderId(null);
+      return;
+    }
+
+    if (!source || !contactMember || !contactName || isSuppressed) return;
+    confirmingRef.current = true;
 
     const reminder: CallReminder = {
-      id: typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `rem-${Date.now()}`,
+      id:
+        typeof crypto !== "undefined" && crypto.randomUUID
+          ? crypto.randomUUID()
+          : `rem-${Date.now()}`,
       familyId,
       ownerId: viewerId,
-      contactId,
-      contactName: hindi ? contactMember.hindiName : contactMember.name,
-      sourceKind: handoff?.sourceKind ?? defaultSourceKind,
-      sourceId: handoff?.sourceId ?? defaultSourceId,
-      sourceRevision: handoff?.sourceRevision ?? defaultSourceText,
-      sourceTitle: handoff?.sourceTitle ?? defaultSourceLabel,
-      purpose: activeQuestion ?? (hindi ? `${contactMember.hindiName} से बात करें` : `Call ${contactMember.name}`),
+      contactId: source.contactId,
+      contactName,
+      sourceKind: source.sourceKind,
+      sourceId: source.sourceId,
+      sourceRevision: source.sourceRevision,
+      sourceTitle: source.sourceTitle,
+      purpose:
+        activeQuestion ??
+        (hindi ? `${contactName} से बात करें` : `Call ${contactName}`),
       question: activeQuestion,
-      evidenceQuote: activeEvidence,
-      rawTimePhrase: analysis?.timePhrase ?? null,
+      evidenceQuote: isSuppressed ? null : activeEvidence,
+      rawTimePhrase: scopedAnalysis?.timePhrase ?? null,
       dueAtIso: due.toISOString(),
       timeZone: "Asia/Kolkata",
       state: "confirmed",
-      origin: analysis?.origin === "prism-105b" ? "prism-proposal" : "user-confirmed",
+      origin:
+        scopedAnalysis?.proposeReminder && scopedAnalysis.origin === "prism-105b"
+          ? "prism-proposal"
+          : "user-confirmed",
       createdAtIso: new Date().toISOString(),
       completedAtIso: null,
     };
     onConfirmReminder(reminder);
     setRemindOpen(false);
   };
+
+  const showPromiseProposal = Boolean(
+    scopedAnalysis?.proposeReminder && !isSuppressed && source && contactName
+  );
 
   return (
     <div
@@ -282,30 +439,72 @@ export function CallsAssistantView({
         </p>
 
         <h2 className="apna-empty-title" style={{ fontSize: "20px", lineHeight: 1.4 }}>
-          {analysis?.decision.suppressedForSensitivity
+          {scopedAnalysis?.decision.suppressedForSensitivity
             ? hindi
-              ? "इस संदेश को अपने आप आगे नहीं दिखाया गया। चाहें तो साधारण हाल-चाल पूछें।"
+              ? "इस संदेश को गोपनीय रखा गया है। चाहें तो साधारण हाल-चाल पूछें।"
               : "This update was kept quiet for privacy. You can still call just to say hello."
-            : activeQuestion ??
-              (hindi
-                ? "बस हाल-चाल पूछने के लिए भी फ़ोन कर सकते हैं।"
-                : "Even a quick hello makes a good call.")}
+            : scopedAnalysis?.decision.nextStep === "skip"
+              ? hindi
+                ? "अभी किसी फॉलो-अप की ज़रूरत नहीं है।"
+                : "No follow-up needed for this update."
+              : activeQuestion ??
+                (hindi
+                  ? "बस हाल-चाल पूछने के लिए भी फ़ोन कर सकते हैं।"
+                  : "Even a quick hello makes a good call.")}
         </h2>
 
-        {activeEvidence && !analysis?.decision.suppressedForSensitivity && (
-          <p className="apna-muted" style={{ fontSize: "12.5px", margin: 0, maxWidth: "300px" }}>
+        {activeEvidence && !isSuppressed && (
+          <p className="apna-muted" style={{ fontSize: "12.5px", margin: 0, maxWidth: "310px" }}>
             {hindi ? "आधार: " : "Why this? "}“{activeEvidence}”
           </p>
         )}
 
-        <button
-          type="button"
-          className="apna-text-link"
-          style={{ fontSize: "12.5px", minHeight: "30px" }}
-          onClick={onOpenSource}
-        >
-          {handoff ? handoff.sourceTitle : defaultSourceLabel}
-        </button>
+        {showPromiseProposal && (
+          <div
+            className="apna-callout"
+            style={{ width: "100%", textAlign: "left", display: "grid", gap: "8px" }}
+          >
+            <strong style={{ fontSize: "13.5px" }}>
+              {hindi
+                ? `${contactName} को फ़ोन करने का प्रस्ताव`
+                : `Reminder proposal · Call ${contactName}`}
+            </strong>
+            <span style={{ fontSize: "13px" }}>
+              {scopedAnalysis?.dueAtIso
+                ? formatIstReminderLabel(scopedAnalysis.dueAtIso, locale)
+                : hindi
+                  ? "समय स्पष्ट नहीं है — पुष्टि से पहले समय चुनें।"
+                  : "Time needs clarification — choose a time before confirming."}
+            </span>
+            <button
+              type="button"
+              className="apna-btn-primary"
+              style={{ minHeight: "40px", fontSize: "13.5px" }}
+              onClick={() =>
+                openReminderSheet({
+                  dueIso: scopedAnalysis?.dueAtIso ?? null,
+                  fromProposal: true,
+                })
+              }
+            >
+              <Bell size={15} />
+              <span>
+                {hindi ? "समय देखें और पुष्टि करें" : "Review & confirm reminder"}
+              </span>
+            </button>
+          </div>
+        )}
+
+        {source && (
+          <button
+            type="button"
+            className="apna-text-link"
+            style={{ fontSize: "12.5px", minHeight: "30px" }}
+            onClick={onOpenSource}
+          >
+            {source.sourceTitle}
+          </button>
+        )}
 
         {handoff && (
           <button
@@ -332,21 +531,21 @@ export function CallsAssistantView({
           <button
             type="button"
             className="apna-btn-primary"
-            disabled={!contactMember}
-            onClick={() => contactMember && onOpenCallPreview(hindi ? contactMember.hindiName : contactMember.name)}
+            disabled={!contactMember || !contactName}
+            onClick={() => contactName && onOpenCallPreview(contactName)}
           >
             <Phone size={18} />
             {hindi
-              ? `${contactMember?.hindiName ?? "परिवार"} को फ़ोन करें (प्रीव्यू)`
-              : `Call ${contactMember?.name ?? "family"} (preview)`}
+              ? `${contactName ?? "परिवार"} को फ़ोन करें (प्रीव्यू)`
+              : `Call ${contactName ?? "family"} (preview)`}
           </button>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
             <button
               type="button"
               className="apna-btn-secondary"
-              disabled={!contactMember || isPrivateMode}
-              onClick={openReminderSheet}
+              disabled={!contactMember || isPrivateMode || isSuppressed}
+              onClick={() => openReminderSheet()}
             >
               <Bell size={16} />
               <span>{hindi ? "याद दिलाएँ" : "Remind me"}</span>
@@ -355,24 +554,56 @@ export function CallsAssistantView({
             <button
               type="button"
               className="apna-btn-secondary"
-              onClick={onListenSource}
+              disabled={!playableText || isGeneratingCallsAudio}
+              onClick={() => {
+                if (isPlayingCallsAudio) {
+                  onStopAudio();
+                } else if (playableText && source) {
+                  onPlaySourceText(
+                    playableText,
+                    source.sourceTitle,
+                    `calls:${source.scopeKey}:${locale}:${playableText.slice(0, 24)}`
+                  );
+                }
+              }}
             >
-              <Play size={16} />
-              <span>{hindi ? "सुनें" : "Listen"}</span>
+              {isPlayingCallsAudio ? <Square size={15} fill="currentColor" /> : <Play size={16} />}
+              <span>
+                {isPlayingCallsAudio
+                  ? hindi
+                    ? "रोकें"
+                    : "Stop"
+                  : isGeneratingCallsAudio
+                    ? hindi
+                      ? "तैयार हो रहा…"
+                      : "Loading…"
+                    : hindi
+                      ? "सुनें"
+                      : "Listen"}
+              </span>
             </button>
           </div>
 
-          {!isPrivateMode && contactMember && defaultSourceText.trim() && (
-            <button
-              type="button"
-              className="apna-text-link"
-              disabled={analyzing}
-              style={{ justifySelf: "center", fontSize: "13px" }}
-              onClick={() => void handleFindFollowUp()}
-            >
-              <Sparkles size={14} />
-              <span>{hindi ? "नया सवाल सुझाएँ (Sarvam Prism)" : "Find a follow-up (Sarvam Prism)"}</span>
-            </button>
+          {!isPrivateMode && source && source.approvedText.trim() && (
+            <div style={{ display: "grid", gap: "4px", justifyItems: "center" }}>
+              <button
+                type="button"
+                className="apna-text-link"
+                disabled={analyzing}
+                style={{ justifySelf: "center", fontSize: "13px" }}
+                onClick={() => void handleFindFollowUp()}
+              >
+                <Sparkles size={14} />
+                <span>
+                  {hindi ? "नया सवाल सुझाएँ (Sarvam Prism)" : "Find a follow-up (Sarvam Prism)"}
+                </span>
+              </button>
+              <p className="apna-muted" style={{ fontSize: "11.5px", margin: 0, textAlign: "center" }}>
+                {hindi
+                  ? `समीक्षित टेक्स्ट Sarvam को भेजा जाएगा: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`
+                  : `Sends approved text to Sarvam: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`}
+              </p>
+            </div>
           )}
         </div>
       </div>
@@ -383,13 +614,9 @@ export function CallsAssistantView({
             {hindi ? "याद दिलाने के समय" : "Upcoming reminders"}
           </h2>
           {active.map((rem) => {
-            const overdue = new Date(rem.dueAtIso).getTime() <= Date.now();
+            const overdue = new Date(rem.dueAtIso).getTime() <= nowTick;
             return (
-              <div
-                key={rem.id}
-                className="apna-callout"
-                style={{ display: "grid", gap: "8px" }}
-              >
+              <div key={rem.id} className="apna-callout" style={{ display: "grid", gap: "8px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px" }}>
                   <strong style={{ fontSize: "14.5px" }}>{rem.contactName}</strong>
                   <span style={{ fontSize: "12px", color: overdue ? "var(--record)" : "var(--ink-muted)", fontWeight: overdue ? 700 : 500 }}>
@@ -407,6 +634,15 @@ export function CallsAssistantView({
                   >
                     <Check size={14} />
                     <span>{hindi ? "बात हो गई" : "We spoke"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="apna-btn-secondary"
+                    style={{ width: "auto", minHeight: "36px", padding: "0 12px", fontSize: "13px" }}
+                    onClick={() => openReminderSheet({ rescheduleReminder: rem })}
+                  >
+                    <CalendarClock size={14} />
+                    <span>{hindi ? "समय बदलें" : "Reschedule"}</span>
                   </button>
                   <button
                     type="button"
@@ -469,8 +705,23 @@ export function CallsAssistantView({
 
       <BottomSheet
         open={remindOpen}
-        title={hindi ? "कब याद दिलाएँ?" : "Set a call reminder"}
-        onClose={() => setRemindOpen(false)}
+        title={
+          editingReminderId
+            ? hindi
+              ? "नया समय चुनें"
+              : "Reschedule reminder"
+            : proposalMode
+              ? hindi
+                ? "रिमाइंडर की पुष्टि करें"
+                : "Review & confirm reminder"
+              : hindi
+                ? "कब याद दिलाएँ?"
+                : "Set a call reminder"
+        }
+        onClose={() => {
+          setRemindOpen(false);
+          setEditingReminderId(null);
+        }}
       >
         <p className="apna-muted" style={{ fontSize: "13.5px", margin: 0 }}>
           {hindi
@@ -478,10 +729,19 @@ export function CallsAssistantView({
             : "In this demo, reminders last until you refresh. Nothing is dialled or pushed automatically."}
         </p>
 
+        {proposalMode && !selectedDueIso && (
+          <div className="apna-callout" style={{ fontSize: "13px" }}>
+            {hindi
+              ? "संदेश में पूरा समय स्पष्ट नहीं था। कृपया नीचे से तारीख और समय चुनें।"
+              : "The message did not specify an unambiguous future time. Please pick a date & time below."}
+          </div>
+        )}
+
         <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
           <button
             type="button"
             className="apna-btn-secondary"
+            disabled={!isThisEveningAvailable}
             style={{ minHeight: "42px", fontSize: "13px" }}
             onClick={() => applyPreset(0, 19)}
           >
@@ -507,19 +767,42 @@ export function CallsAssistantView({
             onChange={(e) => {
               const v = e.target.value;
               setCustomDateTime(v);
-              if (v) {
-                const parsed = new Date(`${v}:00+05:30`);
-                if (!Number.isNaN(parsed.getTime())) {
-                  setSelectedDueIso(parsed.toISOString());
-                }
+              if (!v) {
+                setSelectedDueIso("");
+                setCustomError(null);
+                return;
               }
+              const parsed = parseCustomIstDateTime(v);
+              if (!parsed) {
+                setSelectedDueIso("");
+                setCustomError(
+                  hindi ? "कृपया मान्य तारीख और समय दर्ज करें।" : "Please enter a valid date and time."
+                );
+                return;
+              }
+              if (parsed.getTime() <= Date.now()) {
+                setSelectedDueIso("");
+                setCustomError(
+                  hindi ? "कृपया भविष्य का समय चुनें।" : "Please choose a time in the future."
+                );
+                return;
+              }
+              setCustomError(null);
+              setSelectedDueIso(parsed.toISOString());
             }}
           />
         </label>
 
+        {customError && (
+          <p role="alert" style={{ margin: 0, fontSize: "12.5px", color: "var(--record)" }}>
+            {customError}
+          </p>
+        )}
+
         {selectedDueIso && (
           <div className="apna-callout" style={{ fontSize: "13.5px" }}>
             <strong>{hindi ? "चयनित समय: " : "Reminder for: "}</strong>
+            {contactName ? `${contactName} · ` : ""}
             {formatIstReminderLabel(selectedDueIso, locale)}
           </div>
         )}
@@ -537,7 +820,7 @@ export function CallsAssistantView({
 
       <BottomSheet
         open={voiceSheetOpen}
-        title={hindi ? "APNA से बोलें" : "APNA voice guide"}
+        title={hindi ? "APNA से बोलें (टैप गाइड)" : "APNA voice guide (tap shortcuts)"}
         onClose={() => setVoiceSheetOpen(false)}
       >
         <p className="apna-muted" style={{ fontSize: "14px", margin: 0 }}>
@@ -549,13 +832,20 @@ export function CallsAssistantView({
           <button
             type="button"
             className="apna-btn-primary"
+            disabled={!playableText}
             onClick={() => {
               setVoiceSheetOpen(false);
-              onListenSource();
+              if (playableText && source) {
+                onPlaySourceText(
+                  playableText,
+                  source.sourceTitle,
+                  `calls:${source.scopeKey}:${locale}:${playableText.slice(0, 24)}`
+                );
+              }
             }}
           >
             <Play size={18} fill="currentColor" />
-            <span>{hindi ? "ताज़ा ख़बर सुनें" : "Play latest update"}</span>
+            <span>{hindi ? "ताज़ा सवाल सुनें" : "Play current prompt"}</span>
           </button>
           <button
             type="button"

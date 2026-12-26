@@ -71,10 +71,16 @@ export interface FollowUpApiResponse {
   decision: PrismNormalizedDecision;
   /** Grounded suggestion text (question or promise check-in) or null when skipped/sensitive. */
   question: string | null;
-  /** Exact verbatim excerpt from the source supporting the suggestion. */
+  /** Exact verbatim excerpt from the approved source supporting the suggestion (null when sensitive/skipped). */
   evidenceQuote: string | null;
   /** Raw relative time phrase found in source text, if any. */
   timePhrase: string | null;
+  /** Validated ISO UTC timestamp anchored to source createdAt in Asia/Kolkata, if unambiguous and in the future. */
+  dueAtIso: string | null;
+  /** True when the time phrase is missing, ambiguous, past, or needs user clarification before confirming. */
+  needsClarification: boolean;
+  /** Optional short explanation when dueAtIso is null. */
+  timeReason?: string;
   /** Whether a reminder offer is safe to propose for explicit user review. */
   proposeReminder: boolean;
   /** Whether output came from live Prism (+ optional 105B) or local fallback. */

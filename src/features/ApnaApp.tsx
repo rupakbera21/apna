@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
+  Bell,
   ChevronRight,
   Mic,
   Phone,
@@ -62,6 +63,7 @@ import { YaadeinComposer } from "./YaadeinComposer";
 import { YaadeinDetailView } from "./YaadeinDetailView";
 import { CallsAssistantView } from "./CallsAssistantView";
 import type { ActiveCallsHandoff, CallReminder } from "@/lib/assistant-contracts";
+import { resolveActiveCallsSource, selectViewerReminders } from "@/lib/assistant-selectors";
 import type { MemoryKind, YaadeinMemory } from "@/lib/yaadein-contracts";
 import { createSamplePickleMemory } from "@/lib/yaadein-selectors";
 import { chunkTextForNarration } from "@/lib/yaadein-selectors";
@@ -1634,7 +1636,15 @@ export function ApnaApp() {
             >
               {contactAvatarMember && <FamilyAvatar member={contactAvatarMember} size={50} />}
               <div className="apna-person-body">
-                <p className="apna-person-name">{contactName ?? "Family"}</p>
+                <p className="apna-person-name">
+                  {(() => {
+                    const vr = selectViewerReminders(reminders, activeActor);
+                    if (vr.active.length > 0) {
+                      return `${contactName ?? "Family"} · ${vr.overdueCount > 0 ? `${vr.overdueCount} due` : `${vr.active.length} reminder${vr.active.length === 1 ? "" : "s"}`}`;
+                    }
+                    return contactName ?? "Family";
+                  })()}
+                </p>
                 <p className="apna-person-text">
                   {callStarter.question ??
                     (callStarter.isStale
@@ -1842,6 +1852,26 @@ export function ApnaApp() {
             : `${SHARMA_MEMBERS[incoming.authorId].hindiName} का संदेश · डेमो`
           : "अभी कोई संदेश नहीं है।"}
       </p>
+
+      {(() => {
+        const vr = selectViewerReminders(reminders, activeActor);
+        if (vr.active.length === 0 && !dadiStarter.question) return null;
+        return (
+          <button
+            type="button"
+            className="apna-text-link apna-hindi"
+            style={{ justifySelf: "center", fontSize: "15px" }}
+            onClick={() => navigateTo("calls", "forward")}
+          >
+            <Bell size={16} />
+            <span>
+              {vr.active.length > 0
+                ? `${vr.active.length} याद${vr.overdueCount > 0 ? " · समय हो गया" : ""} · अधूरी बात देखें`
+                : "अधूरी बात देखें"}
+            </span>
+          </button>
+        );
+      })()}
     </div>
   );
 
@@ -1896,20 +1926,52 @@ export function ApnaApp() {
   );
 
   const renderCalls = () => {
-    const handoffContact =
-      callsHandoff && !isPrivateMode ? SHARMA_MEMBERS[callsHandoff.contactId] : null;
-    const activeContactMember = handoffContact ?? contactAvatarMember;
-    const activeContactId: ActorId | null = isPrivateMode
+    const resolvedMemory =
+      !isPrivateMode && callsHandoff?.sourceKind === "memory"
+        ? (demoMemories.find((m) => m.id === callsHandoff.sourceId) ?? null)
+        : null;
+    const activeHandoff =
+      !isPrivateMode && callsHandoff
+        ? callsHandoff.sourceKind === "memory"
+          ? resolvedMemory
+            ? callsHandoff
+            : null
+          : callsHandoff
+        : null;
+    const resolvedSource = isPrivateMode
       ? null
-      : (callsHandoff?.contactId ?? (demoContact ? demoContact.id : null));
-    const sourceText =
-      callsHandoff?.evidenceQuote ?? latestNote?.transcript ?? "";
-    const sourceId = callsHandoff?.sourceId ?? latestNote?.id ?? "none";
-    const sourceLabel = callsHandoff
-      ? callsHandoff.sourceTitle
-      : latestNote
-        ? `From ${latestNote.authorName}’s update`
-        : "No update selected";
+      : resolveActiveCallsSource({
+          viewerId: activeActor,
+          viewerName: activeDisplayName,
+          members: SHARMA_MEMBERS,
+          handoff: activeHandoff,
+          memory: resolvedMemory
+            ? {
+                id: resolvedMemory.id,
+                title: resolvedMemory.title,
+                approvedText: resolvedMemory.approvedText,
+                createdAt: resolvedMemory.savedAt,
+                storytellerId: resolvedMemory.storytellerAvatar,
+                recipientId: resolvedMemory.recipientId,
+              }
+            : null,
+          latestNote: latestNote
+            ? {
+                id: latestNote.id,
+                authorId: latestNote.authorId,
+                authorName: latestNote.authorName,
+                recipientId: latestNote.recipientId,
+                transcript: latestNote.transcript,
+                createdAt: latestNote.createdAt,
+              }
+            : null,
+          locale: activeDisplayLocale,
+        });
+
+    const isPlayingCallsAudio =
+      isPlaying && Boolean(activeAudioKey?.startsWith("calls:"));
+    const isGeneratingCallsAudio =
+      isGeneratingAudio && Boolean(activeAudioKey?.startsWith("calls:"));
 
     return (
       <CallsAssistantView
@@ -1925,46 +1987,62 @@ export function ApnaApp() {
         }
         isPrivateMode={isPrivateMode}
         viewerId={activeActor}
-        viewerName={activeDisplayName}
         locale={activeDisplayLocale}
         showMiniPlayer={showMiniPlayer}
-        contactMember={activeContactMember}
-        contactId={activeContactId}
-        handoff={isPrivateMode ? null : callsHandoff}
-        defaultQuestion={callStarter.question}
+        source={resolvedSource}
+        handoff={activeHandoff}
+        defaultQuestion={activeHandoff ? null : callStarter.question}
         defaultHeading={callStarter.heading}
-        defaultSourceLabel={sourceLabel}
-        defaultSourceText={sourceText}
-        defaultSourceId={sourceId}
-        defaultSourceCreatedAt={latestNote?.createdAt ?? new Date().toISOString()}
-        defaultSourceKind={callsHandoff?.sourceKind ?? "note"}
         reminders={isPrivateMode ? [] : reminders}
+        isPlayingCallsAudio={isPlayingCallsAudio}
+        isGeneratingCallsAudio={isGeneratingCallsAudio}
         onClearHandoff={() => setCallsHandoff(null)}
         onOpenCallPreview={(name) => setCallSheetTarget(name)}
-        onListenSource={() => {
-          if (callsHandoff?.sourceKind === "memory") {
-            setSelectedMemoryId(callsHandoff.sourceId);
-            navigateTo("yaadein-detail", "forward");
-          } else {
-            openSelected();
-          }
+        onPlaySourceText={(text, _label, key) => {
+          void requestNarration({
+            text,
+            languageCode: activeDisplayLocale,
+            actorId: resolvedSource?.contactId,
+            sourceKey: key,
+            assetKey: key,
+          });
         }}
+        onStopAudio={() => clearPlayer()}
         onOpenSource={() => {
-          if (callsHandoff?.sourceKind === "memory") {
-            setSelectedMemoryId(callsHandoff.sourceId);
+          if (!resolvedSource) return;
+          if (resolvedSource.sourceKind === "memory") {
+            setSelectedMemoryId(resolvedSource.sourceId);
             navigateTo("yaadein-detail", "forward");
           } else {
             openSelected();
           }
         }}
         onConfirmReminder={(reminder) => {
-          setReminders((prev) =>
-            prev.some((r) => r.id === reminder.id) ? prev : [reminder, ...prev]
-          );
+          setReminders((prev) => {
+            const duplicate = prev.some(
+              (r) =>
+                r.id === reminder.id ||
+                (r.state !== "dismissed" &&
+                  r.ownerId === reminder.ownerId &&
+                  r.contactId === reminder.contactId &&
+                  r.sourceId === reminder.sourceId &&
+                  r.sourceRevision === reminder.sourceRevision &&
+                  r.dueAtIso === reminder.dueAtIso)
+            );
+            return duplicate ? prev : [reminder, ...prev];
+          });
           setToastMsg(
             activeDisplayLocale === "hi-IN"
               ? "रिमाइंडर सहेजा गया (डेमो)"
               : "Reminder saved for this demo tab"
+          );
+        }}
+        onRescheduleReminder={(id, dueAtIso) => {
+          setReminders((prev) =>
+            prev.map((r) => (r.id === id ? { ...r, dueAtIso, state: "confirmed" } : r))
+          );
+          setToastMsg(
+            activeDisplayLocale === "hi-IN" ? "समय अपडेट किया गया" : "Reminder rescheduled"
           );
         }}
         onCompleteReminder={(id) => {
@@ -2362,7 +2440,7 @@ export function ApnaApp() {
                         sourceTitle: `From ${selectedMemory.title}`,
                         contactId: targetActor,
                         question,
-                        evidenceQuote: selectedMemory.originalText?.slice(0, 120) ?? selectedMemory.approvedText.slice(0, 120),
+                        evidenceQuote: selectedMemory.approvedText.slice(0, 120),
                         origin: selectedMemory.isSample ? "sample" : "user-kept",
                       });
                       navigateTo("calls", "forward");
@@ -2371,6 +2449,16 @@ export function ApnaApp() {
               }
               onRemoveMemory={(memoryId) => {
                 clearPlayer();
+                setCallsHandoff((prev) =>
+                  prev?.sourceKind === "memory" && prev.sourceId === memoryId
+                    ? null
+                    : prev
+                );
+                setReminders((prev) =>
+                  prev.filter(
+                    (r) => !(r.sourceKind === "memory" && r.sourceId === memoryId)
+                  )
+                );
                 const remover = (prev: YaadeinMemory[]) =>
                   prev.filter((m) => m.id !== memoryId);
                 if (isPrivateMode) setPrivateMemories(remover);

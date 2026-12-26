@@ -1,13 +1,29 @@
-import type { ActorId, SupportedLocale } from "./contracts";
+import type { ActorId, FamilyMember, SupportedLocale } from "./contracts";
+import { parseRelativeTimeInIst } from "./assistant-time";
 import {
   OFFER_PROBABILITY_THRESHOLD,
   SENSITIVITY_SUPPRESS_THRESHOLD,
+  type ActiveCallsHandoff,
   type CallReminder,
   type FollowUpApiResponse,
   type PrismIntent,
   type PrismNextStep,
   type PrismNormalizedDecision,
+  type SourceKind,
 } from "./assistant-contracts";
+
+/**
+ * Checks whether a source text explicitly quotes someone else's plan
+ * (so we never turn a quoted third-party statement into a self promise).
+ */
+export function hasQuotedThirdPartyPlan(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    /\b(he|she|they)\s+said\b/i.test(lower) ||
+    /\bsaid\s+["“'].+["”']/i.test(text) ||
+    /कहा कि|बोला कि|बोली कि/.test(text)
+  );
+}
 
 /**
  * Checks whether a source text explicitly expresses a negation or cancellation
@@ -67,6 +83,15 @@ export function applyPrismPolicyOverrides(
     };
   }
 
+  if (hasQuotedThirdPartyPlan(text)) {
+    return {
+      intent: "event",
+      nextStep: "ask",
+      proposeReminder: false,
+      suppressed: false,
+    };
+  }
+
   if (hasTentativeLanguage(text) && decision.intent === "promise") {
     return {
       intent: "tentative",
@@ -108,12 +133,19 @@ export function buildLocalFollowUpFallback(options: {
   text: string;
   speakerRole: "self" | "other";
   speakerLabel: string;
+  listenerLabel?: string;
   locale: SupportedLocale;
   sourceKind: "note" | "memory";
+  sourceCreatedAt?: string;
+  now?: Date;
 }): FollowUpApiResponse {
-  const { text, speakerRole, speakerLabel, locale, sourceKind } = options;
+  const { text, speakerRole, speakerLabel, listenerLabel, locale, sourceKind, sourceCreatedAt, now } = options;
   const hi = locale === "hi-IN";
   const excerpt = text.trim().slice(0, 120);
+  const contactLabel = speakerRole === "self" ? (listenerLabel || speakerLabel) : speakerLabel;
+  const parsedTime = sourceCreatedAt
+    ? parseRelativeTimeInIst(text, sourceCreatedAt, now)
+    : { dueAtIso: null, rawPhrase: null, needsClarification: true, reason: "Missing source timestamp." };
 
   if (hasNegationOrCancellation(text)) {
     return {
@@ -131,6 +163,34 @@ export function buildLocalFollowUpFallback(options: {
       question: null,
       evidenceQuote: excerpt || null,
       timePhrase: null,
+      dueAtIso: null,
+      needsClarification: false,
+      proposeReminder: false,
+      origin: "local-fallback",
+      modelsUsed: [],
+    };
+  }
+
+  if (hasQuotedThirdPartyPlan(text)) {
+    return {
+      decision: {
+        intent: "event",
+        intentConfidence: 0.65,
+        intentProbability: 0.65,
+        nextStep: "ask",
+        nextStepConfidence: 0.65,
+        nextStepProbability: 0.65,
+        sensitiveProbability: 0,
+        suppressedForSensitivity: false,
+        modelId: "local-fallback",
+      },
+      question: hi
+        ? `${contactLabel}, इस बात का क्या अपडेट है?`
+        : `${contactLabel}, any update on this?`,
+      evidenceQuote: excerpt || null,
+      timePhrase: null,
+      dueAtIso: null,
+      needsClarification: true,
       proposeReminder: false,
       origin: "local-fallback",
       modelsUsed: [],
@@ -153,11 +213,13 @@ export function buildLocalFollowUpFallback(options: {
       question:
         speakerRole === "other"
           ? hi
-            ? `${speakerLabel}, क्या प्लान पक्का हो गया?`
-            : `${speakerLabel}, have your plans been confirmed yet?`
+            ? `${contactLabel}, क्या प्लान पक्का हो गया?`
+            : `${contactLabel}, have your plans been confirmed yet?`
           : null,
       evidenceQuote: excerpt || null,
       timePhrase: null,
+      dueAtIso: null,
+      needsClarification: false,
       proposeReminder: false,
       origin: "local-fallback",
       modelsUsed: [],
@@ -183,10 +245,13 @@ export function buildLocalFollowUpFallback(options: {
         modelId: "local-fallback",
       },
       question: hi
-        ? `${speakerLabel} से बात करने की याद जोड़ें?`
-        : `Add a reminder to call ${speakerLabel}?`,
+        ? `${contactLabel} से बात करने की याद जोड़ें?`
+        : `Add a reminder to call ${contactLabel}?`,
       evidenceQuote: excerpt || null,
-      timePhrase: null,
+      timePhrase: parsedTime.rawPhrase,
+      dueAtIso: parsedTime.dueAtIso,
+      needsClarification: parsedTime.needsClarification,
+      timeReason: parsedTime.reason,
       proposeReminder: true,
       origin: "local-fallback",
       modelsUsed: [],
@@ -208,15 +273,130 @@ export function buildLocalFollowUpFallback(options: {
     question:
       speakerRole === "other"
         ? hi
-          ? `${speakerLabel}, इसके बारे में और बताइए?`
-          : `${speakerLabel}, could you tell me more about this?`
+          ? `${contactLabel}, इसके बारे में और बताइए?`
+          : `${contactLabel}, could you tell me more about this?`
         : null,
     evidenceQuote: excerpt || null,
     timePhrase: null,
+    dueAtIso: null,
+    needsClarification: true,
     proposeReminder: false,
     origin: "local-fallback",
     modelsUsed: [],
   };
+}
+
+export interface ResolvedCallsSource {
+  sourceKind: SourceKind;
+  sourceId: string;
+  sourceRevision: string;
+  sourceTitle: string;
+  sourceCreatedAt: string;
+  approvedText: string;
+  speakerRole: "self" | "other";
+  speakerLabel: string;
+  listenerLabel: string;
+  contactId: ActorId;
+  contactMember: FamilyMember;
+  /** Unique scope key that changes whenever viewer, source, or revision changes. */
+  scopeKey: string;
+}
+
+/**
+ * Resolves the single authoritative source for Calls / Adhuri baat strictly
+ * from current visible data. Never returns a self-reminder, never mixes a
+ * memory with latestNote.createdAt, and never prefers raw/unreviewed text.
+ */
+export function resolveActiveCallsSource(options: {
+  viewerId: ActorId;
+  viewerName: string;
+  members: Record<ActorId, FamilyMember>;
+  handoff: ActiveCallsHandoff | null;
+  memory: {
+    id: string;
+    title: string;
+    approvedText: string;
+    createdAt: string;
+    storytellerId: ActorId;
+    recipientId?: string | null;
+  } | null;
+  latestNote: {
+    id: string;
+    authorId: ActorId;
+    authorName: string;
+    recipientId?: ActorId | null;
+    transcript: string;
+    createdAt: string;
+  } | null;
+  locale: SupportedLocale;
+}): ResolvedCallsSource | null {
+  const { viewerId, viewerName, members, handoff, memory, latestNote, locale } = options;
+  const hi = locale === "hi-IN";
+  const labelFor = (id: ActorId, fallback?: string) => {
+    const m = members[id];
+    if (!m) return fallback ?? "";
+    return hi ? m.hindiName : m.name;
+  };
+
+  // 1. Validated memory handoff (must still exist in visible memories!)
+  if (handoff?.sourceKind === "memory" && memory && memory.id === handoff.sourceId) {
+    const approvedText = memory.approvedText.trim();
+    if (!approvedText) return null;
+    const isSelf = memory.storytellerId === viewerId;
+    const rawContactId: ActorId | null = isSelf
+      ? ((handoff.contactId && handoff.contactId !== viewerId ? handoff.contactId : null) ??
+          (memory.recipientId && memory.recipientId !== viewerId && memory.recipientId in members
+            ? (memory.recipientId as ActorId)
+            : null))
+      : memory.storytellerId;
+    if (!rawContactId || rawContactId === viewerId || !(rawContactId in members)) return null;
+    const contactMember = members[rawContactId];
+    return {
+      sourceKind: "memory",
+      sourceId: memory.id,
+      sourceRevision: approvedText,
+      sourceTitle: hi ? `${memory.title} से` : `From ${memory.title}`,
+      sourceCreatedAt: memory.createdAt,
+      approvedText,
+      speakerRole: isSelf ? "self" : "other",
+      speakerLabel: isSelf ? viewerName : labelFor(memory.storytellerId),
+      listenerLabel: isSelf ? labelFor(rawContactId) : viewerName,
+      contactId: rawContactId,
+      contactMember,
+      scopeKey: `${viewerId}|memory|${memory.id}|${approvedText.length}|${approvedText.slice(0, 32)}|${rawContactId}`,
+    };
+  }
+
+  // 2. Latest authorized note (must never route to self!)
+  if (latestNote && latestNote.transcript.trim()) {
+    const isSelf = latestNote.authorId === viewerId;
+    const contactId: ActorId | null = isSelf
+      ? (latestNote.recipientId && latestNote.recipientId !== viewerId && latestNote.recipientId in members
+          ? latestNote.recipientId
+          : null)
+      : latestNote.authorId;
+    if (!contactId || contactId === viewerId || !(contactId in members)) return null;
+    const contactMember = members[contactId];
+    const approvedText = latestNote.transcript.trim();
+    return {
+      sourceKind: "note",
+      sourceId: latestNote.id,
+      sourceRevision: approvedText,
+      sourceTitle: hi
+        ? `${labelFor(latestNote.authorId, latestNote.authorName)} के संदेश से`
+        : `From ${labelFor(latestNote.authorId, latestNote.authorName)}’s update`,
+      sourceCreatedAt: latestNote.createdAt,
+      approvedText,
+      speakerRole: isSelf ? "self" : "other",
+      speakerLabel: isSelf ? viewerName : labelFor(latestNote.authorId, latestNote.authorName),
+      listenerLabel: isSelf ? labelFor(contactId) : viewerName,
+      contactId,
+      contactMember,
+      scopeKey: `${viewerId}|note|${latestNote.id}|${approvedText.length}|${approvedText.slice(0, 32)}|${contactId}`,
+    };
+  }
+
+  return null;
 }
 
 /**

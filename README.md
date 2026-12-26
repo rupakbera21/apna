@@ -54,7 +54,7 @@ Open http://localhost:3000.
 - **Multilingual Family Radio:** Automatically translates cross-language notes via **Mayura (`mayura:v1`)** before generating a grounded summary with **Sarvam 105B (`sarvam-105b`)** in English (`en-IN`) or natural Devanagari Hindi (`hi-IN`).
 - **Spoken Narration & Original Voice Toggle:** Play natural **Bulbul (`bulbul:v4-flash`)** WAV audio with a seekable scrubber and persistent mini-player, or switch back to the speaker's real recorded clip anytime.
 - **Dadi Simple View (`A / A+`):** Large, high-contrast Hindi interface (`खबरें सुनें`, `जवाब भेजें`, `रोहन को फ़ोन करें`) with a persistent text-size toggle for elderly users.
-- **Safe Call Preview & Adhuri baat Assistant:** Surfaces a grounded question from the latest note or Yaadein memory (`Take to Calls`), runs **Sarvam Prism (`sarvam-prism`)** + grounded **Sarvam 105B** follow-up analysis on demand, lets you confirm IST call reminders with privacy-safe `.ics` calendar export, and previews the phone handoff without ever dialling automatically.
+- **Safe Call Preview & Adhuri baat Assistant:** Surfaces a grounded question from the latest note or Yaadein memory (`Take to Calls`), runs **Sarvam Prism (`sarvam-prism`)** follow-up analysis on demand with approved-text disclosure, pre-fills validated IST reminder proposals (with explicit confirm, reschedule, `We spoke`, `Undo`, and privacy-safe RFC 5545 `.ics` export), and previews the phone handoff without ever dialling automatically. *(Live Voice Agents are deferred; `Voice guide` provides honest tap shortcuts.)*
 
 *Demo scope: Notes and recordings live in the current browser tab only (cleared on reload) and reset cleanly per session.*
 

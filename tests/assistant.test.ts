@@ -1,16 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
   buildIstDate,
+  buildIstPresetDate,
   buildReminderIcs,
   formatIstReminderLabel,
   normalizeDevanagariDigits,
+  parseCustomIstDateTime,
   parseRelativeTimeInIst,
 } from "@/lib/assistant-time";
 import {
   applyPrismPolicyOverrides,
   buildLocalFollowUpFallback,
+  hasQuotedThirdPartyPlan,
+  resolveActiveCallsSource,
   selectViewerReminders,
 } from "@/lib/assistant-selectors";
+import { SHARMA_MEMBERS } from "@/lib/sample-data";
 import type { CallReminder, PrismNormalizedDecision } from "@/lib/assistant-contracts";
 
 describe("IST relative time parser & RFC 5545 ICS export", () => {
@@ -147,5 +152,132 @@ describe("Prism decision safety overrides & reminder viewer scoping", () => {
     const res = selectViewerReminders(list, "rohan", now);
     expect(res.active.map((r) => r.id)).toEqual(["r-overdue", "r-future"]);
     expect(res.overdueCount).toBe(1);
+  });
+
+  it("rolls over year end (2026-12-31 -> 2027-01-01 19:00 IST) and leap day correctly", () => {
+    const yearEnd = new Date("2026-12-31T05:00:00.000Z");
+    const tomorrow7pm = buildIstPresetDate(yearEnd, 1, 19, 0);
+    expect(tomorrow7pm?.toISOString()).toBe("2027-01-01T13:30:00.000Z");
+
+    const preLeap = new Date("2024-02-28T05:00:00.000Z");
+    const leap7pm = buildIstPresetDate(preLeap, 1, 19, 0);
+    expect(leap7pm?.toISOString()).toBe("2024-02-29T13:30:00.000Z");
+
+    expect(parseCustomIstDateTime("2026-02-30T19:00")).toBeNull();
+    expect(parseCustomIstDateTime("2026-12-27T16:00")?.toISOString()).toBe("2026-12-27T10:30:00.000Z");
+  });
+
+  it("resolves 4 pm tomorrow correctly and blocks quoted third-party promises", () => {
+    const anchor = "2026-12-26T04:30:00.000Z";
+    const now = new Date(anchor);
+    const parsed = parseRelativeTimeInIst("Dadi, I will call tomorrow at 4 pm.", anchor, now);
+    expect(parsed.dueAtIso).toBe("2026-12-27T10:30:00.000Z"); // 16:00 IST
+    expect(parsed.needsClarification).toBe(false);
+
+    const quoted = 'Rohan said "I will call tomorrow at 4 pm."';
+    expect(hasQuotedThirdPartyPlan(quoted)).toBe(true);
+    expect(applyPrismPolicyOverrides(baseDecision, quoted, "self").proposeReminder).toBe(false);
+    expect(
+      buildLocalFollowUpFallback({
+        text: quoted,
+        speakerRole: "self",
+        speakerLabel: "Rohan",
+        listenerLabel: "Dadi",
+        locale: "en-IN",
+        sourceKind: "note",
+      }).proposeReminder
+    ).toBe(false);
+  });
+
+  it("resolves Rohan -> Dadi self promise vs Dadi receiving it as other", () => {
+    const note = {
+      id: "n-promise",
+      authorId: "rohan" as const,
+      authorName: "Rohan",
+      recipientId: "dadi" as const,
+      transcript: "Dadi, I will call tomorrow at 4 pm.",
+      createdAt: "2026-12-26T04:30:00.000Z",
+    };
+
+    const asRohan = resolveActiveCallsSource({
+      viewerId: "rohan",
+      viewerName: "Rohan",
+      members: SHARMA_MEMBERS,
+      handoff: null,
+      memory: null,
+      latestNote: note,
+      locale: "en-IN",
+    });
+    expect(asRohan?.speakerRole).toBe("self");
+    expect(asRohan?.speakerLabel).toBe("Rohan");
+    expect(asRohan?.listenerLabel).toBe("Dadi");
+    expect(asRohan?.contactId).toBe("dadi");
+
+    const asDadi = resolveActiveCallsSource({
+      viewerId: "dadi",
+      viewerName: "Dadi",
+      members: SHARMA_MEMBERS,
+      handoff: null,
+      memory: null,
+      latestNote: note,
+      locale: "en-IN",
+    });
+    expect(asDadi?.speakerRole).toBe("other");
+    expect(asDadi?.speakerLabel).toBe("Rohan");
+    expect(asDadi?.listenerLabel).toBe("Dadi");
+    expect(asDadi?.contactId).toBe("rohan");
+  });
+
+  it("uses memory.savedAt & approvedText and drops deleted memory handoffs", () => {
+    const handoff = {
+      sourceKind: "memory" as const,
+      sourceId: "m-pickle",
+      sourceRevision: "Approved text",
+      sourceTitle: "From Dadi’s mango pickle",
+      contactId: "dadi" as const,
+      question: "दादी, मसाला कब डालना है?",
+      origin: "sample" as const,
+    };
+    const memory = {
+      id: "m-pickle",
+      title: "Dadi’s mango pickle",
+      approvedText: "पहले आम धोकर अच्छी तरह सुखा लें।",
+      createdAt: "2025-05-01T10:00:00.000Z",
+      storytellerId: "dadi" as const,
+      recipientId: "rohan",
+    };
+    const latestNote = {
+      id: "n-latest",
+      authorId: "rohan" as const,
+      authorName: "Rohan",
+      recipientId: "papa" as const,
+      transcript: "Papa, calling you soon.",
+      createdAt: "2026-12-26T10:00:00.000Z",
+    };
+
+    const withMem = resolveActiveCallsSource({
+      viewerId: "rohan",
+      viewerName: "Rohan",
+      members: SHARMA_MEMBERS,
+      handoff,
+      memory,
+      latestNote,
+      locale: "en-IN",
+    });
+    expect(withMem?.sourceKind).toBe("memory");
+    expect(withMem?.sourceCreatedAt).toBe("2025-05-01T10:00:00.000Z");
+    expect(withMem?.approvedText).toBe("पहले आम धोकर अच्छी तरह सुखा लें।");
+
+    const afterDelete = resolveActiveCallsSource({
+      viewerId: "rohan",
+      viewerName: "Rohan",
+      members: SHARMA_MEMBERS,
+      handoff,
+      memory: null,
+      latestNote,
+      locale: "en-IN",
+    });
+    expect(afterDelete?.sourceKind).toBe("note");
+    expect(afterDelete?.sourceId).toBe("n-latest");
   });
 });

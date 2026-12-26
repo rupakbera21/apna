@@ -45,30 +45,38 @@ async function generateGroundedQuestionWith105B(options: {
 
   try {
     const res = await sarvamFetch(
-      "/v1/chat/completions",
+      "/v2/chat/completions",
       {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model: SARVAM_MODELS.llm,
+          reasoning_effort: "low",
           messages: [
             { role: "system", content: systemPrompt },
             { role: "user", content: userPrompt },
           ],
           temperature: 0.2,
-          max_tokens: 200,
+          max_tokens: 800,
+          response_format: { type: "json_object" },
         }),
       },
-      { timeoutMs: 16_000, maxRetries: 0 }
+      { timeoutMs: 18_000, maxRetries: 0 }
     );
     const json = (await res.json()) as {
       choices?: Array<{ message?: { content?: string | null } }>;
     };
     const raw = json.choices?.[0]?.message?.content ?? "";
     const jsonMatch = raw.match(/\{[\s\S]*\}/);
-    if (!jsonMatch) return null;
+    if (!jsonMatch) {
+      console.warn("[apna/follow-up] Sarvam 105B returned non-JSON content");
+      return null;
+    }
     const parsed = GroundedDraftSchema.safeParse(JSON.parse(jsonMatch[0]));
-    if (!parsed.success) return null;
+    if (!parsed.success) {
+      console.warn("[apna/follow-up] Sarvam 105B output failed schema validation");
+      return null;
+    }
     return {
       question: parsed.data.question ? sanitizePlainText(parsed.data.question, 180) : null,
       evidenceQuote: parsed.data.evidenceQuote
@@ -76,7 +84,11 @@ async function generateGroundedQuestionWith105B(options: {
         : null,
       timePhrase: parsed.data.timePhrase ? sanitizePlainText(parsed.data.timePhrase, 80) : null,
     };
-  } catch {
+  } catch (err) {
+    console.warn(
+      "[apna/follow-up] Sarvam 105B follow-up failed:",
+      err instanceof Error ? err.message.slice(0, 120) : "unknown error"
+    );
     return null;
   }
 }
@@ -110,6 +122,8 @@ export async function analyzeFollowUpWithPrism(
       question: null,
       evidenceQuote: null,
       timePhrase: null,
+      dueAtIso: null,
+      needsClarification: false,
       proposeReminder: false,
       origin: "prism-only",
       modelsUsed: [SARVAM_PRISM_MODEL],
@@ -130,15 +144,20 @@ export async function analyzeFollowUpWithPrism(
     const local = buildLocalFollowUpFallback({
       text: req.text,
       speakerRole: req.speakerRole,
-      speakerLabel: req.speakerRole === "self" ? req.listenerLabel : req.speakerLabel,
+      speakerLabel: req.speakerLabel,
+      listenerLabel: req.listenerLabel,
       locale: req.locale,
       sourceKind: req.sourceKind,
+      sourceCreatedAt: req.sourceCreatedAt,
     });
     return {
       decision: effectiveDecision,
       question: local.question,
       evidenceQuote: req.text.trim().slice(0, 140),
       timePhrase: parsedTime.rawPhrase,
+      dueAtIso: policy.proposeReminder ? parsedTime.dueAtIso : null,
+      needsClarification: parsedTime.needsClarification,
+      timeReason: parsedTime.reason,
       proposeReminder: policy.proposeReminder,
       origin: "prism-only",
       modelsUsed: [SARVAM_PRISM_MODEL],
@@ -153,6 +172,9 @@ export async function analyzeFollowUpWithPrism(
         ? generated.evidenceQuote
         : req.text.trim().slice(0, 140),
     timePhrase: parsedTime.rawPhrase ?? generated.timePhrase,
+    dueAtIso: policy.proposeReminder ? parsedTime.dueAtIso : null,
+    needsClarification: parsedTime.needsClarification,
+    timeReason: parsedTime.reason,
     proposeReminder: policy.proposeReminder,
     origin: "prism-105b",
     modelsUsed: [SARVAM_PRISM_MODEL, SARVAM_MODELS.llm],

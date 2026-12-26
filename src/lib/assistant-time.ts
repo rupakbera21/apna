@@ -55,7 +55,26 @@ export function getIstParts(date: Date): {
 }
 
 /**
- * Builds a UTC Date representing the given IST wall-clock date/time.
+ * Adds a whole number of calendar days in Asia/Kolkata, correctly rolling over
+ * month ends, year ends (e.g. 2026-12-31 -> 2027-01-01), and leap days.
+ */
+export function addIstDays(
+  year: number,
+  month: number,
+  day: number,
+  offsetDays: number
+): { year: number; month: number; day: number } {
+  const rolled = new Date(Date.UTC(year, month - 1, day + offsetDays));
+  return {
+    year: rolled.getUTCFullYear(),
+    month: rolled.getUTCMonth() + 1,
+    day: rolled.getUTCDate(),
+  };
+}
+
+/**
+ * Builds a UTC Date representing the given IST wall-clock date/time using
+ * shared calendar rollover when offsetDays is provided.
  * Returns null for invalid/rollover dates (e.g. Feb 30).
  */
 export function buildIstDate(
@@ -76,6 +95,44 @@ export function buildIstDate(
     return null;
   }
   return new Date(check.getTime() - IST_OFFSET_MS);
+}
+
+/**
+ * Builds a UTC Date for `offsetDays` after `anchor` in IST at the given wall-clock hour/minute.
+ * Safe across month end, year end, leap day, and any browser timezone.
+ */
+export function buildIstPresetDate(
+  anchor: Date,
+  offsetDays: number,
+  hour: number,
+  minute: number = 0
+): Date | null {
+  if (Number.isNaN(anchor.getTime())) return null;
+  const base = getIstParts(anchor);
+  const next = addIstDays(base.year, base.month, base.day, offsetDays);
+  return buildIstDate(next.year, next.month, next.day, hour, minute);
+}
+
+/**
+ * Strictly parses an HTML datetime-local value (`YYYY-MM-DDTHH:mm`) as IST wall-clock time.
+ * Rejects malformed strings, impossible calendar dates (e.g. 2026-02-30), and invalid hours.
+ */
+export function parseCustomIstDateTime(value: string): Date | null {
+  const m = value.trim().match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const [, y, mo, d, h, mi] = m;
+  return buildIstDate(Number(y), Number(mo), Number(d), Number(h), Number(mi));
+}
+
+/**
+ * Formats a UTC ISO timestamp as `YYYY-MM-DDTHH:mm` in Asia/Kolkata for `<input type="datetime-local">`.
+ */
+export function toIstDateTimeLocalValue(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const p = getIstParts(d);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${p.year}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}`;
 }
 
 export interface ParsedTimeProposal {
@@ -191,20 +248,13 @@ export function parseRelativeTimeInIst(
     };
   }
 
-  const base = getIstParts(anchor);
-  const candidateBase = buildIstDate(base.year, base.month, base.day + dayOffset, hour, minute);
+  const candidateBase = buildIstPresetDate(anchor, dayOffset, hour, minute);
   if (!candidateBase) {
-    // Handle month/year rollover cleanly via UTC day math
-    const rolled = new Date(
-      Date.UTC(base.year, base.month - 1, base.day + dayOffset, hour, minute) - IST_OFFSET_MS
-    );
-    if (rolled.getTime() <= now.getTime()) {
-      return { dueAtIso: null, rawPhrase: `${dayPhrase} ${timePhrase}`.trim(), needsClarification: true, reason: "Time is in the past." };
-    }
     return {
-      dueAtIso: rolled.toISOString(),
+      dueAtIso: null,
       rawPhrase: `${dayPhrase} ${timePhrase}`.trim(),
-      needsClarification: false,
+      needsClarification: true,
+      reason: "Invalid resolved date.",
     };
   }
 

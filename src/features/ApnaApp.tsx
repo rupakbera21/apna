@@ -16,7 +16,14 @@ import type {
   StoredEdition,
   SupportedLocale,
 } from "@/lib/contracts";
-import { otherPerson, reviewedEdition, selectEdition, visibleNotes } from "@/lib/selection";
+import {
+  otherPerson,
+  resolvePrivateRecipientByUuid,
+  reviewedEdition,
+  selectEdition,
+  selectPrivateEdition,
+  visibleNotes,
+} from "@/lib/selection";
 import { transcribeClip } from "@/lib/transcription";
 import { base64ToBlobUrl } from "@/lib/audio";
 import { resolveCallStarter } from "@/lib/call-starter";
@@ -208,6 +215,10 @@ export function ApnaApp() {
       setAnnouncement(`New private update received from ${sender?.display_name ?? "your family"}.`);
     },
     onSignOutCleanup: () => {
+      pendingShareReqRef.current = null;
+      editionController.current?.abort();
+      retryRef.current?.abort();
+      editionCacheRef.current.clear();
       pauseSharedAudio();
       setNarrationAudioUrl(null);
       setActiveAudioSource("narration");
@@ -215,6 +226,12 @@ export function ApnaApp() {
         if (url.startsWith("blob:")) URL.revokeObjectURL(url);
       }
       clips.current.clear();
+      for (const url of narrationCacheRef.current.values()) {
+        URL.revokeObjectURL(url);
+      }
+      narrationCacheRef.current.clear();
+      setDraft(null);
+      setReplyParentNoteId(null);
       setScreen("ghar");
     },
   });
@@ -467,6 +484,7 @@ export function ApnaApp() {
   ]);
 
   const discardDraft = () => {
+    pendingShareReqRef.current = null;
     if (draft?.audioUrl) URL.revokeObjectURL(draft.audioUrl);
     setDraft(null);
     navigateTo("record", "back");
@@ -500,8 +518,25 @@ export function ApnaApp() {
   };
 
   const showEdition = async (source: FamilyNote, target: SupportedLocale) => {
-    const { key, request } = selectEdition(source, activeActor, target);
     clearPlayer();
+    let selected: { key: string; request: { familyId: string; targetLanguage: SupportedLocale; notes: Array<{ id: string; authorId: ActorId; authorName: string; locale: SupportedLocale; transcript: string; createdAt: string }> } };
+    try {
+      if (privateFamily.enabled && privateFamily.family && privateFamily.session && source.familyId !== SANDBOX_FAMILY_ID) {
+        selected = selectPrivateEdition(
+          source,
+          privateFamily.session.userId,
+          privateFamily.family.id,
+          target
+        );
+      } else {
+        selected = selectEdition(source, activeActor, target);
+      }
+    } catch {
+      setToastMsg(target === "hi-IN" ? "यह संदेश अभी उपलब्ध नहीं है।" : "This update is not available right now.");
+      setEdition(reviewedEdition(source));
+      return;
+    }
+    const { key, request } = selected;
     const controller = new AbortController();
     editionController.current = controller;
     const cached = editionCacheRef.current.get(key);
@@ -543,33 +578,45 @@ export function ApnaApp() {
     privateFamily.enabled && privateFamily.family && privateFamily.session
   );
 
-  const pendingShareReqIdRef = useRef<string | null>(null);
-  const handleShareNote = async (editedTranscript: string, recipientId: ActorId) => {
-    if (!draft || sending.current || retryRef.current) return;
-    if (!isPrivateMode && activeActor === recipientId) return;
-    sending.current = true;
-    const reqId = pendingShareReqIdRef.current ?? crypto.randomUUID();
-    pendingShareReqIdRef.current = reqId;
-    const resolvedLocale: SupportedLocale =
-      /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
-        ? "hi-IN"
-        : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
-          ? "en-IN"
-          : draft.languageCode;
+  const pendingShareReqRef = useRef<{ signature: string; requestId: string } | null>(null);
+  const [isPrivateSending, setIsPrivateSending] = useState(false);
 
-    // Private mode: persist to Supabase + private audio bucket BEFORE showing delivery confirmation.
-    if (isPrivateMode && privateFamily.session) {
-      const targetMember =
-        privateFamily.members.find(
-          (m) => m.user_id !== privateFamily.session?.userId && m.avatar_key === recipientId
-        ) ??
-        privateFamily.members.find((m) => m.user_id !== privateFamily.session?.userId);
-      if (!targetMember) {
-        sending.current = false;
-        setToastMsg("Invite a family member before sharing privately.");
-        return;
-      }
-      setToastMsg("Sending…");
+  const handleSharePrivate = async (editedTranscript: string, recipientUserId: string) => {
+    if (!draft || sending.current || retryRef.current || !privateFamily.session || !privateFamily.family) return;
+    const targetMember = resolvePrivateRecipientByUuid(
+      privateFamily.members,
+      privateFamily.session.userId,
+      recipientUserId
+    );
+    if (!targetMember) {
+      setToastMsg("Please choose a valid family member before sharing.");
+      return;
+    }
+
+    const signature = JSON.stringify([
+      privateFamily.family.id,
+      targetMember.user_id,
+      replyParentNoteId ?? null,
+      draft.source,
+      editedTranscript,
+    ]);
+    const requestId =
+      pendingShareReqRef.current?.signature === signature
+        ? pendingShareReqRef.current.requestId
+        : crypto.randomUUID();
+    pendingShareReqRef.current = { signature, requestId };
+
+    sending.current = true;
+    setIsPrivateSending(true);
+    setToastMsg("Sending…");
+    try {
+      const resolvedLocale: SupportedLocale =
+        /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
+          ? "hi-IN"
+          : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
+            ? "en-IN"
+            : draft.languageCode;
+
       const res = await privateFamily.sendPrivateNote({
         recipientId: targetMember.user_id,
         transcript: editedTranscript,
@@ -581,14 +628,15 @@ export function ApnaApp() {
         durationSec: draft.durationSec,
         parentNoteId: replyParentNoteId ?? undefined,
         blob: draft.blob ?? undefined,
-        clientRequestId: reqId,
+        clientRequestId: requestId,
       });
-      sending.current = false;
+
       if (!res.ok) {
         setToastMsg(res.error ?? "Couldn’t send. Try again.");
         return;
       }
-      pendingShareReqIdRef.current = null;
+
+      pendingShareReqRef.current = null;
       if (draft.audioUrl) clips.current.set(res.note.id, draft.audioUrl);
       const savedNote: FamilyNote = {
         id: res.note.id,
@@ -614,8 +662,24 @@ export function ApnaApp() {
       setAnnouncement(`Shared with ${targetMember.display_name}.`);
       navigateTo("radio", "forward");
       void showEdition(savedNote, privateFamily.currentMember?.preferred_locale ?? currentMember.locale);
-      return;
+    } catch {
+      setToastMsg("Couldn’t send. Try again.");
+    } finally {
+      sending.current = false;
+      setIsPrivateSending(false);
     }
+  };
+
+  const handleShareNote = (editedTranscript: string, recipientId: ActorId) => {
+    if (!draft || sending.current || retryRef.current || activeActor === recipientId) return;
+    sending.current = true;
+    const reqId = crypto.randomUUID();
+    const resolvedLocale: SupportedLocale =
+      /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
+        ? "hi-IN"
+        : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
+          ? "en-IN"
+          : draft.languageCode;
 
     const newNote: FamilyNote = {
       id: crypto.randomUUID(),
@@ -1356,6 +1420,19 @@ export function ApnaApp() {
               draft={draft}
               replyTo={replyParent?.authorId}
               retrying={retrying}
+              isSending={isPrivateSending}
+              privateRecipients={
+                isPrivateMode && privateFamily.session
+                  ? privateFamily.members
+                      .filter((m) => m.user_id !== privateFamily.session?.userId)
+                      .map((m) => ({
+                        userId: m.user_id,
+                        displayName: m.display_name,
+                        relationship: m.relationship,
+                      }))
+                  : undefined
+              }
+              onSharePrivate={isPrivateMode ? (t, uid) => void handleSharePrivate(t, uid) : undefined}
               onBack={discardDraft}
               onRecordAgain={discardDraft}
               onRetryTranscribe={() => void handleRetryTranscribe()}

@@ -217,4 +217,24 @@ describe("Supabase migration SQL security hygiene", () => {
     expect(rollback).not.toContain("drop table if exists public.voice_notes\n");
     expect(rollback).toContain("alter publication supabase_realtime drop table public.voice_notes");
   });
+
+  it("includes scoped Day 2.2E candidate grant revocation SQL (not yet applied)", () => {
+    const grantFixPath = path.resolve(
+      process.cwd(),
+      "supabase/migrations/20261226000004_limit_family_table_grants.sql"
+    );
+    const sql = fs.readFileSync(grantFixPath, "utf8");
+    expect(sql).toContain("revoke truncate, references, trigger on table");
+    expect(sql).toContain("from anon, authenticated;");
+    for (const table of [
+      "profiles",
+      "families",
+      "family_members",
+      "family_invitations",
+      "voice_notes",
+      "radio_editions",
+    ]) {
+      expect(sql).toContain(`public.${table}`);
+    }
+  });
 });

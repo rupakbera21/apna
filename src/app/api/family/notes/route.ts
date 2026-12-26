@@ -281,6 +281,25 @@ export async function DELETE(request: Request) {
     );
   }
 
+  // Check existence/ownership first so a typed note vs unauthorized/missing note are distinct.
+  const preCheck = await supabaseUserFetch(
+    `/rest/v1/voice_notes?id=eq.${encodeURIComponent(parsed.data.noteId)}&sender_id=eq.${encodeURIComponent(userId)}&withdrawn_at=is.null&select=id,audio_object_path`,
+    jwt
+  );
+  if (!preCheck.ok) {
+    return NextResponse.json(
+      { error: "Could not verify note ownership.", code: "UPSTREAM_ERROR", retryable: true },
+      { status: 502, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
+  const matched = (await preCheck.json()) as Array<{ id: string; audio_object_path: string | null }>;
+  if (matched.length === 0) {
+    return NextResponse.json(
+      { withdrawn: false, storageCleaned: false, error: "Note not found or already withdrawn.", code: "BAD_REQUEST", retryable: false },
+      { status: 404, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
+
   // Withdraw via narrow sender-only RPC (avoids return=representation against hidden withdrawn row)
   const withdrawRes = await supabaseUserFetch("/rest/v1/rpc/withdraw_voice_note", jwt, {
     method: "POST",
@@ -293,7 +312,8 @@ export async function DELETE(request: Request) {
       { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
-  const audioPath = (await withdrawRes.json()) as string | null;
+  const rpcAudioPath = (await withdrawRes.json()) as string | null;
+  const audioPath = rpcAudioPath ?? matched[0].audio_object_path;
   let storageCleaned = true;
   if (audioPath) {
     const delRes = await supabaseServiceFetch(`/storage/v1/object/family-audio/${audioPath}`, {
@@ -301,8 +321,21 @@ export async function DELETE(request: Request) {
     });
     storageCleaned = delRes.ok;
   }
+
+  if (!storageCleaned) {
+    return NextResponse.json(
+      {
+        withdrawn: true,
+        storageCleaned: false,
+        retryCleanupRecommended: true,
+        error: "Note withdrawn from your family, but the audio file could not be removed yet.",
+      },
+      { status: 207, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
+
   return NextResponse.json(
-    { withdrawn: true, storageCleaned },
+    { withdrawn: true, storageCleaned: true, isTypedNote: !audioPath },
     { status: 200, headers: PRIVATE_NO_STORE_HEADERS }
   );
 }

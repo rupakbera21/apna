@@ -539,18 +539,91 @@ export function ApnaApp() {
     }
   };
 
-  const handleShareNote = (editedTranscript: string, recipientId: ActorId) => {
-    if (!draft || sending.current || retryRef.current || activeActor === recipientId) return;
+  const isPrivateMode = Boolean(
+    privateFamily.enabled && privateFamily.family && privateFamily.session
+  );
+
+  const pendingShareReqIdRef = useRef<string | null>(null);
+  const handleShareNote = async (editedTranscript: string, recipientId: ActorId) => {
+    if (!draft || sending.current || retryRef.current) return;
+    if (!isPrivateMode && activeActor === recipientId) return;
     sending.current = true;
+    const reqId = pendingShareReqIdRef.current ?? crypto.randomUUID();
+    pendingShareReqIdRef.current = reqId;
+    const resolvedLocale: SupportedLocale =
+      /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
+        ? "hi-IN"
+        : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
+          ? "en-IN"
+          : draft.languageCode;
+
+    // Private mode: persist to Supabase + private audio bucket BEFORE showing delivery confirmation.
+    if (isPrivateMode && privateFamily.session) {
+      const targetMember =
+        privateFamily.members.find(
+          (m) => m.user_id !== privateFamily.session?.userId && m.avatar_key === recipientId
+        ) ??
+        privateFamily.members.find((m) => m.user_id !== privateFamily.session?.userId);
+      if (!targetMember) {
+        sending.current = false;
+        setToastMsg("Invite a family member before sharing privately.");
+        return;
+      }
+      setToastMsg("Sending…");
+      const res = await privateFamily.sendPrivateNote({
+        recipientId: targetMember.user_id,
+        transcript: editedTranscript,
+        originalTranscript: draft.originalTranscript || editedTranscript,
+        edited: Boolean(draft.originalTranscript) && editedTranscript !== draft.originalTranscript,
+        refined: Boolean(draft.originalTranscript && editedTranscript !== draft.originalTranscript),
+        sourceLocale: resolvedLocale,
+        sourceType: draft.source === "live-mic" ? "live-mic" : "typed",
+        durationSec: draft.durationSec,
+        parentNoteId: replyParentNoteId ?? undefined,
+        blob: draft.blob ?? undefined,
+        clientRequestId: reqId,
+      });
+      sending.current = false;
+      if (!res.ok) {
+        setToastMsg(res.error ?? "Couldn’t send. Try again.");
+        return;
+      }
+      pendingShareReqIdRef.current = null;
+      if (draft.audioUrl) clips.current.set(res.note.id, draft.audioUrl);
+      const savedNote: FamilyNote = {
+        id: res.note.id,
+        familyId: res.note.family_id,
+        authorId: privateFamily.currentMember?.avatar_key ?? "rohan",
+        authorName: privateFamily.currentMember?.display_name ?? "You",
+        recipientId: targetMember.avatar_key,
+        locale: res.note.source_locale,
+        transcript: res.note.transcript,
+        originalTranscript: res.note.original_transcript ?? undefined,
+        edited: res.note.edited,
+        durationSec: res.note.duration_sec,
+        createdAt: res.note.created_at,
+        parentNoteId: res.note.parent_note_id ?? undefined,
+        isSample: false,
+        source: res.note.source_type,
+        summaryLine: editedTranscript.length > 56 ? editedTranscript.slice(0, 56).trim() + "…" : editedTranscript,
+        clientRequestId: res.note.client_request_id,
+      };
+      setDraft(null);
+      setReplyParentNoteId(null);
+      setToastMsg(`Shared with ${targetMember.display_name}`);
+      setAnnouncement(`Shared with ${targetMember.display_name}.`);
+      navigateTo("radio", "forward");
+      void showEdition(savedNote, privateFamily.currentMember?.preferred_locale ?? currentMember.locale);
+      return;
+    }
+
     const newNote: FamilyNote = {
       id: crypto.randomUUID(),
       familyId: SANDBOX_FAMILY_ID,
       authorId: activeActor,
       authorName: currentMember.name,
       recipientId,
-      locale: /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
-        ? "hi-IN" : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
-          ? "en-IN" : draft.languageCode,
+      locale: resolvedLocale,
       transcript: editedTranscript,
       originalTranscript: draft.originalTranscript || editedTranscript,
       edited: Boolean(draft.originalTranscript) && editedTranscript !== draft.originalTranscript,
@@ -560,7 +633,7 @@ export function ApnaApp() {
       isSample: draft.source === "sample",
       source: draft.source,
       summaryLine: editedTranscript.length > 56 ? editedTranscript.slice(0, 56).trim() + "…" : editedTranscript,
-      clientRequestId: crypto.randomUUID(),
+      clientRequestId: reqId,
     };
     if (draft.audioUrl) clips.current.set(newNote.id, draft.audioUrl);
     const retained = notes.filter(n => !n.id.startsWith("note-sample-")).slice(0, 11);
@@ -853,7 +926,7 @@ export function ApnaApp() {
           </div>
         </section>
 
-        {privateFamily.enabled && privateFamily.family && privateFamily.session && (
+        {isPrivateMode && privateFamily.family && privateFamily.session ? (
           <PrivateInboxSection
             familyName={privateFamily.family.name}
             currentUserId={privateFamily.session.userId}
@@ -896,7 +969,7 @@ export function ApnaApp() {
             onWithdrawNote={(noteId) => {
               void privateFamily.withdrawNote(noteId).then((r) => {
                 if (r.ok) setToastMsg("Shared update withdrawn");
-                else setToastMsg("Couldn’t withdraw update. Try again.");
+                else setToastMsg(r.error ?? "Couldn’t withdraw update. Try again.");
               });
             }}
             onRecord={() => {
@@ -904,8 +977,8 @@ export function ApnaApp() {
               navigateTo("record", "forward");
             }}
           />
-        )}
-
+        ) : (
+        <>
         <section>
           <div className="apna-section-head">
             <h2 className="apna-section-title">Ghar se</h2>
@@ -948,6 +1021,8 @@ export function ApnaApp() {
             Sample sandbox mode. Live voice generation turns on automatically
             when configured on the server.
           </div>
+        )}
+        </>
         )}
       </div>
     );
@@ -1212,7 +1287,15 @@ export function ApnaApp() {
         Reset sample data
       </button>
 
-      <FamilySyncPanel onContinueDemo={() => navigateTo("ghar", "back")} />
+      <FamilySyncPanel
+        session={privateFamily.session}
+        family={privateFamily.family}
+        members={privateFamily.members}
+        onSessionChange={privateFamily.setSession}
+        onRefresh={privateFamily.refreshInbox}
+        onSignOut={privateFamily.signOut}
+        onContinueDemo={() => navigateTo("ghar", "back")}
+      />
     </div>
   );
 

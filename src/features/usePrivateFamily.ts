@@ -74,6 +74,7 @@ export function usePrivateFamily(options?: {
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const refreshInFlightRef = useRef<Promise<PrivateSession | null> | null>(null);
+  const sessionEpochRef = useRef(0);
   const hasRestoredRef = useRef(false);
   const onIncomingRef = useRef(options?.onIncomingNote);
   const onSignOutRef = useRef(options?.onSignOutCleanup);
@@ -162,7 +163,25 @@ export function usePrivateFamily(options?: {
   );
 
   const signOut = useCallback(async () => {
+    // Bump epoch immediately so no in-flight response from the previous account can repopulate state.
+    sessionEpochRef.current += 1;
+    const activeToken = session?.accessToken;
     teardownRealtime();
+    let remoteRevoked = false;
+    if (activeToken) {
+      try {
+        const res = await fetch("/api/family/auth/logout", {
+          method: "POST",
+          headers: { Authorization: `Bearer ${activeToken}` },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { remoteRevoked?: boolean };
+          remoteRevoked = Boolean(data.remoteRevoked);
+        }
+      } catch {
+        remoteRevoked = false;
+      }
+    }
     const client = getSupabaseBrowserClient();
     if (client) {
       await client.auth.signOut().catch(() => {});
@@ -173,12 +192,14 @@ export function usePrivateFamily(options?: {
     setNotes([]);
     setSyncError(null);
     onSignOutRef.current?.();
-  }, [persistSession, teardownRealtime]);
+    return { signedOut: true as const, remoteRevoked };
+  }, [session?.accessToken, persistSession, teardownRealtime]);
 
   const refreshInbox = useCallback(
     async (overrideSession?: PrivateSession) => {
       const active = overrideSession ?? session;
       if (!enabled || !active) return;
+      const epoch = sessionEpochRef.current;
       setLoading(true);
       setSyncError(null);
       try {
@@ -186,23 +207,30 @@ export function usePrivateFamily(options?: {
           authFetch("/api/family", {}, active),
           authFetch("/api/family/notes", {}, active),
         ]);
+        if (epoch !== sessionEpochRef.current) return;
         if (famRes.status === 401 || notesRes.status === 401) {
           await signOut();
           return;
         }
         if (famRes.ok) {
           const famData = (await famRes.json()) as { family: PrivateFamilyRow | null; members: PrivateMemberRow[] };
+          if (epoch !== sessionEpochRef.current) return;
           setFamily(famData.family);
           setMembers(famData.members ?? []);
         }
         if (notesRes.ok) {
           const noteData = (await notesRes.json()) as { notes: PrivateNoteRow[] };
+          if (epoch !== sessionEpochRef.current) return;
           setNotes(noteData.notes ?? []);
         }
       } catch {
-        setSyncError("Could not refresh your family updates right now.");
+        if (epoch === sessionEpochRef.current) {
+          setSyncError("Could not refresh your family updates right now.");
+        }
       } finally {
-        setLoading(false);
+        if (epoch === sessionEpochRef.current) {
+          setLoading(false);
+        }
       }
     },
     [enabled, session, authFetch, signOut]
@@ -359,17 +387,32 @@ export function usePrivateFamily(options?: {
 
   const withdrawNote = useCallback(
     async (noteId: string) => {
-      if (!session) return { ok: false as const };
+      if (!session) return { ok: false as const, withdrawn: false, storageCleaned: false };
       const res = await authFetch("/api/family/notes", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ noteId }),
       });
-      if (res.ok) {
+      const data = (await res.json()) as {
+        withdrawn?: boolean;
+        storageCleaned?: boolean;
+        error?: string;
+      };
+      if (res.ok && data.withdrawn) {
         setNotes((prev) => prev.filter((n) => n.id !== noteId));
-        return { ok: true as const };
+        return {
+          ok: data.storageCleaned !== false,
+          withdrawn: true,
+          storageCleaned: data.storageCleaned !== false,
+          error: data.storageCleaned === false ? data.error : undefined,
+        };
       }
-      return { ok: false as const };
+      return {
+        ok: false as const,
+        withdrawn: Boolean(data.withdrawn),
+        storageCleaned: Boolean(data.storageCleaned),
+        error: data.error ?? "Couldn’t withdraw update. Try again.",
+      };
     },
     [session, authFetch]
   );

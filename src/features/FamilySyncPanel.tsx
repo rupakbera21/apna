@@ -1,51 +1,34 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { Copy, Link2, LogOut, ShieldCheck, Trash2, Users } from "lucide-react";
 import { isPrivateFamilyEnabled } from "@/lib/family-contracts";
-
-interface SessionState {
-  accessToken: string;
-  refreshToken?: string | null;
-  userId: string;
-  email: string | null;
-}
-
-interface MemberRow {
-  id: string;
-  family_id: string;
-  user_id: string;
-  role: "owner" | "member";
-  display_name: string;
-  relationship: string;
-  preferred_locale: "en-IN" | "hi-IN";
-  simple_view: boolean;
-  avatar_key: "rohan" | "dadi" | "anjali" | "papa";
-}
-
-interface FamilyRow {
-  id: string;
-  name: string;
-  created_by: string;
-}
+import type { PrivateFamilyRow, PrivateMemberRow, PrivateSession } from "./usePrivateFamily";
 
 interface FamilySyncPanelProps {
+  session: PrivateSession | null;
+  family: PrivateFamilyRow | null;
+  members: PrivateMemberRow[];
+  onSessionChange: (next: PrivateSession | null) => void;
+  onRefresh: (overrideSession?: PrivateSession) => Promise<void>;
+  onSignOut: () => Promise<{ signedOut: true; remoteRevoked: boolean }>;
   onContinueDemo: () => void;
 }
 
-const SESSION_KEY = "apna-private-session-v1";
-
 /**
- * Private Family pairing & management panel backed by real `/api/family/*` routes.
- * Renders null when NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED is not "true" so the
- * existing Demo-first production experience stays completely untouched until
- * the Supabase migration and Auth settings are explicitly enabled.
+ * Private Family pairing & management panel backed by the SINGLE shared
+ * `usePrivateFamily` state owner in ApnaApp (zero duplicate session state).
  */
-export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
+export function FamilySyncPanel({
+  session,
+  family,
+  members,
+  onSessionChange,
+  onRefresh,
+  onSignOut,
+  onContinueDemo,
+}: FamilySyncPanelProps) {
   const enabled = isPrivateFamilyEnabled();
-  const [session, setSession] = useState<SessionState | null>(null);
-  const [family, setFamily] = useState<FamilyRow | null>(null);
-  const [members, setMembers] = useState<MemberRow[]>([]);
   const [view, setView] = useState<"choose" | "auth" | "create" | "join">("choose");
   const [email, setEmail] = useState("");
   const [otp, setOtp] = useState("");
@@ -61,77 +44,16 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadFamily = useCallback(async (jwt: string, refreshToken?: string | null) => {
-    let activeJwt = jwt;
-    let res = await fetch("/api/family", {
-      headers: { Authorization: `Bearer ${activeJwt}` },
-      cache: "no-store",
-    });
-    if (res.status === 401 && refreshToken) {
-      const refRes = await fetch("/api/family/auth/refresh", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ refreshToken }),
-      });
-      if (refRes.ok) {
-        const refreshed = (await refRes.json()) as {
-          accessToken?: string;
-          refreshToken?: string | null;
-          user?: { id: string; email: string | null };
-        };
-        if (refreshed.accessToken && refreshed.user?.id) {
-          activeJwt = refreshed.accessToken;
-          const next: SessionState = {
-            accessToken: refreshed.accessToken,
-            refreshToken: refreshed.refreshToken ?? refreshToken,
-            userId: refreshed.user.id,
-            email: refreshed.user.email,
-          };
-          setSession(next);
-          try {
-            localStorage.setItem(SESSION_KEY, JSON.stringify(next));
-          } catch {}
-          res = await fetch("/api/family", {
-            headers: { Authorization: `Bearer ${activeJwt}` },
-            cache: "no-store",
-          });
-        }
-      }
-    }
-    if (res.status === 401) {
-      setSession(null);
-      setFamily(null);
-      setMembers([]);
-      try {
-        localStorage.removeItem(SESSION_KEY);
-      } catch {}
-      return;
-    }
-    if (!res.ok) return;
-    const data = (await res.json()) as { family: FamilyRow | null; members: MemberRow[] };
-    setFamily(data.family);
-    setMembers(data.members ?? []);
-  }, []);
-
   useEffect(() => {
     if (!enabled) return;
     try {
-      const params = new URLSearchParams(window.location.search);
-      const urlInvite = params.get("invite");
+      const urlInvite = new URLSearchParams(window.location.search).get("invite");
       if (urlInvite) {
         setInviteToken(urlInvite);
         setView("join");
       }
-      const raw = localStorage.getItem(SESSION_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as SessionState;
-        if (parsed.accessToken && parsed.userId) {
-          setSession(parsed);
-          void loadFamily(parsed.accessToken, parsed.refreshToken);
-        }
-      }
     } catch {}
-  }, [enabled, loadFamily]);
+  }, [enabled]);
 
   if (!enabled) return null;
 
@@ -183,19 +105,16 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
         setError(data.error ?? "Invalid or expired code.");
         return;
       }
-      const nextSession: SessionState = {
+      const nextSession: PrivateSession = {
         accessToken: data.accessToken,
         refreshToken: data.refreshToken ?? null,
         userId: data.user.id,
         email: data.user.email,
       };
-      setSession(nextSession);
-      try {
-        localStorage.setItem(SESSION_KEY, JSON.stringify(nextSession));
-      } catch {}
+      onSessionChange(nextSession);
       setOtp("");
       setOtpSent(false);
-      await loadFamily(nextSession.accessToken);
+      await onRefresh(nextSession);
       setView("choose");
       setStatus("Signed in successfully.");
     } catch {
@@ -233,7 +152,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
         setError(data.error ?? "Could not create your family.");
         return;
       }
-      await loadFamily(session.accessToken);
+      await onRefresh(session);
       setView("choose");
       setStatus("Your family is ready. Invite a family member.");
     } catch {
@@ -271,7 +190,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
         setError(data.error ?? "Could not join family.");
         return;
       }
-      await loadFamily(session.accessToken);
+      await onRefresh(session);
       setInviteToken("");
       setView("choose");
       setStatus("Your family is connected.");
@@ -327,7 +246,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
         setError(data.error ?? "Could not update membership.");
         return;
       }
-      await loadFamily(session.accessToken);
+      await onRefresh(session);
       setStatus(
         targetUserId === session.userId ? "You left this family." : "Member removed."
       );
@@ -338,16 +257,18 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
     }
   };
 
-  const signOut = () => {
-    setSession(null);
-    setFamily(null);
-    setMembers([]);
+  const handleSignOut = async () => {
+    setBusy(true);
+    setError(null);
+    const result = await onSignOut();
     setInviteUrl(null);
     setView("choose");
-    setStatus("Signed out.");
-    try {
-      localStorage.removeItem(SESSION_KEY);
-    } catch {}
+    setBusy(false);
+    setStatus(
+      result.remoteRevoked
+        ? "Signed out."
+        : "Signed out locally. Remote session may take time to expire."
+    );
   };
 
   return (
@@ -362,7 +283,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
           <strong style={{ fontSize: "14px" }}>My Family</strong>
         </div>
         {session && (
-          <button type="button" className="apna-btn-danger-link" onClick={signOut}>
+          <button type="button" className="apna-btn-danger-link" disabled={busy} onClick={() => void handleSignOut()}>
             <LogOut size={14} /> Sign out
           </button>
         )}
@@ -469,7 +390,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
             {members.map((m) => (
               <div key={m.id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "13.5px" }}>
                 <span>{m.display_name} ({m.relationship}){m.role === "owner" ? " · Owner" : ""}</span>
-                {(isOwner && m.user_id !== session.userId) && (
+                {isOwner && m.user_id !== session.userId && (
                   <button type="button" className="apna-btn-danger-link" disabled={busy} onClick={() => void removeMember(m.user_id)}>
                     <Trash2 size={14} /> Remove
                   </button>

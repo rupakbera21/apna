@@ -2,11 +2,8 @@
 -- APNA Day 2.2 — Private Family Storage, Pairing & Voice Note Delivery
 -- Migration: 20261226000001_apna_private_family.sql
 --
--- IMPORTANT:
---   Review before applying to production.
---   Enable Anonymous Sign-Ins in Supabase Dashboard -> Auth -> Providers
---   only if low-friction device pairing is desired.
---   Rollback: see 20261226000001_apna_private_family.rollback.sql
+-- Rollback script lives OUTSIDE supabase/migrations/ at:
+--   supabase/rollbacks/20261226000001_apna_private_family.rollback.sql
 -- ============================================================================
 
 create extension if not exists pgcrypto;
@@ -103,7 +100,7 @@ create index if not exists idx_voice_notes_recipient
   on public.voice_notes (recipient_id, created_at desc)
   where withdrawn_at is null;
 
--- 6. Cached Family Radio Editions (scoped to note + target language + viewer)
+-- 6. Cached Family Radio Editions (scoped to note + target language + revision)
 create table if not exists public.radio_editions (
   id uuid primary key default gen_random_uuid(),
   note_id uuid not null references public.voice_notes(id) on delete cascade,
@@ -120,7 +117,7 @@ create table if not exists public.radio_editions (
 );
 
 -- ============================================================================
--- Helper Function (active membership check used by RLS policies)
+-- Helper & Integrity Triggers
 -- ============================================================================
 create or replace function public.is_active_family_member(p_family_id uuid, p_user_id uuid)
 returns boolean
@@ -136,6 +133,182 @@ as $$
       and user_id = p_user_id
       and status = 'active'
   );
+$$;
+
+-- Protect administrative membership fields from direct client updates
+create or replace function public.protect_family_member_admin_fields()
+returns trigger
+language plpgsql
+as $$
+begin
+  if current_user in ('authenticated', 'anon') then
+    if new.id is distinct from old.id
+       or new.family_id is distinct from old.family_id
+       or new.user_id is distinct from old.user_id
+       or new.role is distinct from old.role
+       or new.status is distinct from old.status
+       or new.joined_at is distinct from old.joined_at
+       or new.removed_at is distinct from old.removed_at then
+      raise exception 'Administrative membership fields cannot be modified directly';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_protect_family_member_admin_fields on public.family_members;
+create trigger trg_protect_family_member_admin_fields
+  before update on public.family_members
+  for each row execute function public.protect_family_member_admin_fields();
+
+-- Enforce reply parent scoping and immutable voice-note fields
+create or replace function public.validate_voice_note_integrity()
+returns trigger
+language plpgsql
+as $$
+declare
+  v_parent public.voice_notes%rowtype;
+begin
+  if tg_op = 'INSERT' then
+    if new.parent_note_id is not null then
+      select * into v_parent
+      from public.voice_notes
+      where id = new.parent_note_id
+        and withdrawn_at is null;
+      if v_parent.id is null
+         or v_parent.family_id <> new.family_id
+         or not (
+           (v_parent.sender_id = new.sender_id and v_parent.recipient_id = new.recipient_id)
+           or (v_parent.sender_id = new.recipient_id and v_parent.recipient_id = new.sender_id)
+         ) then
+        raise exception 'Reply parent note does not belong to this conversation';
+      end if;
+    end if;
+    return new;
+  end if;
+
+  -- UPDATE: only read_at (recipient) or withdrawn_at (sender) may change
+  if new.id is distinct from old.id
+     or new.family_id is distinct from old.family_id
+     or new.sender_id is distinct from old.sender_id
+     or new.recipient_id is distinct from old.recipient_id
+     or new.transcript is distinct from old.transcript
+     or new.original_transcript is distinct from old.original_transcript
+     or new.edited is distinct from old.edited
+     or new.refined is distinct from old.refined
+     or new.source_locale is distinct from old.source_locale
+     or new.source_type is distinct from old.source_type
+     or new.duration_sec is distinct from old.duration_sec
+     or new.audio_object_path is distinct from old.audio_object_path
+     or new.audio_mime_type is distinct from old.audio_mime_type
+     or new.parent_note_id is distinct from old.parent_note_id
+     or new.client_request_id is distinct from old.client_request_id
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Voice note content and ownership fields are immutable';
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_validate_voice_note_integrity on public.voice_notes;
+create trigger trg_validate_voice_note_integrity
+  before insert or update on public.voice_notes
+  for each row execute function public.validate_voice_note_integrity();
+
+-- ============================================================================
+-- Atomic RPC Functions (explicitly locked to authenticated role)
+-- ============================================================================
+
+-- Atomic family creation + owner membership (prevents orphaned families)
+create or replace function public.create_family_with_owner(
+  p_family_name text,
+  p_display_name text,
+  p_relationship text default 'Owner',
+  p_preferred_locale text default 'en-IN',
+  p_simple_view boolean default false,
+  p_avatar_key text default 'rohan'
+)
+returns table (
+  family_id uuid,
+  family_name text,
+  created_by uuid,
+  created_at timestamptz,
+  member_id uuid
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_user_id uuid := auth.uid();
+  v_family_id uuid;
+  v_created_at timestamptz;
+  v_member_id uuid;
+begin
+  if v_user_id is null then
+    raise exception 'Authentication required';
+  end if;
+
+  insert into public.families (name, created_by)
+  values (trim(p_family_name), v_user_id)
+  returning id, public.families.created_at into v_family_id, v_created_at;
+
+  insert into public.family_members (
+    family_id, user_id, role, status,
+    display_name, relationship, preferred_locale, simple_view, avatar_key
+  )
+  values (
+    v_family_id, v_user_id, 'owner', 'active',
+    trim(p_display_name), trim(p_relationship), p_preferred_locale, p_simple_view, p_avatar_key
+  )
+  returning id into v_member_id;
+
+  return query
+    select v_family_id, trim(p_family_name), v_user_id, v_created_at, v_member_id;
+end;
+$$;
+
+-- Owner-authorised member removal OR self-leave
+create or replace function public.remove_family_member(
+  p_family_id uuid,
+  p_target_user_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller uuid := auth.uid();
+  v_is_owner boolean;
+  v_updated int;
+begin
+  if v_caller is null then
+    raise exception 'Authentication required';
+  end if;
+
+  select exists (
+    select 1 from public.family_members
+    where family_id = p_family_id
+      and user_id = v_caller
+      and status = 'active'
+      and role = 'owner'
+  ) into v_is_owner;
+
+  if v_caller <> p_target_user_id and not v_is_owner then
+    raise exception 'Not authorised to remove this member';
+  end if;
+
+  update public.family_members
+  set status = 'removed',
+      removed_at = now()
+  where family_id = p_family_id
+    and user_id = p_target_user_id
+    and status = 'active';
+
+  get diagnostics v_updated = row_count;
+  return v_updated > 0;
+end;
 $$;
 
 -- Atomic single-use invitation redemption (prevents concurrent double-use)
@@ -194,6 +367,17 @@ begin
 end;
 $$;
 
+-- Lock down RPC execution grants strictly to authenticated users
+revoke all on function public.is_active_family_member(uuid, uuid) from public, anon;
+revoke all on function public.create_family_with_owner(text, text, text, text, boolean, text) from public, anon;
+revoke all on function public.remove_family_member(uuid, uuid) from public, anon;
+revoke all on function public.redeem_family_invitation(text, text, text, text, boolean, text) from public, anon;
+
+grant execute on function public.is_active_family_member(uuid, uuid) to authenticated;
+grant execute on function public.create_family_with_owner(text, text, text, text, boolean, text) to authenticated;
+grant execute on function public.remove_family_member(uuid, uuid) to authenticated;
+grant execute on function public.redeem_family_invitation(text, text, text, text, boolean, text) to authenticated;
+
 -- ============================================================================
 -- Enable Row Level Security (RLS) on ALL private tables
 -- ============================================================================
@@ -204,7 +388,6 @@ alter table public.family_invitations enable row level security;
 alter table public.voice_notes enable row level security;
 alter table public.radio_editions enable row level security;
 
--- Profiles: users read/update only their own profile
 create policy "profiles_select_own" on public.profiles
   for select using (auth.uid() = id);
 create policy "profiles_insert_own" on public.profiles
@@ -212,20 +395,17 @@ create policy "profiles_insert_own" on public.profiles
 create policy "profiles_update_own" on public.profiles
   for update using (auth.uid() = id) with check (auth.uid() = id);
 
--- Families: visible only to active members
 create policy "families_select_member" on public.families
   for select using (public.is_active_family_member(id, auth.uid()));
 create policy "families_insert_creator" on public.families
   for insert with check (auth.uid() = created_by);
 
--- Family members: visible only to active members of the same family
 create policy "members_select_same_family" on public.family_members
   for select using (public.is_active_family_member(family_id, auth.uid()));
 create policy "members_update_self" on public.family_members
   for update using (auth.uid() = user_id and status = 'active')
   with check (auth.uid() = user_id and status = 'active');
 
--- Invitations: only owner/active creator manages invitations directly
 create policy "invitations_select_owner" on public.family_invitations
   for select using (
     exists (
@@ -258,8 +438,7 @@ create policy "invitations_update_owner" on public.family_invitations
     )
   );
 
--- Voice notes: STRICT recipient-scoped visibility.
--- Even other active members of the same family cannot read a private note.
+-- Voice notes: STRICT recipient-scoped visibility
 create policy "voice_notes_select_sender_or_recipient" on public.voice_notes
   for select using (
     withdrawn_at is null
@@ -274,11 +453,14 @@ create policy "voice_notes_insert_sender_only" on public.voice_notes
     and public.is_active_family_member(family_id, recipient_id)
   );
 
-create policy "voice_notes_update_sender_withdraw" on public.voice_notes
+create policy "voice_notes_update_sender_or_recipient" on public.voice_notes
   for update using (
-    auth.uid() = sender_id
-    and public.is_active_family_member(family_id, auth.uid())
-  ) with check (auth.uid() = sender_id);
+    public.is_active_family_member(family_id, auth.uid())
+    and (auth.uid() = sender_id or auth.uid() = recipient_id)
+  ) with check (
+    public.is_active_family_member(family_id, auth.uid())
+    and (auth.uid() = sender_id or auth.uid() = recipient_id)
+  );
 
 create policy "voice_notes_delete_sender_only" on public.voice_notes
   for delete using (
@@ -286,7 +468,6 @@ create policy "voice_notes_delete_sender_only" on public.voice_notes
     and public.is_active_family_member(family_id, auth.uid())
   );
 
--- Radio editions: visible only if the caller can read the underlying note
 create policy "radio_editions_select_authorized" on public.radio_editions
   for select using (
     exists (
@@ -341,8 +522,9 @@ create policy "family_audio_select_authorized" on storage.objects
 create policy "family_audio_insert_member" on storage.objects
   for insert with check (
     bucket_id = 'family-audio'
+    and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.[a-z0-9]+$'
     and public.is_active_family_member(
-      nullif(split_part(name, '/', 1), '')::uuid,
+      split_part(name, '/', 1)::uuid,
       auth.uid()
     )
   );
@@ -357,5 +539,17 @@ create policy "family_audio_delete_sender" on storage.objects
     )
   );
 
--- Enable Realtime only on voice_notes (RLS filters events per subscriber)
-alter publication supabase_realtime add table public.voice_notes;
+-- Enable Realtime on voice_notes safely (idempotent)
+do $$
+begin
+  if not exists (
+    select 1
+    from pg_publication_tables
+    where pubname = 'supabase_realtime'
+      and schemaname = 'public'
+      and tablename = 'voice_notes'
+  ) then
+    execute 'alter publication supabase_realtime add table public.voice_notes';
+  end if;
+end;
+$$;

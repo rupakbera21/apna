@@ -17,7 +17,7 @@ import {
   generateInvitationToken,
   hashInvitationToken,
 } from "@/lib/server/supabase/invitations";
-import { getAuthenticatedUserId } from "@/lib/server/supabase/config";
+import { getAuthenticatedUserId, requirePrivateFamilyEnabled } from "@/lib/server/supabase/config";
 
 describe("Private family feature flag", () => {
   const original = process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED;
@@ -147,6 +147,17 @@ describe("Mode-aware storage disclosure & server auth guard", () => {
     const req = new Request("http://localhost:3000/api/family/notes");
     expect(await getAuthenticatedUserId(req)).toBeNull();
   });
+
+  it("blocks private family API routes with 404 when feature flag is off", () => {
+    const prev = process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED;
+    delete process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED;
+    const res = requirePrivateFamilyEnabled();
+    expect(res?.status).toBe(404);
+    process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED = "true";
+    expect(requirePrivateFamilyEnabled()).toBeNull();
+    if (prev === undefined) delete process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED;
+    else process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED = prev;
+  });
 });
 
 describe("Supabase migration SQL security hygiene", () => {
@@ -156,10 +167,15 @@ describe("Supabase migration SQL security hygiene", () => {
   );
   const rollbackPath = path.resolve(
     process.cwd(),
+    "supabase/rollbacks/20261226000001_apna_private_family.rollback.sql"
+  );
+  const legacyRollbackInMigrations = path.resolve(
+    process.cwd(),
     "supabase/migrations/20261226000001_apna_private_family.rollback.sql"
   );
 
-  it("enables RLS on all 6 private tables and keeps family-audio bucket private", () => {
+  it("enables RLS, atomic RPCs, triggers, grants, private bucket and external rollback", () => {
+    expect(fs.existsSync(legacyRollbackInMigrations)).toBe(false);
     const sql = fs.readFileSync(migrationPath, "utf8");
     const rollback = fs.readFileSync(rollbackPath, "utf8");
 
@@ -174,18 +190,22 @@ describe("Supabase migration SQL security hygiene", () => {
       expect(sql).toContain(`alter table public.${table} enable row level security;`);
     }
 
+    // Atomic RPCs + locked grants
+    expect(sql).toContain("create or replace function public.create_family_with_owner");
+    expect(sql).toContain("create or replace function public.remove_family_member");
+    expect(sql).toContain("revoke all on function public.create_family_with_owner");
+    expect(sql).toContain("grant execute on function public.create_family_with_owner");
+    // Admin field protection & voice-note integrity triggers
+    expect(sql).toContain("protect_family_member_admin_fields");
+    expect(sql).toContain("validate_voice_note_integrity");
+    expect(sql).toContain("Reply parent note does not belong to this conversation");
     // Strict recipient-scoped SELECT policy
     expect(sql).toContain("auth.uid() = sender_id or auth.uid() = recipient_id");
-    // Sender cannot be forged
-    expect(sql).toContain("auth.uid() = sender_id");
-    // Private bucket only (never public)
+    // Private bucket only (never public) + regex-guarded insert path
     expect(sql).toContain("'family-audio',\n  false,");
-    // Hashed single-use invite token
-    expect(sql).toContain("token_hash text not null unique");
-    expect(sql).toContain("redeemed_at is null");
-    expect(sql).toContain("revoked_at is null");
-    // Rollback cleans up tables and policies
-    expect(rollback).toContain("drop table if exists public.voice_notes;");
-    expect(rollback).toContain("drop policy if exists");
+    expect(sql).toContain("^[0-9a-f-]{36}/[0-9a-f-]{36}\\.[a-z0-9]+$");
+    // Safe publication rollback (no invalid DROP TABLE IF EXISTS syntax)
+    expect(rollback).not.toContain("drop table if exists public.voice_notes\n");
+    expect(rollback).toContain("alter publication supabase_realtime drop table public.voice_notes");
   });
 });

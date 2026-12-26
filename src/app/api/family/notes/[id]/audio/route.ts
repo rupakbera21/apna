@@ -5,6 +5,7 @@ import {
   extractBearerToken,
   getAuthenticatedUserId,
   isSupabaseConfigured,
+  requirePrivateFamilyEnabled,
   supabaseServiceFetch,
   supabaseUserFetch,
 } from "@/lib/server/supabase/config";
@@ -17,6 +18,8 @@ export async function GET(
   request: Request,
   context: { params: Promise<{ id: string }> }
 ) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
       { error: "Private family mode is not configured yet.", code: "CONFIG_MISSING", retryable: false },

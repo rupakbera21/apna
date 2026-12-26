@@ -10,6 +10,7 @@ import {
   extractBearerToken,
   getAuthenticatedUserId,
   isSupabaseConfigured,
+  requirePrivateFamilyEnabled,
   supabaseUserFetch,
 } from "@/lib/server/supabase/config";
 import {
@@ -22,6 +23,8 @@ export const runtime = "nodejs";
 const RevokeSchema = z.object({ invitationId: z.string().uuid() });
 
 export async function POST(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   const originError = rejectCrossOrigin(request);
   if (originError) return originError;
   const rateError = checkSoftRateLimit(request, "family-invite", 10, 60_000);
@@ -101,6 +104,8 @@ export async function POST(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   const originError = rejectCrossOrigin(request);
   if (originError) return originError;
   if (!isSupabaseConfigured()) {

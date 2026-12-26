@@ -33,6 +33,7 @@ import {
 } from "@/lib/sample-data";
 import { BrandLogo } from "@/components/BrandLogo";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
+import { FamilySyncPanel } from "@/features/FamilySyncPanel";
 import { TransistorHero } from "@/components/TransistorHero";
 import { BottomNav, type NavTab } from "@/components/BottomNav";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -1135,6 +1136,8 @@ export function ApnaApp() {
         <RotateCcw size={16} />
         Reset sample data
       </button>
+
+      <FamilySyncPanel onContinueDemo={() => navigateTo("ghar", "back")} />
     </div>
   );
 

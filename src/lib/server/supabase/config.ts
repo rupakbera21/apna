@@ -1,3 +1,21 @@
+import { NextResponse } from "next/server";
+import { isPrivateFamilyEnabled } from "@/lib/family-contracts";
+import { PRIVATE_NO_STORE_HEADERS } from "@/lib/server/sarvam/security";
+
+export function requirePrivateFamilyEnabled(): NextResponse | null {
+  if (!isPrivateFamilyEnabled()) {
+    return NextResponse.json(
+      {
+        error: "Private family mode is currently disabled.",
+        code: "CONFIG_MISSING",
+        retryable: false,
+      },
+      { status: 404, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
+  return null;
+}
+
 export class SupabaseConfigError extends Error {
   public readonly status = 503;
   constructor(message = "Private family storage is not configured on this server.") {

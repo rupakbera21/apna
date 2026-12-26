@@ -9,6 +9,7 @@ import {
   extractBearerToken,
   getAuthenticatedUserId,
   isSupabaseConfigured,
+  requirePrivateFamilyEnabled,
   supabaseUserFetch,
 } from "@/lib/server/supabase/config";
 import { hashInvitationToken } from "@/lib/server/supabase/invitations";
@@ -16,6 +17,8 @@ import { hashInvitationToken } from "@/lib/server/supabase/invitations";
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   const originError = rejectCrossOrigin(request);
   if (originError) return originError;
   const rateError = checkSoftRateLimit(request, "family-join", 8, 60_000);

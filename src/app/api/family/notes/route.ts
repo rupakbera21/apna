@@ -12,6 +12,7 @@ import {
   extractBearerToken,
   getAuthenticatedUserId,
   isSupabaseConfigured,
+  requirePrivateFamilyEnabled,
   supabaseServiceFetch,
   supabaseUserFetch,
 } from "@/lib/server/supabase/config";
@@ -21,6 +22,8 @@ export const runtime = "nodejs";
 const DeleteNoteSchema = z.object({ noteId: z.string().uuid() });
 
 export async function GET(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
       { error: "Private family mode is not configured yet.", code: "CONFIG_MISSING", retryable: false },
@@ -55,6 +58,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   const originError = rejectCrossOrigin(request);
   if (originError) return originError;
   const rateError = checkSoftRateLimit(request, "family-notes", 20, 60_000);
@@ -117,6 +122,21 @@ export async function POST(request: Request) {
       { error: "Cannot send a private note to yourself.", code: "BAD_REQUEST", retryable: false },
       { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
     );
+  }
+
+  // Idempotency check BEFORE uploading audio so retries never create duplicate storage objects.
+  const existingCheck = await supabaseUserFetch(
+    `/rest/v1/voice_notes?sender_id=eq.${encodeURIComponent(userId)}&client_request_id=eq.${encodeURIComponent(meta.clientRequestId)}&limit=1`,
+    jwt
+  );
+  if (existingCheck.ok) {
+    const existingRows = (await existingCheck.json()) as unknown[];
+    if (existingRows.length > 0) {
+      return NextResponse.json(
+        { note: existingRows[0], idempotentDuplicate: true },
+        { status: 200, headers: PRIVATE_NO_STORE_HEADERS }
+      );
+    }
   }
 
   const noteId = randomUUID();
@@ -200,13 +220,33 @@ export async function POST(request: Request) {
   }
 
   const rows = (await dbRes.json()) as unknown[];
+  if (rows.length === 0) {
+    // Concurrent duplicate insert lost the race: clean up the orphan upload and return existing note.
+    if (audioObjectPath) {
+      await supabaseServiceFetch(`/storage/v1/object/family-audio/${audioObjectPath}`, {
+        method: "DELETE",
+      });
+    }
+    const fetchExisting = await supabaseUserFetch(
+      `/rest/v1/voice_notes?sender_id=eq.${encodeURIComponent(userId)}&client_request_id=eq.${encodeURIComponent(meta.clientRequestId)}&limit=1`,
+      jwt
+    );
+    const existing = fetchExisting.ok ? ((await fetchExisting.json()) as unknown[]) : [];
+    return NextResponse.json(
+      { note: existing[0] ?? null, idempotentDuplicate: true },
+      { status: 200, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
+
   return NextResponse.json(
-    { note: rows[0] ?? null, idempotentDuplicate: rows.length === 0 },
-    { status: rows.length > 0 ? 201 : 200, headers: PRIVATE_NO_STORE_HEADERS }
+    { note: rows[0], idempotentDuplicate: false },
+    { status: 201, headers: PRIVATE_NO_STORE_HEADERS }
   );
 }
 
 export async function DELETE(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   const originError = rejectCrossOrigin(request);
   if (originError) return originError;
   if (!isSupabaseConfigured()) {

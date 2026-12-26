@@ -9,13 +9,16 @@ import {
   extractBearerToken,
   getAuthenticatedUserId,
   isSupabaseConfigured,
-  supabaseServiceFetch,
+  requirePrivateFamilyEnabled,
   supabaseUserFetch,
 } from "@/lib/server/supabase/config";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
+
   if (!isSupabaseConfigured()) {
     return NextResponse.json(
       { error: "Private family mode is not configured yet.", code: "CONFIG_MISSING", retryable: false },
@@ -52,8 +55,14 @@ export async function GET(request: Request) {
 
   const familyId = memberships[0].family_id;
   const [familyRes, membersRes] = await Promise.all([
-    supabaseUserFetch(`/rest/v1/families?id=eq.${encodeURIComponent(familyId)}&select=id,name,created_by,created_at`, jwt),
-    supabaseUserFetch(`/rest/v1/family_members?family_id=eq.${encodeURIComponent(familyId)}&status=eq.active&select=id,family_id,user_id,role,status,display_name,relationship,preferred_locale,simple_view,avatar_key,joined_at`, jwt),
+    supabaseUserFetch(
+      `/rest/v1/families?id=eq.${encodeURIComponent(familyId)}&select=id,name,created_by,created_at`,
+      jwt
+    ),
+    supabaseUserFetch(
+      `/rest/v1/family_members?family_id=eq.${encodeURIComponent(familyId)}&status=eq.active&select=id,family_id,user_id,role,status,display_name,relationship,preferred_locale,simple_view,avatar_key,joined_at`,
+      jwt
+    ),
   ]);
 
   const families = familyRes.ok ? ((await familyRes.json()) as unknown[]) : [];
@@ -66,6 +75,8 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
+  const flagError = requirePrivateFamilyEnabled();
+  if (flagError) return flagError;
   const originError = rejectCrossOrigin(request);
   if (originError) return originError;
   const rateError = checkSoftRateLimit(request, "family-create", 6, 60_000);
@@ -105,59 +116,52 @@ export async function POST(request: Request) {
     );
   }
 
-  // Create family under authenticated user's JWT (RLS enforces created_by = auth.uid())
-  const famRes = await supabaseUserFetch("/rest/v1/families", jwt, {
+  // Atomic transaction via RPC: creates family + owner membership together (zero orphans).
+  const rpcRes = await supabaseUserFetch("/rest/v1/rpc/create_family_with_owner", jwt, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-    body: JSON.stringify({ name: parsed.data.familyName, created_by: userId }),
-  });
-
-  if (!famRes.ok) {
-    return NextResponse.json(
-      { error: "Could not create your family right now.", code: "UPSTREAM_ERROR", retryable: true },
-      { status: 502, headers: PRIVATE_NO_STORE_HEADERS }
-    );
-  }
-
-  const created = (await famRes.json()) as Array<{ id: string; name: string; created_by: string; created_at: string }>;
-  const family = created[0];
-  if (!family?.id) {
-    return NextResponse.json(
-      { error: "Could not create your family right now.", code: "UPSTREAM_ERROR", retryable: true },
-      { status: 502, headers: PRIVATE_NO_STORE_HEADERS }
-    );
-  }
-
-  // Insert owner membership server-side; roll back family if membership insert fails
-  const memRes = await supabaseServiceFetch("/rest/v1/family_members", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      family_id: family.id,
-      user_id: userId,
-      role: "owner",
-      status: "active",
-      display_name: parsed.data.displayName,
-      relationship: parsed.data.relationship,
-      preferred_locale: parsed.data.preferredLocale,
-      simple_view: parsed.data.simpleView,
-      avatar_key: parsed.data.avatarKey,
+      p_family_name: parsed.data.familyName,
+      p_display_name: parsed.data.displayName,
+      p_relationship: parsed.data.relationship,
+      p_preferred_locale: parsed.data.preferredLocale,
+      p_simple_view: parsed.data.simpleView,
+      p_avatar_key: parsed.data.avatarKey,
     }),
   });
 
-  if (!memRes.ok) {
-    await supabaseServiceFetch(`/rest/v1/families?id=eq.${encodeURIComponent(family.id)}`, {
-      method: "DELETE",
-    });
+  if (!rpcRes.ok) {
     return NextResponse.json(
-      { error: "Could not initialize family membership.", code: "UPSTREAM_ERROR", retryable: true },
+      { error: "Could not create your family right now.", code: "UPSTREAM_ERROR", retryable: true },
       { status: 502, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
 
-  const members = (await memRes.json()) as unknown[];
+  const rows = (await rpcRes.json()) as Array<{
+    family_id: string;
+    family_name: string;
+    created_by: string;
+    created_at: string;
+    member_id: string;
+  }>;
+  const created = rows[0];
+  if (!created?.family_id) {
+    return NextResponse.json(
+      { error: "Could not create your family right now.", code: "UPSTREAM_ERROR", retryable: true },
+      { status: 502, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
+
   return NextResponse.json(
-    { family, member: members[0] ?? null },
+    {
+      family: {
+        id: created.family_id,
+        name: created.family_name,
+        created_by: created.created_by,
+        created_at: created.created_at,
+      },
+      memberId: created.member_id,
+    },
     { status: 201, headers: PRIVATE_NO_STORE_HEADERS }
   );
 }

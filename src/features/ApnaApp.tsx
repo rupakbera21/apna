@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BookHeart,
   ChevronRight,
   Mic,
   Phone,
@@ -58,6 +57,11 @@ import { ToastNotice } from "@/components/MotionPrimitives";
 import { RecordView, type DraftCapture } from "./RecordView";
 import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
+import { YaadeinView } from "./YaadeinView";
+import { YaadeinComposer } from "./YaadeinComposer";
+import { YaadeinDetailView } from "./YaadeinDetailView";
+import type { MemoryKind, YaadeinMemory } from "@/lib/yaadein-contracts";
+import { createSamplePickleMemory } from "@/lib/yaadein-selectors";
 
 type ActiveScreen =
   | "ghar"
@@ -65,6 +69,8 @@ type ActiveScreen =
   | "review"
   | "radio"
   | "yaadein"
+  | "yaadein-create"
+  | "yaadein-detail"
   | "calls"
   | "family"
   | "dadi-home";
@@ -109,6 +115,15 @@ export function ApnaApp() {
     recipientAvatar: ActorId;
   } | null>(null);
   const [privateAudioError, setPrivateAudioError] = useState<string | null>(null);
+  const [demoMemories, setDemoMemories] = useState<YaadeinMemory[]>(() => [
+    createSamplePickleMemory(),
+  ]);
+  const [privateMemories, setPrivateMemories] = useState<YaadeinMemory[]>([]);
+  const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
+  const [yaadeinCreateKind, setYaadeinCreateKind] = useState<MemoryKind>("photo");
+  const [yaadeinPreset, setYaadeinPreset] = useState<
+    { imageUrl: string; title?: string; locale?: SupportedLocale } | undefined
+  >(undefined);
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
@@ -260,6 +275,9 @@ export function ApnaApp() {
     setSelectedPrivateNoteId(null);
     setReplyTargetPrivate(null);
     setPrivateAudioError(null);
+    setPrivateMemories([]);
+    setSelectedMemoryId(null);
+    setYaadeinPreset(undefined);
     setDraft(null);
     setReplyParentNoteId(null);
     setCallSheetTarget(null);
@@ -1645,44 +1663,54 @@ export function ApnaApp() {
     </div>
   );
 
+  const activeMemories = isPrivateMode ? privateMemories : demoMemories;
+  const selectedMemory =
+    activeMemories.find((m) => m.id === selectedMemoryId) ?? null;
+
   const renderYaadein = () => (
-    <div
-      className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
-    >
-      <header className="apna-header">
-        <BrandLogo variant="dark" height={28} />
-        <span className="apna-sandbox-note">
-          {isPrivateMode && privateFamily.family ? privateFamily.family.name : SANDBOX_FAMILY_NAME}
-        </span>
-      </header>
-
-      <h1 className="apna-heading">Yaadein</h1>
-
-      <div className="apna-empty-card">
-        <div className="apna-empty-icon-wrap" aria-hidden="true">
-          <BookHeart size={36} strokeWidth={1.65} />
-        </div>
-        <h2 className="apna-empty-title">
-          Some voices deserve to stay forever.
-        </h2>
-        <p className="apna-empty-body">
-          Save a family story and find it here whenever you miss home.
-        </p>
-        <button
-          type="button"
-          className="apna-btn-primary"
-          style={{ marginTop: "8px", maxWidth: "240px" }}
-          onClick={() => {
-            setReplyParentNoteId(null);
-            setReplyTargetPrivate(null);
-            navigateTo("record", "forward");
-          }}
-        >
-          <Mic size={18} />
-          Record a story
-        </button>
-      </div>
-    </div>
+    <YaadeinView
+      familyName={
+        isPrivateMode && privateFamily.family
+          ? privateFamily.family.name
+          : SANDBOX_FAMILY_NAME
+      }
+      isPrivateMode={isPrivateMode}
+      viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
+      locale={activeDisplayLocale}
+      memories={activeMemories}
+      showMiniPlayer={showMiniPlayer}
+      onOpenMemory={(memory) => {
+        setSelectedMemoryId(memory.id);
+        navigateTo("yaadein-detail", "forward");
+      }}
+      onStartCreate={(kind, preset) => {
+        setYaadeinCreateKind(kind);
+        setYaadeinPreset(preset);
+        navigateTo("yaadein-create", "forward");
+      }}
+      onHideForToday={(memoryId, todayKey) => {
+        const updater = (prev: YaadeinMemory[]) =>
+          prev.map((m) =>
+            m.id === memoryId ? { ...m, hiddenForDate: todayKey } : m
+          );
+        if (isPrivateMode) setPrivateMemories(updater);
+        else setDemoMemories(updater);
+        setToastMsg(activeDisplayLocale === "hi-IN" ? "आज के लिए छुपाया गया" : "Hidden for today");
+      }}
+      onOptOutResurface={(memoryId) => {
+        const updater = (prev: YaadeinMemory[]) =>
+          prev.map((m) =>
+            m.id === memoryId ? { ...m, resurfaceEnabled: false } : m
+          );
+        if (isPrivateMode) setPrivateMemories(updater);
+        else setDemoMemories(updater);
+        setToastMsg(
+          activeDisplayLocale === "hi-IN"
+            ? "अब यह याद दोबारा नहीं दिखेगी"
+            : "Won’t resurface automatically"
+        );
+      }}
+    />
   );
 
   const renderCalls = () => (
@@ -2001,6 +2029,92 @@ export function ApnaApp() {
             />
           )}
           {screen === "yaadein" && renderYaadein()}
+          {screen === "yaadein-create" && (
+            <YaadeinComposer
+              kind={yaadeinCreateKind}
+              familyId={
+                isPrivateMode && privateFamily.family
+                  ? privateFamily.family.id
+                  : SANDBOX_FAMILY_ID
+              }
+              storytellerId={
+                isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor
+              }
+              storytellerName={activeDisplayName}
+              storytellerAvatar={activeAvatarMember.id}
+              locale={activeDisplayLocale}
+              isPrivateMode={isPrivateMode}
+              preset={yaadeinPreset}
+              onBack={() => {
+                setYaadeinPreset(undefined);
+                navigateTo("yaadein", "back");
+              }}
+              onSave={(newMemory) => {
+                const saver = (prev: YaadeinMemory[]) =>
+                  prev.some((m) => m.clientOpId && m.clientOpId === newMemory.clientOpId)
+                    ? prev
+                    : [newMemory, ...prev];
+                if (isPrivateMode) setPrivateMemories(saver);
+                else setDemoMemories(saver);
+                setYaadeinPreset(undefined);
+                setSelectedMemoryId(newMemory.id);
+                setToastMsg(
+                  activeDisplayLocale === "hi-IN"
+                    ? "यादों में सहेजा गया"
+                    : "Saved to Yaadein"
+                );
+                navigateTo("yaadein-detail", "forward");
+              }}
+            />
+          )}
+          {screen === "yaadein-detail" && selectedMemory && (
+            <YaadeinDetailView
+              memory={selectedMemory}
+              viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
+              locale={activeDisplayLocale}
+              isPlaying={isPlaying}
+              isGeneratingAudio={isGeneratingAudio}
+              narrationError={narrationError}
+              hasActiveNarration={Boolean(narrationAudioUrl)}
+              activeSource={activeAudioSource}
+              onBack={() => {
+                pauseSharedAudio();
+                navigateTo("yaadein", "back");
+              }}
+              onPlayNarration={(text, lang) => {
+                void requestNarration({
+                  text,
+                  languageCode: lang,
+                  actorId: selectedMemory.storytellerAvatar,
+                  deliveryTone: "everyday",
+                  sourceKey: `yaadein:${selectedMemory.id}:${lang}:${text.length}`,
+                });
+              }}
+              onPlayOriginal={() => {
+                if (!selectedMemory.originalAudioUrl) return;
+                pauseSharedAudio();
+                setActiveAudioSource("original");
+              }}
+              onTogglePause={toggleSharedPlay}
+              onOpenCallPreview={(personName) => {
+                setCallSheetTarget(personName);
+              }}
+              onRemoveMemory={(memoryId) => {
+                pauseSharedAudio();
+                const remover = (prev: YaadeinMemory[]) =>
+                  prev.filter((m) => m.id !== memoryId);
+                if (isPrivateMode) setPrivateMemories(remover);
+                else setDemoMemories(remover);
+                setSelectedMemoryId(null);
+                setToastMsg(
+                  activeDisplayLocale === "hi-IN"
+                    ? "याद हटाई गई"
+                    : "Memory removed from Yaadein"
+                );
+                navigateTo("yaadein", "back");
+              }}
+            />
+          )}
           {screen === "calls" && renderCalls()}
           {screen === "family" && renderFamily()}
 

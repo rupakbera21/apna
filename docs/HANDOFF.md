@@ -1,5 +1,42 @@
 # APNA — Session Handoff
 
+## Day 2.3 · Yaadein + Virasat · 26 December 2026 IST · feature/day2-3-yaadein
+
+Built from `origin/main` (`8c5a88f7c0014524bf3fa059e0201b9adb004114`, PR #4 merged). Production `https://apna-home-radio.vercel.app/` and `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED` remain untouched (OFF). No hosted SQL applied and migrations 1–4 untouched.
+
+### What was added
+- **Contracts, selectors & image normalization:**
+  - `src/lib/yaadein-contracts.ts` — typed `YaadeinMemory`, `PhotoAnalysisResponse`, `DocumentJobStartResponse`, `DocumentJobStatusResponse`, server-only `isPrivateYaadeinEnabled()` gate (default OFF).
+  - `src/lib/yaadein-selectors.ts` — strict `Asia/Kolkata` date-only `isOnThisDay` (earlier year only, leap-day safe), `getOnThisDayCandidate` (respects `hide-for-today`, `resurfaceEnabled`, revocation), audience-scoped `filterYaadeinMemories`, `canViewMemory` / `canRemoveMemory`, magic-byte `validateImageSignature`, `validateIncomingImageFile`, `chunkTextForNarration`, `sanitizePlainText`, and `createSamplePickleMemory()`.
+  - `src/lib/image-normalize.ts` — client-side orientation/downscale (`1600px` max edge, JPEG ≤ 3 MiB, EXIF/GPS stripped, clear HEIC/empty/oversized recovery errors).
+- **New Sarvam integrations (server-side only):**
+  - `src/lib/server/sarvam/vision.ts` + `POST /api/yaadein/photo` — **Sarvam Token Factory Gemma 4 vision** (`POST /v2/chat/completions`, `model: "gemma4"`). One short, editable observation about visible objects only.
+  - `src/lib/server/sarvam/document-ai.ts` + `POST /api/yaadein/document` + `POST /api/yaadein/document/status` — **Sarvam Document AI Parse** (`POST /doc-ai/v1/job/parse` using `language`, polling `status` and `results`, HMAC-signed expiring opaque job handles bound to an HttpOnly session scope cookie, default 45-day retention disclosure).
+- **UI (preserving APNA V4 design system):**
+  - `src/features/YaadeinView.tsx` — archive list, labelled fictional *"Dadi's mango pickle"* sample with `"Try this photo"` / `"Try this recipe"`, `"Add a memory"` bottom sheet, local search with no-match reset, single `"On this day"` card (`Hide for today` / `Don't show this again`).
+  - `src/features/YaadeinComposer.tsx` — Photo & Virasat composers with pre-upload disclosure, cancel/abort, zoomable original comparison, editable text, and mandatory *"I've checked the text"* / *"मैंने लिखावट से मिला लिया है"* checkbox for Virasat before save.
+  - `src/features/YaadeinDetailView.tsx` — full uncropped photo + recipe page toggle, provenance pill, English / हिन्दी toggle, shared-player narration, genuine original recording control (when present), grounded `"Ask Dadi next time"` question → safe Calls preview, author-only Remove confirmation.
+- **Fixtures (local, rights-cleared):**
+  - `public/samples/mango-pickle-jar.jpg` (still-life glass jar + spices, zero text/logos/faces).
+  - `public/samples/handwritten-pickle-recipe.jpg` (clean blue-ink Devanagari Hindi notebook page fixture — visually verified; real messy handwriting QA remains separate).
+- **Private persistence candidate (NOT applied):**
+  - `supabase/migrations/20261226000005_yaadein.sql` (strict RLS, author-only updates/revocation, idempotent `client_op_id`, `check (kind <> 'document' or text_checked = true)`). Gated behind `APNA_PRIVATE_YAADEIN_ENABLED=true`.
+
+### Verification (`feature/day2-3-yaadein`)
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**12 files, 167/167 tests**; 13 new tests in `tests/yaadein.test.ts`)
+- `git diff --check`: PASS
+- Clean builds: flag-OFF (`232 kB` first load JS) and flag-ON (`235 kB` first load JS) both PASS; all 3 `/api/yaadein/*` routes compiled.
+- `node tests/e2e/day2-3-yaadein.mjs` (flag-OFF `127.0.0.1:3382`, mocked APIs): **ALL PASS** (no auto-upload, Gemma 4 observation, Document AI polling + OCR `७`→`२` correction + checkbox gate, grounded Hindi question → Call preview, search/reset, remove, cold reload clears demo state).
+- `node tests/e2e/day2-2g-receiver.mjs` (flag-ON `127.0.0.1:3381`): **Checks 1–7 ALL PASS** (`currentTime=0.62s`).
+- `node tests/e2e/day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): **`expiry`, `withdraw`, `withdraw-207`, `page-limit-49`, `page-limit-50` ALL PASS**.
+
+### Pending / Not Verified in This Session
+- Live unmocked Gemma 4 vision & Document AI Parse smoke calls against Sarvam API (requires live provider check on authorized dev/preview).
+- Real messy handwritten-page Document AI QA (fixture is clean blue-ink Devanagari).
+- Applying `20261226000004` + `20261226000005` in an isolated DB sandbox, migration-history reconciliation, real Email OTP, WebSocket, and physical handset QA.
+
 ## Day 2.2I · Full 50-note page eviction & deterministic expiry test · 26 December 2026 IST · feature/day2-family-sync
 
 Fixes the 50-note boundary edge case found on `c3c08ba`. Demo mode, V4 layout, sender UUID routing, and all five Sarvam integrations remain unchanged. No merge, hosted SQL, or production flag change performed.

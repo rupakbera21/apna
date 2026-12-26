@@ -55,6 +55,136 @@ function readPalette(el: HTMLElement | null): ResolvedPalette {
   };
 }
 
+// Draw in a 220-unit square for both the full view and the compact strip.
+// Alpha comes from the gradient stops so the app's paper shows through.
+function paintAura(
+  ctx: CanvasRenderingContext2D,
+  palette: ResolvedPalette,
+  phase: number,
+  energy: number,
+  state: VoiceSessionStatus,
+  compact: boolean
+) {
+  const { aura, glow, surface } = palette;
+  // Canvas interpolates toward black with a plain transparent stop.
+  const fade = /^#[0-9a-f]{6}$/i.test(aura)
+    ? aura + "00"
+    : CSS.supports("color", "color-mix(in srgb, red 0%, transparent)")
+      ? "color-mix(in srgb, " + aura + " 0%, transparent)"
+      : "transparent";
+  const speaking = state === "responding";
+  const still = state === "muted" || state === "ended" || state === "stopping";
+  const alpha = still ? 0.44 : state === "connecting" ? 0.65 : 1;
+  const radius = (compact ? 95 : 85) + energy * (compact ? 2 : 5);
+  const tau = Math.PI * 2;
+  const accent = speaking ? 0.65 : 0.42;
+  const ring = (r: number) => {
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, tau);
+  };
+  ctx.save();
+  ctx.translate(110, 110);
+
+  // Diffuse light behind the glass. No opaque base layer.
+  const bloom = ctx.createRadialGradient(0, 0, radius * 0.6, 0, 0, 109);
+  bloom.addColorStop(0, aura);
+  bloom.addColorStop(1, fade);
+  ctx.globalAlpha = alpha * (0.065 + energy * 0.09);
+  ctx.fillStyle = bloom;
+  ctx.fillRect(-110, -110, 220, 220);
+
+  ring(radius);
+  ctx.save();
+  ctx.clip();
+  const tint = ctx.createLinearGradient(-62, -64, 48, 90);
+  tint.addColorStop(0, surface);
+  tint.addColorStop(0.35, glow);
+  tint.addColorStop(0.58, surface);
+  tint.addColorStop(1, aura);
+  ctx.globalAlpha = alpha * 0.29;
+  ctx.fillStyle = tint;
+  ctx.fill();
+
+  // A lighter ribbon sits behind two crossing folds. Each strand follows
+  // a pair of Bezier curves sharing the same tangent at the midpoint.
+  const sweep = (color: string, offset: number, direction: number, opacity: number) => {
+    const t = phase * direction + offset;
+    const lift = (37 + 36 * energy) * direction;
+    const mid = Math.sin(t * 0.83) * (10 + 8 * energy);
+    const slope = lift * (0.85 + 0.32 * Math.cos(t));
+    const pivot = 14 * Math.cos(t * 0.71);
+    const base = 7 * Math.sin(t);
+    const bend = lift * (1.14 + Math.sin(t * 1.21) * 0.38);
+    const layer = (amount: number) => {
+      const y = mid + amount * (9 + 8 * energy);
+      const h = slope * (1 - amount * 1.42);
+      ctx.moveTo(-radius - 2, base + 14 * direction);
+      ctx.bezierCurveTo(-65, base - bend * (1 - amount * 0.7),
+        pivot - 39, y - h, pivot, y);
+      ctx.bezierCurveTo(pivot + 39, y + h,
+        65, base + bend * (1 - amount * 1.45), radius + 2, base - 14 * direction);
+    };
+    const count = compact ? 9 : 24;
+    ctx.strokeStyle = color;
+    for (let i = count; i >= 0; i--) {
+      const amount = i / count;
+      ctx.beginPath();
+      layer(amount);
+      ctx.lineWidth = compact ? 3.8 : 1.6;
+      ctx.globalAlpha = alpha * opacity * (0.05 + 0.39 * (1 - amount) ** 2);
+      ctx.stroke();
+    }
+    ctx.beginPath();
+    layer(0);
+    ctx.lineWidth = compact ? 4 : 1.15;
+    ctx.globalAlpha = alpha * opacity * 0.86;
+    ctx.stroke();
+  };
+  sweep(glow, 2.2, -1, accent + 0.4);
+  sweep(aura, 0.45, 1, 0.93);
+  sweep(aura, 3.6, -1, 0.61);
+  sweep(surface, 0.74, 1, 0.78);
+  ctx.beginPath();
+  ctx.moveTo(-radius, 0);
+  ctx.bezierCurveTo(-64, 24, -36, -58 + 20 * Math.sin(phase),
+    7, -25 + 20 * Math.cos(phase));
+  ctx.bezierCurveTo(42, 8 + 16 * energy, 56, 25, radius, -2);
+  ctx.lineWidth = compact ? 3.4 : 1.7;
+  ctx.globalAlpha = alpha * 0.93;
+  ctx.strokeStyle = glow;
+  ctx.stroke();
+
+  const lens = ctx.createRadialGradient(0, -3, radius * 0.56, 0, 0, radius);
+  lens.addColorStop(0, fade);
+  lens.addColorStop(0.79, aura);
+  lens.addColorStop(1, surface);
+  ctx.globalAlpha = alpha * 0.16;
+  ctx.fillStyle = lens;
+  ctx.fillRect(-110, -110, 220, 220);
+  ctx.restore();
+
+  // Fine reflective edge and a short upper reflection.
+  const rim = ctx.createLinearGradient(-45, -88, 48, 90);
+  rim.addColorStop(0, aura);
+  rim.addColorStop(0.22, surface);
+  rim.addColorStop(0.52, glow);
+  rim.addColorStop(0.8, surface);
+  rim.addColorStop(1, aura);
+  ring(radius);
+  ctx.globalAlpha = alpha * 0.55;
+  ctx.lineWidth = compact ? 4 : 1.25;
+  ctx.strokeStyle = rim;
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, radius - 5, 3.52, 4.61);
+  ctx.globalAlpha = alpha * 0.94;
+  ctx.strokeStyle = surface;
+  ctx.lineWidth = compact ? 5 : 2.35;
+  ctx.lineCap = "round";
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
  * Theme-aware fluid Aura visualizer inspired by LiveKit's Agent Audio Visualizer Aura.
  * - Pure local HTML5 Canvas renderer (zero LiveKit room, zero extra mic, zero deps).
@@ -73,6 +203,8 @@ export function ApnaVoiceAura({
   const hostRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const volumeRef = useRef(0);
+  const phaseRef = useRef(0);
+  const energyRef = useRef(0);
   const stateRef = useRef<VoiceSessionStatus>(state);
   const paletteRef = useRef<ResolvedPalette>(readPalette(null));
   const [reducedMotion, setReducedMotion] = useState(false);
@@ -136,102 +268,45 @@ export function ApnaVoiceAura({
     const drawCtx = ctx;
 
     let rafId = 0;
-    let phase = 0;
-    let smoothVol = 0;
-
+    let previousFrame = 0;
+    const compact = variant === "compact";
+    const size = compact ? 40 : 244;
+    const pal = paletteRef.current;
+    canvas.dataset.auraFill = pal.aura;
+    canvas.dataset.auraGlow = pal.glow;
+    canvas.dataset.auraSurface = pal.surface;
     const shouldAnimate = (st: VoiceSessionStatus) =>
       st === "connecting" || st === "listening" || st === "responding";
 
     const drawFrame = () => {
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const size = variant === "compact" ? 40 : 220;
-      if (canvas.width !== size * dpr || canvas.height !== size * dpr) {
-        canvas.width = size * dpr;
-        canvas.height = size * dpr;
+      const now = performance.now();
+      const delta = previousFrame ? Math.min(60, now - previousFrame) : 16;
+      previousFrame = now;
+      const pixels = Math.round(size * Math.min(window.devicePixelRatio || 1, 2));
+      if (canvas.width !== pixels || canvas.height !== pixels) {
+        canvas.width = canvas.height = pixels;
       }
-      drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      drawCtx.clearRect(0, 0, size, size);
-
+      drawCtx.setTransform(pixels / 220, 0, 0, pixels / 220, 0, 0);
+      drawCtx.clearRect(0, 0, 220, 220);
       const st = stateRef.current;
-      const animating = shouldAnimate(st);
-      const targetVol = animating ? volumeRef.current : 0;
-      smoothVol = targetVol > smoothVol
-        ? smoothVol * 0.45 + targetVol * 0.55
-        : smoothVol * 0.88 + targetVol * 0.12;
-
-      if (animating) {
-        const speed =
-          st === "responding" ? 0.048 : st === "listening" ? 0.032 : 0.022;
-        phase += speed;
+      const target = st === "listening" || st === "responding" ? volumeRef.current : 0;
+      const tauMs = target > energyRef.current ? 42 : 165;
+      energyRef.current = shouldAnimate(st)
+        ? target + (energyRef.current - target) * Math.exp(-delta / tauMs)
+        : 0;
+      if (shouldAnimate(st)) {
+        const speed = st === "responding" ? 1.35 : st === "connecting" ? 0.42 : 0.68;
+        phaseRef.current += (speed + energyRef.current * 1.15) * delta / 1000;
       }
-
-      const cx = size / 2;
-      const cy = size / 2;
-      const baseR = size * (variant === "compact" ? 0.34 : 0.33);
-      const pulse = baseR * (0.04 + smoothVol * 0.24);
-      const pal = paletteRef.current;
-
-      // Expose resolved painted fill color deterministically for theme inspection
-      canvas.dataset.auraFill = pal.aura;
-      canvas.dataset.auraGlow = pal.glow;
-      canvas.dataset.auraSurface = pal.surface;
-
-      // Soft translucent outer glow halo (no dark/black fringe)
-      drawCtx.globalAlpha = st === "muted" || !animating ? 0.16 : st === "responding" ? 0.34 : 0.24;
-      const outer = drawCtx.createRadialGradient(cx, cy, baseR * 0.45, cx, cy, baseR + pulse + size * 0.14);
-      outer.addColorStop(0, pal.glow);
-      outer.addColorStop(1, "rgba(255,250,241,0)");
-      drawCtx.fillStyle = outer;
-      drawCtx.beginPath();
-      drawCtx.arc(cx, cy, baseR + pulse + size * 0.14, 0, Math.PI * 2);
-      drawCtx.fill();
-
-      // Fluid asymmetric luminous blob edge
-      drawCtx.globalAlpha = st === "muted" || st === "ended" ? 0.35 : 0.86;
-      drawCtx.fillStyle = pal.aura;
-      drawCtx.beginPath();
-      const steps = 48;
-      for (let i = 0; i <= steps; i++) {
-        const theta = (i / steps) * Math.PI * 2;
-        const wobble =
-          Math.sin(theta * 3 + phase) * (0.045 + smoothVol * 0.09) +
-          Math.cos(theta * 5 - phase * 1.3) * (0.028 + smoothVol * 0.055);
-        const r = baseR * (1 + wobble) + pulse * 0.45;
-        const x = cx + Math.cos(theta) * r;
-        const y = cy + Math.sin(theta) * r;
-        if (i === 0) drawCtx.moveTo(x, y);
-        else drawCtx.lineTo(x, y);
-      }
-      drawCtx.closePath();
-      drawCtx.fill();
-
-      // Translucent layered sunlight inner core
-      const inner = drawCtx.createRadialGradient(
-        cx - baseR * 0.18,
-        cy - baseR * 0.18,
-        baseR * 0.05,
-        cx,
-        cy,
-        baseR * 0.78
-      );
-      inner.addColorStop(0, pal.surface);
-      inner.addColorStop(0.55, pal.glow);
-      inner.addColorStop(1, "rgba(0,0,0,0)");
-      drawCtx.globalAlpha = st === "muted" || !animating ? 0.2 : 0.62;
-      drawCtx.fillStyle = inner;
-      drawCtx.beginPath();
-      drawCtx.arc(cx, cy, baseR * (0.72 + smoothVol * 0.12), 0, Math.PI * 2);
-      drawCtx.fill();
-
-      drawCtx.globalAlpha = 1;
+      paintAura(drawCtx, pal, phaseRef.current, energyRef.current, st, compact);
     };
 
-    const tick = () => {
+    const tick = (now: number) => {
       if (document.hidden) {
         rafId = 0;
         return;
       }
-      drawFrame();
+      if (now - previousFrame >= 1000 / 32) drawFrame();
       if (shouldAnimate(stateRef.current)) {
         rafId = window.requestAnimationFrame(tick);
       } else {
@@ -276,9 +351,17 @@ export function ApnaVoiceAura({
     >
       {useSvg ? (
         <svg viewBox="0 0 120 120" width="100%" height="100%" aria-hidden="true">
-          <circle cx="60" cy="60" r="46" fill={pal.glow} opacity="0.45" />
-          <circle cx="60" cy="60" r="34" fill={pal.aura} opacity={state === "muted" || state === "ended" ? 0.4 : 0.85} />
-          <circle cx="52" cy="52" r="14" fill={pal.surface} opacity="0.6" />
+          <g opacity={state === "muted" || state === "ended" ? 0.45 : 1}>
+            <circle cx="60" cy="60" r="48" fill={pal.aura} fillOpacity=".1"
+              stroke={pal.aura} strokeOpacity=".35" />
+            <path d="M12 59 Q32 18 60 60 T108 61 Q88 80 60 60 T12 59"
+              fill={pal.aura} fillOpacity=".28" stroke={pal.aura} strokeWidth="1.5" />
+            <path d="M12 61 Q35 94 60 60 T108 59 Q88 42 60 60 T12 61"
+              fill={pal.aura} fillOpacity=".18" stroke={pal.aura} strokeWidth="1.2" />
+            <path d="M13 62 C43 65 37 25 65 50 S95 72 107 56"
+              fill="none" stroke={pal.glow} strokeWidth="2.2" />
+            <path d="M19 44 Q29 17 55 16" fill="none" stroke={pal.surface} strokeWidth="2" />
+          </g>
         </svg>
       ) : (
         <canvas

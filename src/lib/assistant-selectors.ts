@@ -42,10 +42,11 @@ export function hasNegationOrCancellation(text: string): boolean {
  * (e.g. "if I can", "if possible") that prevents turning it into a firm promise.
  */
 export function hasConditionalClause(text: string): boolean {
-  const lower = text.toLowerCase();
+  const lower = text.replace(/[\u2018\u2019]/g, "'").toLowerCase();
   return (
     /\b(if i can|if possible|if time permits|if i get time|if i'm free|if im free|unless)\b/i.test(lower) ||
-    /अगर हो सके|यदि संभव हो|अगर समय मिला|अगर फुर्सत मिली/.test(text)
+    /\bif\s+(?:the|my|it|we|they|he|she|things|traffic|flight|train|bus|meeting|weather)\b/i.test(lower) ||
+    /अगर हो सके|यदि संभव हो|अगर समय मिला|अगर फुर्सत मिली|जब तक/.test(text)
   );
 }
 
@@ -57,7 +58,7 @@ export function hasExplicitFirstPersonCallCommitment(text: string): boolean {
   if (hasQuotedThirdPartyPlan(text) || hasNegationOrCancellation(text) || hasConditionalClause(text)) {
     return false;
   }
-  const lower = text.toLowerCase();
+  const lower = text.replace(/[\u2018\u2019]/g, "'").toLowerCase();
   // Exclude explicit third-person subjects immediately before "will call"
   if (/\b(?:he|she|they|papa|mummy|dadi|dada|anjali|rohan|someone|we)\s+(?:will|'ll)\s+call\b/i.test(lower)) {
     return false;

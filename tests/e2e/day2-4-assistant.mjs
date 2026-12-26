@@ -235,14 +235,46 @@ async function run() {
     const afterDeleteText = await page.innerText("body");
     assert(!afterDeleteText.includes("दादी, मसाला कब डालना है?"), "6. Deleted memory did NOT resurface in Calls");
 
-    // 7. Sensitive skip hides evidence and disables Remind me
+    // 7. Sensitive skip hides evidence, suppresses excerpt, cancels delayed WAV, and disables Remind me
+    await page.evaluate(() => {
+      window.__callsAudioPlays = 0;
+      document.addEventListener("playing", (e) => {
+        if (e.target && e.target.tagName === "AUDIO") window.__callsAudioPlays += 1;
+      }, true);
+    });
+    let releaseNarrate;
+    const narrateHold = new Promise((res) => { releaseNarrate = res; });
+    let narrateCount = 0;
+    await page.route("**/api/narrate", async (r) => {
+      narrateCount += 1;
+      await narrateHold;
+      // 1-sample silent PCM WAV base64
+      await r.fulfill({
+        status: 200,
+        json: {
+          audioBase64: "UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+          mimeType: "audio/wav",
+        },
+      });
+    });
+
+    await page.getByRole("button", { name: /Listen/i }).click();
+    // Wait briefly so the request is genuinely in-flight, then trigger sensitive decision
+    await page.waitForTimeout(150);
     mockMode = "sensitive";
     const sResp = page.waitForResponse((res) => res.url().includes("/api/assistant/follow-up"));
     await page.getByRole("button", { name: /Find a follow-up/i }).click();
     await sResp;
-    await page.getByText(/kept quiet for privacy/i).waitFor({ state: "visible" });
+    await page.getByText(/kept quiet for privacy/i).first().waitFor({ state: "visible" });
+    releaseNarrate();
+    await page.waitForTimeout(250);
+    const playsAfterSuppress = await page.evaluate(() => window.__callsAudioPlays || 0);
+    assert(playsAfterSuppress === 0, `7a. Delayed WAV did NOT play after suppression (got ${playsAfterSuppress})`);
+    const bodyAfterSuppress = await page.innerText("body");
+    assert(!bodyAfterSuppress.includes("Sends approved text to Sarvam"), "7b. Sensitive excerpt hidden in disclosure after suppression");
+    assert(narrateCount <= 1, `7c. At most 1 narrate request sent (got ${narrateCount})`);
     const remindDisabled = await page.getByRole("button", { name: /Remind me/i }).isDisabled();
-    assert(remindDisabled, "7. Sensitive skip disables Remind me and hides evidence");
+    assert(remindDisabled, "7d. Sensitive skip disables Remind me and hides evidence");
 
     // 8. Honest Voice guide tap-fallback
     await page.getByRole("button", { name: /Voice guide/i }).click();

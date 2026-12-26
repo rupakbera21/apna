@@ -56,6 +56,9 @@ interface CallsAssistantViewProps {
   /** Whether the shared audio player is currently playing/loading this Calls text. */
   isPlayingCallsAudio: boolean;
   isGeneratingCallsAudio: boolean;
+  /** Optional reminder ID focused when tapping a specific reminder row from Ghar. */
+  focusedReminderId?: string | null;
+  onClearFocusedReminder?: () => void;
   onClearHandoff: () => void;
   onOpenCallPreview: (name: string) => void;
   onPlaySourceText: (text: string, label: string, key: string) => void;
@@ -103,6 +106,8 @@ export function CallsAssistantView({
   reminders,
   isPlayingCallsAudio,
   isGeneratingCallsAudio,
+  focusedReminderId,
+  onClearFocusedReminder,
   onClearHandoff,
   onOpenCallPreview,
   onPlaySourceText,
@@ -178,6 +183,10 @@ export function CallsAssistantView({
     () => selectViewerReminders(reminders, viewerId, new Date(nowTick)),
     [reminders, viewerId, nowTick]
   );
+
+  const focusedReminder = focusedReminderId
+    ? active.find((r) => r.id === focusedReminderId) ?? null
+    : null;
 
   const contactMember = source?.contactMember ?? null;
   const contactName = contactMember
@@ -324,6 +333,9 @@ export function CallsAssistantView({
       }
       const data = (await res.json()) as FollowUpApiResponse;
       if (reqSeqRef.current !== reqId) return;
+      if (data.decision.suppressedForSensitivity || data.decision.nextStep === "skip") {
+        onCancelCallsAudio?.();
+      }
       setAnalysis(data);
       setAnalysisScopeKey(activeScope);
     } catch (err) {
@@ -549,13 +561,23 @@ export function CallsAssistantView({
           <button
             type="button"
             className="apna-btn-primary"
-            disabled={!contactMember || !contactName}
-            onClick={() => contactName && onOpenCallPreview(contactName)}
+            disabled={focusedReminder ? false : !contactMember || !contactName}
+            onClick={() => {
+              if (focusedReminder) {
+                onOpenCallPreview(focusedReminder.contactName);
+              } else if (contactName) {
+                onOpenCallPreview(contactName);
+              }
+            }}
           >
             <Phone size={18} />
-            {hindi
-              ? `${contactName ?? "परिवार"} को फ़ोन करें (प्रीव्यू)`
-              : `Call ${contactName ?? "family"} (preview)`}
+            {focusedReminder
+              ? hindi
+                ? `${focusedReminder.contactName} को फ़ोन करें (प्रीव्यू)`
+                : `Call ${focusedReminder.contactName} (preview)`
+              : hindi
+                ? `${contactName ?? "परिवार"} को फ़ोन करें (प्रीव्यू)`
+                : `Call ${contactName ?? "family"} (preview)`}
           </button>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "8px" }}>
@@ -617,9 +639,13 @@ export function CallsAssistantView({
                 </span>
               </button>
               <p className="apna-muted" style={{ fontSize: "11.5px", margin: 0, textAlign: "center" }}>
-                {hindi
-                  ? `समीक्षित टेक्स्ट Sarvam को भेजा जाएगा: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`
-                  : `Sends approved text to Sarvam: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`}
+                {isSuppressed
+                  ? hindi
+                    ? "यह संदेश गोपनीय रखा गया है।"
+                    : "This update is kept quiet for privacy."
+                  : hindi
+                    ? `समीक्षित टेक्स्ट Sarvam को भेजा जाएगा: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`
+                    : `Sends approved text to Sarvam: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`}
               </p>
             </div>
           )}
@@ -633,8 +659,18 @@ export function CallsAssistantView({
           </h2>
           {active.map((rem) => {
             const overdue = new Date(rem.dueAtIso).getTime() <= nowTick;
+            const isFocused = focusedReminder?.id === rem.id;
             return (
-              <div key={rem.id} className="apna-callout" style={{ display: "grid", gap: "8px" }}>
+              <div
+                key={rem.id}
+                className="apna-callout"
+                data-reminder-id={rem.id}
+                style={{
+                  display: "grid",
+                  gap: "8px",
+                  outline: isFocused ? "2px solid var(--accent)" : undefined,
+                }}
+              >
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: "8px" }}>
                   <strong style={{ fontSize: "14.5px" }}>{rem.contactName}</strong>
                   <span style={{ fontSize: "12px", color: overdue ? "var(--record)" : "var(--ink-muted)", fontWeight: overdue ? 700 : 500 }}>
@@ -648,7 +684,10 @@ export function CallsAssistantView({
                     type="button"
                     className="apna-btn-primary"
                     style={{ width: "auto", minHeight: "36px", padding: "0 12px", fontSize: "13px" }}
-                    onClick={() => onCompleteReminder(rem.id)}
+                    onClick={() => {
+                      onClearFocusedReminder?.();
+                      onCompleteReminder(rem.id);
+                    }}
                   >
                     <Check size={14} />
                     <span>{hindi ? "बात हो गई" : "We spoke"}</span>
@@ -850,10 +889,10 @@ export function CallsAssistantView({
           <button
             type="button"
             className="apna-btn-primary"
-            disabled={!playableText}
+            disabled={!playableText || isGeneratingCallsAudio}
             onClick={() => {
               setVoiceSheetOpen(false);
-              if (playableText && source) {
+              if (playableText && source && !isGeneratingCallsAudio) {
                 onPlaySourceText(
                   playableText,
                   source.sourceTitle,

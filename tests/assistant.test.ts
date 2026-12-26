@@ -337,4 +337,37 @@ describe("Prism decision safety overrides & reminder viewer scoping", () => {
     });
     expect(a?.scopeKey).not.toBe(b?.scopeKey);
   });
+
+  it("handles alternative times, curly apostrophes, and train conditional cleanly", () => {
+    const anchor = "2026-12-26T04:30:00.000Z";
+    const now = new Date(anchor);
+
+    for (const phrase of [
+      "I will call tomorrow at 4 pm or at 7 pm.",
+      "I will call tomorrow at 4 or 7 pm.",
+    ]) {
+      const res = parseRelativeTimeInIst(phrase, anchor, now);
+      expect(res.dueAtIso).toBeNull();
+      expect(res.needsClarification).toBe(true);
+    }
+
+    const cond = "I will call tomorrow at 7 pm if the train is on time.";
+    expect(applyPrismPolicyOverrides(baseDecision, cond, "self").proposeReminder).toBe(false);
+    expect(
+      buildLocalFollowUpFallback({
+        text: cond,
+        speakerRole: "self",
+        speakerLabel: "Rohan",
+        listenerLabel: "Dadi",
+        locale: "en-IN",
+        sourceKind: "note",
+        sourceCreatedAt: anchor,
+        now,
+      }).proposeReminder
+    ).toBe(false);
+
+    const curly = "I\u2019ll call tomorrow at 4 pm.";
+    expect(applyPrismPolicyOverrides(baseDecision, curly, "self").proposeReminder).toBe(true);
+    expect(parseRelativeTimeInIst(curly, anchor, now).dueAtIso).toBe("2026-12-27T10:30:00.000Z");
+  });
 });

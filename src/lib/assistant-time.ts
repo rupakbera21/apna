@@ -157,7 +157,7 @@ export function parseRelativeTimeInIst(
     return { dueAtIso: null, rawPhrase: null, needsClarification: true, reason: "Invalid anchor date." };
   }
 
-  const normalized = normalizeDevanagariDigits(text);
+  const normalized = normalizeDevanagariDigits(text).replace(/[\u2018\u2019]/g, "'");
   const lower = normalized.toLowerCase();
 
   // Check negation / cancellation first — never propose a reminder time
@@ -193,14 +193,21 @@ export function parseRelativeTimeInIst(
     return { dueAtIso: null, rawPhrase: null, needsClarification: true, reason: "No explicit day." };
   }
 
-  // Extract explicit clock hour — handle negated/corrected times and alternatives safely
-  let timeText = lower;
-  let hiTimeText = normalized;
+  // Strip explicitly negated clock times FIRST so "not at 4 pm but at 7 pm"
+  // is not misclassified as an alternative or resolved to 4 pm.
+  const timeText = lower.replace(
+    /\bnot\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)?\b/gi,
+    " "
+  );
+  const hiTimeText = normalized.replace(
+    /(?:सुबह|दोपहर|शाम|रात)?\s*\d{1,2}(?::\d{2})?\s*बजे\s*नहीं/g,
+    " "
+  );
 
-  // Reject alternative clock times like "at 4 pm or 7 pm" / "4 या 7 बजे"
+  // Reject alternative clock times like "4 pm or 7 pm", "4 pm or at 7 pm", "4 or 7 pm", "4 या 7 बजे"
   if (
-    /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*(?:or|\/)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(lower) ||
-    /\d{1,2}(?::\d{2})?\s*(?:बजे\s*)?(?:या|अथवा)\s*\d{1,2}(?::\d{2})?\s*बजे/.test(normalized)
+    /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)?\s*(?:or|\/)\s*(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(timeText) ||
+    /\d{1,2}(?::\d{2})?\s*(?:बजे\s*)?(?:या|अथवा)\s*\d{1,2}(?::\d{2})?\s*बजे/.test(hiTimeText)
   ) {
     return {
       dueAtIso: null,
@@ -209,16 +216,6 @@ export function parseRelativeTimeInIst(
       reason: "Multiple alternative times mentioned.",
     };
   }
-
-  // Strip explicitly negated clock times like "not at 4 pm but at 7 pm"
-  timeText = timeText.replace(
-    /\bnot\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi,
-    " "
-  );
-  hiTimeText = hiTimeText.replace(
-    /(?:सुबह|दोपहर|शाम|रात)?\s*\d{1,2}(?::\d{2})?\s*बजे\s*नहीं/g,
-    " "
-  );
 
   let hour: number | null = null;
   let minute = 0;

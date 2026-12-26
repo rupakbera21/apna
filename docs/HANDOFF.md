@@ -1,5 +1,28 @@
 # APNA — Session Handoff
 
+## Day 2.4A.2 · Calls suppression audio guard, focused reminder card & alternative-time rules · 26 December 2026 IST · feature/day2-4-family-assistant
+
+Closing regression pass on draft PR #6 (`e907bc7`). Zero paid credits spent; production, flags, Supabase, Voice Agents, `.gitignore`, and `e2e-out/` untouched.
+
+### Fixes completed
+- **Suppression audio cancel & double-tap guard (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Added owner-token `callsAudioTokenRef` + `pendingCallsAudioToken` state (independent of `activeAudioKey`) so both `Listen` buttons (main & Voice guide) stay busy during generation and release only when their own token finishes.
+  - `handleFindFollowUp` immediately invokes `onCancelCallsAudio?.()` when accepting a `suppressedForSensitivity || nextStep === "skip"` decision for the **same** `scopeKey`, preventing delayed WAV playback and pausing active Calls-only audio without disturbing unrelated Radio/Yaadein playback.
+  - Replaced the 60-character approved-text disclosure with neutral privacy copy (`"This update is kept quiet for privacy."` / `"यह संदेश गोपनीय रखा गया है।"`) after suppression.
+- **Focused reminder navigation (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Tapping Ghar's reminder row stores `focusedReminderId`, highlights that exact reminder card, and keeps the primary Call button bound to `focusedReminder.contactName` (never showing `Call Papa` when focused on Dadi's reminder).
+  - Refreshes Ghar due status via 30s interval + `focus` + `visibilitychange`.
+- **Promise & timing rules (`src/lib/assistant-selectors.ts`, `src/lib/assistant-time.ts`):**
+  - Normalized curly apostrophes (`\u2019` -> `'`), rejected `"if the train is on time"` style conditionals, stripped negated times *before* checking alternatives, and required clarification for `"4 pm or at 7 pm"` and `"4 or 7 pm"`.
+
+### Verification
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **15/15 files, 194/194 tests PASS**
+- Clean offline flag-OFF build (`247 kB` First Load JS): **PASS**
+- `day2-4-assistant.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS** including `7a` (0 playing events after delayed WAV released post-suppression), `7b` (sensitive excerpt hidden), `7c` (1 narrate request), `7d` (Remind me disabled)
+- `day2-3-yaadein.mjs` & `day2-3b-regressions.mjs` (flag-OFF): **ALL PASS**
+- Zero live provider calls made in 2.4A.2 (previous 2.4A live Prism smoke preserved below).
+
 ## Day 2.4A.1 · False-promise hardening, Calls audio cancellation, Ghar reminder binding & Dadi entry · 26 December 2026 IST · feature/day2-4-family-assistant
 
 Focused finishing pass on draft PR #6 (`3dddc11`). Zero paid credits spent; production, Vercel settings, hosted Supabase, private flags, and Voice Agents remain untouched (**OFF**).

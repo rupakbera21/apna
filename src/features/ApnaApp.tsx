@@ -133,7 +133,22 @@ export function ApnaApp() {
   >(undefined);
   const [reminders, setReminders] = useState<CallReminder[]>([]);
   const [callsHandoff, setCallsHandoff] = useState<ActiveCallsHandoff | null>(null);
-  const pendingCallsAudioRef = useRef(false);
+  const [focusedReminderId, setFocusedReminderId] = useState<string | null>(null);
+  const [pendingCallsAudioToken, setPendingCallsAudioToken] = useState<number | null>(null);
+  const callsAudioTokenRef = useRef(0);
+  const [gharNowTick, setGharNowTick] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    const refresh = () => setGharNowTick(Date.now());
+    const id = window.setInterval(refresh, 30_000);
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, []);
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
@@ -314,6 +329,9 @@ export function ApnaApp() {
     setYaadeinPreset(undefined);
     setReminders([]);
     setCallsHandoff(null);
+    setFocusedReminderId(null);
+    setPendingCallsAudioToken(null);
+    callsAudioTokenRef.current += 1;
     setDraft(null);
     setReplyParentNoteId(null);
     setCallSheetTarget(null);
@@ -1338,10 +1356,14 @@ export function ApnaApp() {
     }
     setActiveActor(actor);
     setCallsHandoff(null);
-    if (pendingCallsAudioRef.current || activeAudioKey?.startsWith("calls:")) {
+    setFocusedReminderId(null);
+    if (callsAudioTokenRef.current > 0 || activeAudioKey?.startsWith("calls:")) {
       narrationReqSeqRef.current += 1;
-      pendingCallsAudioRef.current = false;
-      clearPlayer();
+      callsAudioTokenRef.current += 1;
+      setPendingCallsAudioToken(null);
+      if (activeAudioKey?.startsWith("calls:")) {
+        clearPlayer();
+      }
     }
     setToastMsg(null);
     navigateTo(actor === "dadi" ? "dadi-home" : "ghar", "tab");
@@ -1389,6 +1411,9 @@ export function ApnaApp() {
     setYaadeinPreset(undefined);
     setReminders([]);
     setCallsHandoff(null);
+    setFocusedReminderId(null);
+    setPendingCallsAudioToken(null);
+    callsAudioTokenRef.current += 1;
     setDraft(null);
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());
@@ -1639,16 +1664,19 @@ export function ApnaApp() {
 
           <div className="apna-row-list">
             {(() => {
-              const vr = selectViewerReminders(reminders, activeActor);
+              const vr = selectViewerReminders(reminders, activeActor, new Date(gharNowTick));
               const nextRem = vr.active[0] ?? null;
               if (nextRem) {
                 const remMember = SHARMA_MEMBERS[nextRem.contactId] ?? contactAvatarMember;
-                const overdue = new Date(nextRem.dueAtIso).getTime() <= Date.now();
+                const overdue = new Date(nextRem.dueAtIso).getTime() <= gharNowTick;
                 return (
                   <button
                     type="button"
                     className="apna-person-row"
-                    onClick={() => navigateTo("calls", "forward")}
+                    onClick={() => {
+                      setFocusedReminderId(nextRem.id);
+                      navigateTo("calls", "forward");
+                    }}
                   >
                     {remMember && <FamilyAvatar member={remMember} size={50} />}
                     <div className="apna-person-body">
@@ -1998,8 +2026,7 @@ export function ApnaApp() {
 
     const isPlayingCallsAudio =
       isPlaying && Boolean(activeAudioKey?.startsWith("calls:"));
-    const isGeneratingCallsAudio =
-      isGeneratingAudio && Boolean(activeAudioKey?.startsWith("calls:"));
+    const isGeneratingCallsAudio = pendingCallsAudioToken !== null;
 
     return (
       <CallsAssistantView
@@ -2024,11 +2051,15 @@ export function ApnaApp() {
         reminders={isPrivateMode ? [] : reminders}
         isPlayingCallsAudio={isPlayingCallsAudio}
         isGeneratingCallsAudio={isGeneratingCallsAudio}
+        focusedReminderId={isPrivateMode ? null : focusedReminderId}
+        onClearFocusedReminder={() => setFocusedReminderId(null)}
         onClearHandoff={() => setCallsHandoff(null)}
         onOpenCallPreview={(name) => setCallSheetTarget(name)}
         onPlaySourceText={(text, _label, key) => {
+          if (pendingCallsAudioToken !== null) return;
           const hasDevanagari = /[\u0900-\u097F]/.test(text);
-          pendingCallsAudioRef.current = true;
+          const token = ++callsAudioTokenRef.current;
+          setPendingCallsAudioToken(token);
           void requestNarration({
             text,
             languageCode: hasDevanagari ? "hi-IN" : activeDisplayLocale,
@@ -2036,17 +2067,21 @@ export function ApnaApp() {
             sourceKey: key,
             assetKey: key,
           }).finally(() => {
-            pendingCallsAudioRef.current = false;
+            if (callsAudioTokenRef.current === token) {
+              setPendingCallsAudioToken(null);
+            }
           });
         }}
         onStopAudio={() => {
-          pendingCallsAudioRef.current = false;
+          callsAudioTokenRef.current += 1;
+          setPendingCallsAudioToken(null);
           clearPlayer();
         }}
         onCancelCallsAudio={() => {
-          if (pendingCallsAudioRef.current || activeAudioKey?.startsWith("calls:")) {
+          if (pendingCallsAudioToken !== null || activeAudioKey?.startsWith("calls:")) {
             narrationReqSeqRef.current += 1;
-            pendingCallsAudioRef.current = false;
+            callsAudioTokenRef.current += 1;
+            setPendingCallsAudioToken(null);
             setIsGeneratingAudio(false);
             if (activeAudioKey?.startsWith("calls:")) {
               clearPlayer();

@@ -1,5 +1,90 @@
 # APNA — Session Handoff
 
+## Day 2.4B.2 · Remote-close teardown, pre-acquired mic, empty draft picker & focus restore · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Review follow-up on draft PR #7 (`5d81358`). Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### Before → After Fixes
+- **Remote socket close `1011` left mic live + 100 ms interval leak (`src/lib/voice-agent-client.ts`, `scripts/strip-sdk-logs-loader.cjs`, `src/features/VoiceGuideSheet.tsx`):**
+  - *Before:* Closing remotely with code `1011` (no `interaction_end`) left mic live and leaked the SDK's bare 100 ms `flushSendQueue` interval.
+  - *After:* Replaced async handle creation with synchronous `createVoiceAgentSession` controller; subscribed to `agent.waitForDisconnect()` right after `start()` for immediate teardown and localized `"disconnected"` state (well before 15s idle timeout); transformed bare `setInterval(() => this.flushSendQueue(), 100)` into a self-clearing `_apnaFlushInterval`.
+- **`NotAllowedError` retried 3× with open socket (`src/lib/voice-agent-client.ts`):**
+  - *Before:* SDK constraint fallback retried `getUserMedia` 3× with an open socket and page error.
+  - *After:* Pre-acquires **one** `MediaStream` *before* minting any session or opening a socket; `NotAllowedError` / `SecurityError` is immediately terminal (`1` call, `0` sockets, `0` page errors).
+- **Unnamed/ambiguous reminder defaulted to Dadi (`src/features/CallsAssistantView.tsx`):**
+  - Separated voice draft mode (`proposalMode`) from ordinary source reminders. Missing/ambiguous contact renders an accessible non-self `<select>` and keeps `Confirm reminder` **disabled** until explicitly chosen. Prism promise banner passes `source.contactId` explicitly.
+- **`OPEN_CONVERSATION` focus lost on dismissal (`src/features/CallsAssistantView.tsx`):**
+  - Deferred focus/scroll via `window.setTimeout(..., 0)` so it runs *after* `BottomSheet` cleanup restores `prevActive`, leaving `document.activeElement` on `DIV.apna-empty-card`.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 201/201 tests PASS**
+- Clean offline flag-OFF build (`252 kB` First Load JS): **PASS**
+- `day2-4b-voice-agents.mjs` (**2/2 sequential runs** on real bundled SDK + fake WebSocket + fake media): **ALL PASS** (`6a/6b/6c` zero console canaries, `7` late mic `total=1, live=0`, `8` remote `1011` `total=1, live=0`, `9a` `gumCalls=1`, `9b` `wsCount=0`, `10` unnamed reminder disabled, `11` focus on `DIV.apna-empty-card`, `12` `0` page errors)
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Isolated offline flag-ON build & private regressions (`day2-2g-receiver.mjs`, `day2-2h-regressions.mjs`): verified in current session
+- Live Samvaad verification remains **pending** for the owner.
+
+## Day 2.4B.1 · Late-mic teardown, SDK transcript log sanitization & exact action routing · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Review fixes on draft PR #7 (`4c8eff0`). Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### Before → After Fixes
+- **Late `getUserMedia` mic leak (`src/lib/voice-agent-client.ts`, `src/features/VoiceGuideSheet.tsx`):**
+  - *Before:* Stopping while `getUserMedia` was pending left a live `MediaStreamTrack` open after resolution.
+  - *After:* Wrapped `BrowserAudioInterface` per session to cancel synchronously, track every returned `MediaStream`, stop every track immediately on late grant or failure, guard `Listening`/`Mute` until capture is ready, add explicit `stopping` state, and bind `visibilitychange` + `pagehide` teardown.
+- **SDK transcript console leakage (`scripts/strip-sdk-logs-loader.cjs`, `next.config.ts`):**
+  - *Before:* `dist/utils/message.js` logged `"[SDK] Full message:"` + JSON for `server.event.transcription` (leaking user and bot transcripts).
+  - *After:* Extended webpack loader strictly to `socket-manager.js`, `voice-agent.js`, `message.js`, and `audio-queue.js`, stripping signed URL, WS URL, request URL, full message JSON, unknown type, and raw error logs. Verified against the real compiled SDK bundle with `CANARY_SOCKET_7`, `CANARY_USER_OPEN_MEM`, and `CANARY_BOT_REPLY_9`.
+- **Exact `PLAY_UPDATE` identity (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Added `onPlayAuthorUpdate(authorId)` resolving strictly from `visibleNotes(notes, activeActor)` authored by `proposal.contactId`; returns `false` with an honest localized notice and zero `/api/narrate` calls when no eligible update exists.
+- **Exact `DRAFT_REMINDER` recipient (`src/features/CallsAssistantView.tsx`):**
+  - Threaded `draftContactId` into `openReminderSheet`, reminder summary (`Reminder for: Papa`), and confirmation without substituting Dadi or fabricating a source note.
+- **`OPEN_CONVERSATION` dispatch (`src/features/CallsAssistantView.tsx`):**
+  - Wired `OPEN_CONVERSATION` to scroll & focus the current visible `Adhuri baat` card via `conversationCardRef`.
+- **Capability gate (`src/lib/server/sarvam/voice-agent-config.ts`, `voice-runtime/.../route.ts`):**
+  - Fails closed on **both** `VERCEL_ENV === "production"` and `VERCEL_ENV === "preview"`; allows only explicitly opted-in loopback (`127.0.0.1` / `localhost` / `::1`) QA. Rejects non-numeric `version` query parameters.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 201/201 tests PASS**
+- Clean offline flag-OFF build (`252 kB` First Load JS): **PASS**
+- `day2-4b-voice-agents.mjs` (real bundled SDK + fake WebSocket + delayed `getUserMedia`): **ALL PASS** (`6a/6b/6c` zero console canaries, `7` zero live mic tracks after Stop + late `getUserMedia`)
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Isolated offline flag-ON build (voice OFF) & private regressions (`day2-2g-receiver.mjs`, `day2-2h-regressions.mjs`): verified in current session
+- Live Samvaad verification remains **pending** for the owner.
+
+## Day 2.4B · Sarvam Voice Agents (Samvaad) safe integration · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Implemented on `feature/day2-4b-voice-agents` from `origin/main` (`286bbba`, PR #6 merged). Production, Vercel settings, hosted Supabase, private flags, and Voice Agents remain **OFF** (zero paid API calls made).
+
+### Architecture & Fixes
+- **Pinned browser SDK (`package.json`, `package-lock.json`):** Installed exact `@sarvam/voice-agents-sdk@0.0.42`, imported lazily from `@sarvam/voice-agents-sdk/browser` only when starting a session (`/` First Load JS: `251 kB`, **+4 kB** over `247 kB` Day 2.4 baseline).
+- **SDK log sanitization (`scripts/strip-sdk-logs-loader.cjs`, `next.config.ts`):** Narrow webpack loader scoped strictly to `@sarvam/voice-agents-sdk/dist/modules/socket-manager.js` removing `signedUrl`, `wsUrl`, `requestUrl`, raw `message`, and raw WS error `console.*` logs without patching `node_modules` or overriding global `console`.
+- **Fail-closed server boundary (`src/lib/server/sarvam/voice-agent-config.ts`, `src/app/api/assistant/voice-session/route.ts`, `src/app/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url/route.ts`):**
+  - `POST /api/assistant/voice-session` repurposed as a **readiness-only** check returning `{ enabled: boolean }` with zero upstream fetch, zero mic access, and zero spend.
+  - Exact single-route `GET /api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url` proxy uses `https://apps.sarvam.ai/api/app-runtime/orgs/{org}/workspaces/{workspace}/apps/{app}/url?interaction_type=call` with server-only `X-API-Key`, requires `X-APNA-Voice-Request: 1`, strict same-origin + Fetch Metadata checks, query allowlist, rejects non-empty inbound `X-API-Key`, rejects redirects, validates `wss://*.sarvam.ai` + `reference_id`, returns only `{ url, reference_id }` with `private, no-store`.
+  - Fails closed when disabled, missing any dedicated env var, using regular `SARVAM_API_KEY`, private flags ON, or `VERCEL_ENV === "production"`.
+- **Deterministic intent resolver & UI (`src/lib/voice-intent.ts`, `src/lib/voice-agent-client.ts`, `src/features/VoiceGuideSheet.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Allowlisted 4 actions: `OPEN_MEMORIES`, `PLAY_UPDATE`, `OPEN_CONVERSATION`, `DRAFT_REMINDER` (plus `STOP` / `CLARIFY` / `NONE`).
+  - Supports Hindi, Devanagari digits, Hinglish, and English; rejects bare `"yes"`/`"हाँ"`, negation, stop, tentative, conditional, and multi-intent utterances.
+  - Explicit consent disclosure before `Start voice / बोलना शुरू करें`; 15s idle / 45s max cap; idempotent teardown on stop, close, hide, or unmount.
+  - Cancels pending/active Calls audio immediately before starting a voice session.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 201/201 tests PASS** (includes `tests/voice-agents.test.ts`: config fail-closed, proxy security, SDK log stripper canary, and intent resolver)
+- Clean offline flag-OFF build (`251 kB` First Load JS): **PASS**
+- `day2-4b-voice-agents.mjs`: **ALL PASS** (0 runtime calls on load/open, 1 readiness check, no overflow at 390px/320px, `Open Yaadein` shortcut, 0 `/api/family` calls)
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Private flag-ON build & regressions (`day2-2g-receiver.mjs`, `day2-2h-regressions.mjs`): verified in current session
+
+### Live Verification Status & Rollback
+- **Status:** **Implementation ready, live proof pending.** Owner has not yet configured dedicated Samvaad credentials in local/protected Preview.
+- **Env var names (empty placeholders in `.env.example`):** `APNA_VOICE_AGENT_ENABLED`, `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, `SARVAM_VOICE_APP_ID`, optional `SARVAM_VOICE_AGENT_VERSION`.
+- **Manual live smoke (after owner opts in):** Set those vars on loopback or protected Preview only, open `Calls → Voice guide`, tap `Start voice`, say `"मेरी यादें खोलो"`, verify audible reply, `Finish & review`, tap `Open memories`, and verify mic indicator clears.
+- **Rollback:** Set `APNA_VOICE_AGENT_ENABLED=false` and restart/redeploy.
+
 ## Day 2.4A.2 · Calls suppression audio guard, focused reminder card & alternative-time rules · 26 December 2026 IST · feature/day2-4-family-assistant
 
 Closing regression pass on draft PR #6 (`e907bc7`). Zero paid credits spent; production, flags, Supabase, Voice Agents, `.gitignore`, and `e2e-out/` untouched.

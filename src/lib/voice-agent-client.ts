@@ -1,0 +1,385 @@
+"use client";
+
+export const VOICE_RUNTIME_HEADER_NAME = "X-APNA-Voice-Request";
+export const VOICE_RUNTIME_HEADER_VALUE = "1";
+export const VOICE_IDLE_TIMEOUT_MS = 15_000;
+export const VOICE_MAX_SESSION_MS = 45_000;
+export const VOICE_CONNECT_TIMEOUT_SECONDS = 10;
+
+export type VoiceSessionStatus =
+  | "idle"
+  | "connecting"
+  | "listening"
+  | "responding"
+  | "muted"
+  | "stopping"
+  | "review"
+  | "error";
+
+export type VoiceErrorCode =
+  | "mic-denied"
+  | "offline"
+  | "unsupported"
+  | "timeout"
+  | "disconnected"
+  | "connect-failed";
+
+export interface VoiceTranscriptEvent {
+  role: "user" | "agent";
+  content: string;
+}
+
+export interface VoiceClientHandle {
+  stop: () => Promise<void>;
+  setMuted: (muted: boolean) => void;
+}
+
+interface StartVoiceOptions {
+  onStatus: (status: VoiceSessionStatus) => void;
+  onTranscript: (ev: VoiceTranscriptEvent) => void;
+  onError: (code: VoiceErrorCode) => void;
+  onEnd: () => void;
+  isCurrent: () => boolean;
+}
+
+export function isVoiceBrowserSupported(): boolean {
+  if (typeof window === "undefined") return false;
+  return Boolean(
+    window.isSecureContext &&
+      Boolean(navigator?.mediaDevices?.getUserMedia) &&
+      typeof WebSocket !== "undefined" &&
+      (window.AudioContext || (window as unknown as { webkitAudioContext?: unknown }).webkitAudioContext)
+  );
+}
+
+function stopStreamTracks(stream: MediaStream | null | undefined) {
+  if (!stream) return;
+  try {
+    for (const track of stream.getTracks()) {
+      try {
+        track.stop();
+      } catch {
+        // Ignore individual track stop errors
+      }
+    }
+  } catch {
+    // Ignore
+  }
+}
+
+function isTerminalMicError(err: unknown): boolean {
+  if (!err || typeof err !== "object") return false;
+  const name = (err as { name?: string }).name ?? "";
+  return name === "NotAllowedError" || name === "PermissionDeniedError" || name === "SecurityError";
+}
+
+/**
+ * Synchronously creates a cancellable Voice Agent session controller BEFORE
+ * any dynamic import, signing fetch, or microphone permission prompt awaits.
+ *
+ * Guarantees:
+ * - Pre-acquires ONE MediaStream before opening a WebSocket (so denial never
+ *   opens a socket, retries 3×, or leaks a page error).
+ * - Immediately stops late MediaStreamTracks if Stop fires during getUserMedia.
+ * - Subscribes to `waitForDisconnect()` so remote socket close (e.g. 1011)
+ *   tears down the mic immediately without waiting for the 15s idle timeout.
+ * - Clears the SDK's `_apnaFlushInterval` on stop/disconnect.
+ */
+export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHandle {
+  let cancelled = false;
+  let captureReady = false;
+  let transportConnected = false;
+  let stopped = false;
+  let stopPromise: Promise<void> | null = null;
+  let idleTimer: ReturnType<typeof setTimeout> | null = null;
+  let maxTimer: ReturnType<typeof setTimeout> | null = null;
+  let preAcquiredStream: MediaStream | null = null;
+  let activeAgent: {
+    stop: () => Promise<void>;
+    mute: () => void;
+    unmute: () => void;
+    _apnaFlushInterval?: ReturnType<typeof setInterval> | null;
+  } | null = null;
+  const trackedStreams = new Set<MediaStream>();
+
+  const clearTimers = () => {
+    if (idleTimer) {
+      clearTimeout(idleTimer);
+      idleTimer = null;
+    }
+    if (maxTimer) {
+      clearTimeout(maxTimer);
+      maxTimer = null;
+    }
+    if (activeAgent?._apnaFlushInterval) {
+      clearInterval(activeAgent._apnaFlushInterval);
+      activeAgent._apnaFlushInterval = null;
+    }
+  };
+
+  const stopAllStreams = () => {
+    stopStreamTracks(preAcquiredStream);
+    preAcquiredStream = null;
+    for (const stream of trackedStreams) {
+      stopStreamTracks(stream);
+    }
+    trackedStreams.clear();
+  };
+
+  const cleanup = (): Promise<void> => {
+    cancelled = true;
+    captureReady = false;
+    transportConnected = false;
+    clearTimers();
+    stopAllStreams();
+    if (stopPromise) return stopPromise;
+    stopped = true;
+    stopPromise = (async () => {
+      try {
+        if (activeAgent) {
+          await activeAgent.stop();
+        }
+      } catch {
+        // Idempotent cleanup — ignore partial teardown errors
+      } finally {
+        clearTimers();
+        stopAllStreams();
+      }
+    })();
+    return stopPromise;
+  };
+
+  const handle: VoiceClientHandle = {
+    stop: cleanup,
+    setMuted: (muted: boolean) => {
+      if (stopped || cancelled || !captureReady || !activeAgent) return;
+      if (muted) {
+        activeAgent.mute();
+        opts.onStatus("muted");
+      } else {
+        activeAgent.unmute();
+        opts.onStatus("listening");
+      }
+    },
+  };
+
+  void (async () => {
+    if (!navigator.onLine) {
+      await cleanup();
+      if (opts.isCurrent()) opts.onError("offline");
+      return;
+    }
+    if (!isVoiceBrowserSupported()) {
+      await cleanup();
+      if (opts.isCurrent()) opts.onError("unsupported");
+      return;
+    }
+
+    opts.onStatus("connecting");
+
+    // 1. Pre-acquire ONE microphone stream BEFORE minting any session or opening a socket.
+    //    NotAllowedError / SecurityError is immediately terminal (zero retries, zero sockets).
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true,
+        },
+      });
+      trackedStreams.add(stream);
+      if (cancelled || !opts.isCurrent()) {
+        stopStreamTracks(stream);
+        trackedStreams.delete(stream);
+        await cleanup();
+        return;
+      }
+      preAcquiredStream = stream;
+    } catch (err) {
+      const wasCancelled = cancelled;
+      await cleanup();
+      if (!wasCancelled && opts.isCurrent()) {
+        opts.onError(isTerminalMicError(err) ? "mic-denied" : "connect-failed");
+      }
+      return;
+    }
+
+    // 2. Lazily import the browser SDK AFTER mic is granted and still active.
+    let sdk: typeof import("@sarvam/voice-agents-sdk/browser");
+    try {
+      sdk = await import("@sarvam/voice-agents-sdk/browser");
+    } catch {
+      const wasCancelled = cancelled;
+      await cleanup();
+      if (!wasCancelled && opts.isCurrent()) opts.onError("connect-failed");
+      return;
+    }
+    if (cancelled || !opts.isCurrent()) {
+      await cleanup();
+      return;
+    }
+
+    const audioInterface = new sdk.BrowserAudioInterface();
+    const internal = audioInterface as unknown as {
+      mediaStream?: MediaStream;
+      getMicStreamWithFallback: () => Promise<MediaStream>;
+      start: (cb: (data: Uint8Array) => void) => Promise<void>;
+      stop: () => Promise<void>;
+    };
+
+    internal.getMicStreamWithFallback = async () => {
+      if (cancelled || !opts.isCurrent() || !preAcquiredStream) {
+        throw new Error("Voice session cancelled before audio start");
+      }
+      return preAcquiredStream;
+    };
+
+    const origStart = internal.start.bind(audioInterface);
+    internal.start = async (cb: (data: Uint8Array) => void) => {
+      if (cancelled || !opts.isCurrent()) {
+        throw new Error("Voice session cancelled");
+      }
+      const guardedCb = (data: Uint8Array) => {
+        if (cancelled || stopped || !opts.isCurrent()) return;
+        cb(data);
+      };
+      try {
+        await origStart(guardedCb);
+        if (cancelled || !opts.isCurrent()) {
+          stopStreamTracks(internal.mediaStream);
+          stopAllStreams();
+          throw new Error("Voice session cancelled after audio init");
+        }
+        captureReady = true;
+        if (transportConnected && opts.isCurrent()) {
+          opts.onStatus("listening");
+        }
+      } catch (err) {
+        captureReady = false;
+        stopStreamTracks(internal.mediaStream);
+        stopAllStreams();
+        throw err;
+      }
+    };
+
+    const origStop = internal.stop.bind(audioInterface);
+    internal.stop = async () => {
+      captureReady = false;
+      stopStreamTracks(internal.mediaStream);
+      stopAllStreams();
+      try {
+        await origStop();
+      } finally {
+        stopStreamTracks(internal.mediaStream);
+        stopAllStreams();
+      }
+    };
+
+    const agent = new sdk.ConversationAgent({
+      apiKey: "",
+      baseUrl: `${window.location.origin}/api/assistant/voice-runtime/`,
+      customHeaders: {
+        [VOICE_RUNTIME_HEADER_NAME]: VOICE_RUNTIME_HEADER_VALUE,
+      },
+      config: {
+        org_id: "apna",
+        workspace_id: "demo",
+        app_id: "guide",
+        user_identifier: crypto.randomUUID(),
+        user_identifier_type: "custom",
+        interaction_type: sdk.InteractionType.CALL,
+        input_sample_rate: 16000,
+        output_sample_rate: 16000,
+      },
+      audioInterface,
+      stateCallback: (state: string) => {
+        if (stopped || cancelled || !opts.isCurrent()) return;
+        if (state === sdk.AgentState.LISTENING) {
+          if (transportConnected && captureReady) opts.onStatus("listening");
+          else opts.onStatus("connecting");
+        } else if (state === sdk.AgentState.SPEAKING) {
+          opts.onStatus("responding");
+        } else if (state === sdk.AgentState.CONNECTING) {
+          opts.onStatus("connecting");
+        }
+      },
+      transcriptCallback: async (msg: { role: string; content: string }) => {
+        if (stopped || cancelled || !opts.isCurrent() || !msg?.content?.trim()) return;
+        if (idleTimer) clearTimeout(idleTimer);
+        idleTimer = setTimeout(() => {
+          if (!stopped && !cancelled && opts.isCurrent()) {
+            void cleanup();
+            opts.onEnd();
+          }
+        }, VOICE_IDLE_TIMEOUT_MS);
+        opts.onTranscript({
+          role: msg.role === "user" ? "user" : "agent",
+          content: msg.content.trim().slice(0, 240),
+        });
+      },
+      endCallback: async () => {
+        if (stopped) return;
+        await cleanup();
+        if (opts.isCurrent()) opts.onEnd();
+      },
+    });
+
+    activeAgent = agent as unknown as typeof activeAgent;
+
+    maxTimer = setTimeout(() => {
+      if (!stopped && !cancelled && opts.isCurrent()) {
+        void cleanup();
+        opts.onError("timeout");
+      }
+    }, VOICE_MAX_SESSION_MS);
+
+    idleTimer = setTimeout(() => {
+      if (!stopped && !cancelled && opts.isCurrent()) {
+        void cleanup();
+        opts.onEnd();
+      }
+    }, VOICE_IDLE_TIMEOUT_MS);
+
+    try {
+      await agent.start();
+      if (stopped || cancelled || !opts.isCurrent()) {
+        await cleanup();
+        return;
+      }
+
+      // Immediately watch for remote socket close (even code 1011 with no interaction_end!)
+      void agent
+        .waitForDisconnect()
+        .then(async () => {
+          if (stopped || cancelled) return;
+          await cleanup();
+          if (opts.isCurrent()) opts.onError("disconnected");
+        })
+        .catch(async () => {
+          if (stopped || cancelled) return;
+          await cleanup();
+          if (opts.isCurrent()) opts.onError("disconnected");
+        });
+
+      const connected = await agent.waitForConnect(VOICE_CONNECT_TIMEOUT_SECONDS);
+      if (!connected || stopped || cancelled || !opts.isCurrent()) {
+        const wasCancelled = cancelled;
+        await cleanup();
+        if (!wasCancelled && opts.isCurrent()) opts.onError("timeout");
+        return;
+      }
+      transportConnected = true;
+      if (captureReady && opts.isCurrent()) {
+        opts.onStatus("listening");
+      }
+    } catch (err) {
+      const wasCancelled = cancelled;
+      await cleanup();
+      if (!wasCancelled && opts.isCurrent()) {
+        opts.onError(isTerminalMicError(err) ? "mic-denied" : "connect-failed");
+      }
+    }
+  })();
+
+  return handle;
+}

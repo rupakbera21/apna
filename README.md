@@ -96,6 +96,7 @@ Open http://localhost:3000.
 | **Sarvam 105B** | `sarvam-105b` | Grounded radio summary (`/api/edition`) |
 | **Bulbul** | `bulbul:v4-flash` | Spoken WAV narration (`/api/narrate`) |
 | **Prism** | `sarvam-prism` | Follow-up intent & sensitivity decision (`/api/assistant/follow-up`) |
+| **Voice Agents** | `@sarvam/voice-agents-sdk@0.0.42` | Optional Voice guide proxy *(live proof pending; off by default)* |
 
 ---
 

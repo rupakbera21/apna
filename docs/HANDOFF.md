@@ -1,5 +1,23 @@
 # APNA — Session Handoff
 
+## Day 2.3D · Mid-story Retry & one-tap single-part replay · 26 December 2026 IST · feature/day2-3-yaadein
+
+Tiny follow-up on draft PR #5 (`99926e8`). Production, Vercel settings, hosted SQL, and private mode remain untouched (OFF).
+
+### Fixes completed
+- **Mid-story retry (`src/features/ApnaApp.tsx`):** Removed default `= 0` from `chunkIndex` destructuring in `requestNarration` so `chunkIndex === undefined` matches `failedNarrationChunkRef` (scoped strictly to `assetKey`, `sourceKey`, and `languageCode`). Also cleared stale queue/retry state on `onPlayOriginal`.
+- **One-tap single-part cached replay (`src/features/ApnaApp.tsx`):** Inside the `cachedUrl` branch of `requestNarration`, if the shared `<audio>` element already has `cachedUrl` loaded, reset `currentTime = 0` and call `el.play()` directly instead of relying on the URL-change effect.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 175/175 tests**)
+- `git diff --check`: PASS
+- Clean flag-OFF (`236 kB` first load JS) and flag-ON builds both PASS
+- `node tests/e2e/day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`, real `<audio>` `playing`/`ended` listeners): **ALL PASS** (`single-part-replay` fired 2nd `ended` on same cached clip with 0 extra `/api/narrate` calls; `mid-story-retry` fired exactly 1 `playing` event after retry — chunk 2 only, zero cached chunk 1 replay; `1501-chars`, `4000-chars`, `retry-after-503`, `replace-and-clear`, `hindi-on-english-ui`, `reset-clears-yaadein`)
+- `node tests/e2e/day2-3-yaadein.mjs`: **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified after flag-ON build
+
 ## Day 2.3C · Sample reset, 4,000-char multi-line recipe packing, replay/mid-story retry & source language detection · 26 December 2026 IST · feature/day2-3-yaadein
 
 Follow-up fixes for draft PR #5 (`96ab724`). Production, Vercel settings, hosted SQL, and private mode remain untouched (OFF).

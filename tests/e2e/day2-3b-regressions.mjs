@@ -112,12 +112,78 @@ async function testLongNarration(browser, targetLen, label) {
   await context.close();
 }
 
+async function testSinglePartReplay(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+
+  let narrateCalls = 0;
+  await page.addInitScript(() => {
+    window.__apnaAudioEvents = [];
+    document.addEventListener("playing", (e) => {
+      if (e.target && e.target.tagName === "AUDIO") {
+        window.__apnaAudioEvents.push({ type: "playing", src: e.target.currentSrc || e.target.src });
+      }
+    }, true);
+    document.addEventListener("ended", (e) => {
+      if (e.target && e.target.tagName === "AUDIO") {
+        window.__apnaAudioEvents.push({ type: "ended", src: e.target.currentSrc || e.target.src });
+      }
+    }, true);
+  });
+
+  await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
+  await page.route("**/api/narrate", async (r) => {
+    narrateCalls += 1;
+    await r.fulfill({
+      json: { audioBase64: SHORT_WAV_B64, mimeType: "audio/wav", modelId: "bulbul:v4-flash" },
+    });
+  });
+
+  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
+  await page.getByRole("button", { name: "Yaadein" }).click();
+  await page.getByRole("button", { name: "Add a memory" }).click();
+  await page.getByRole("button", { name: /Voice story/i }).click();
+  await page.getByLabel("Title").fill("Trip story");
+  await page.locator("textarea").fill("We took a trip today.");
+  await page.getByRole("button", { name: "Save to Yaadein" }).click();
+  await page.getByRole("heading", { name: "Trip story" }).waitFor({ state: "visible" });
+
+  // First playback
+  await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.waitForFunction(() => (window.__apnaAudioEvents || []).filter((e) => e.type === "ended").length >= 1, { timeout: 6000 });
+  assert(narrateCalls === 1, "single-part-replay: first listen called /api/narrate once");
+
+  // One-tap cached replay
+  await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.waitForFunction(() => (window.__apnaAudioEvents || []).filter((e) => e.type === "ended").length >= 2, { timeout: 6000 });
+  const events = await page.evaluate(() => window.__apnaAudioEvents);
+  const endedSrcs = events.filter((e) => e.type === "ended").map((e) => e.src);
+  assert(endedSrcs.length === 2 && endedSrcs[0] === endedSrcs[1], "single-part-replay: second ended event fired on same cached clip");
+  assert(narrateCalls === 1, "single-part-replay: zero extra /api/narrate calls on cached replay");
+  await context.close();
+}
+
 async function testMidStoryRetry(browser) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
 
   const narrateCalls = [];
   let failedChunk2Once = false;
+
+  await page.addInitScript(() => {
+    window.__apnaAudioEvents = [];
+    document.addEventListener("playing", (e) => {
+      if (e.target && e.target.tagName === "AUDIO") {
+        window.__apnaAudioEvents.push({ type: "playing", src: e.target.currentSrc || e.target.src });
+      }
+    }, true);
+    document.addEventListener("ended", (e) => {
+      if (e.target && e.target.tagName === "AUDIO") {
+        window.__apnaAudioEvents.push({ type: "ended", src: e.target.currentSrc || e.target.src });
+      }
+    }, true);
+  });
 
   await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
   await page.route("**/api/narrate", async (r) => {
@@ -147,16 +213,31 @@ async function testMidStoryRetry(browser) {
 
   await page.getByRole("button", { name: /Listen in English/i }).click();
   await page.getByText(/couldn't prepare the audio/i).waitFor({ state: "visible", timeout: 8000 });
+  const eventsBeforeRetry = await page.evaluate(() => window.__apnaAudioEvents.length);
   const beforeRetryCount = narrateCalls.length;
   assert(failedChunk2Once, "mid-story-retry: chunk 2 failed once with 503");
 
   const retryResp = page.waitForResponse((res) => res.url().includes("/api/narrate"));
   await page.getByRole("button", { name: /Listen in English/i }).click();
   await retryResp;
+  await page.waitForFunction(
+    (minLen) => (window.__apnaAudioEvents || []).filter((e) => e.type === "ended").length >= minLen,
+    2,
+    { timeout: 6000 }
+  );
+  const eventsAfterRetry = await page.evaluate(
+    (start) => window.__apnaAudioEvents.slice(start),
+    eventsBeforeRetry
+  );
+  const playingAfterRetry = eventsAfterRetry.filter((e) => e.type === "playing").length;
 
   assert(
     narrateCalls.length === beforeRetryCount + 1 && narrateCalls[narrateCalls.length - 1].includes("FINAL-PART"),
     "mid-story-retry: resumed directly at failed chunk 2 without re-requesting chunk 1"
+  );
+  assert(
+    playingAfterRetry === 1,
+    `mid-story-retry: exactly 1 playing event after retry (chunk 2 only, no cached chunk 1 replay; got ${playingAfterRetry})`
   );
   await context.close();
 }
@@ -318,13 +399,14 @@ async function run() {
     ...(CHROME_PATH ? { executablePath: CHROME_PATH } : {}),
   });
   try {
+    await testSinglePartReplay(browser);
     await testLongNarration(browser, 1501, "1501-chars");
     await testLongNarration(browser, 4000, "4000-chars");
     await testMidStoryRetry(browser);
     await testRetryAfter503(browser);
     await testReplaceAndClear(browser);
     await testResetAndHindiDetection(browser);
-    console.log("\n=== ALL DAY 2.3B/2.3C PLAYWRIGHT REGRESSIONS PASSED ===");
+    console.log("\n=== ALL DAY 2.3B/2.3C/2.3D PLAYWRIGHT REGRESSIONS PASSED ===");
   } finally {
     await browser.close();
   }

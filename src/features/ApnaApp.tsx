@@ -361,13 +361,14 @@ export function ApnaApp() {
         isMixedSource,
         sourceKey,
         assetKey,
-        chunkIndex = 0,
+        chunkIndex,
         chunksOverride,
       } = options;
       const targetKey = assetKey ?? sourceKey;
       const pendingRetry =
         chunkIndex === undefined &&
         failedNarrationChunkRef.current?.assetKey === targetKey &&
+        failedNarrationChunkRef.current.sourceKey === sourceKey &&
         failedNarrationChunkRef.current.languageCode === languageCode
           ? failedNarrationChunkRef.current
           : null;
@@ -398,7 +399,6 @@ export function ApnaApp() {
       const cachedUrl = narrationCacheRef.current.get(cacheKey);
       if (cachedUrl) {
         failedNarrationChunkRef.current = null;
-        autoplayRef.current = cachedUrl;
         setOverrideAudioUrl(null);
         setActiveAudioKey(targetKey);
         setNarrationAudioUrl(cachedUrl);
@@ -408,6 +408,14 @@ export function ApnaApp() {
         setCurrentTime(0);
         setNarrationError(null);
         setAnnouncement("Radio audio ready to play.");
+        const el = sharedAudioRef.current;
+        if (el && (el.src === cachedUrl || el.currentSrc === cachedUrl)) {
+          autoplayRef.current = null;
+          el.currentTime = 0;
+          void el.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        } else {
+          autoplayRef.current = cachedUrl;
+        }
         return;
       }
 
@@ -2284,6 +2292,8 @@ export function ApnaApp() {
               }}
               onPlayOriginal={(origUrl, assetKey) => {
                 narrationReqSeqRef.current += 1;
+                narrationQueueRef.current = null;
+                failedNarrationChunkRef.current = null;
                 setIsGeneratingAudio(false);
                 setNarrationError(null);
                 setIsCompleted(false);

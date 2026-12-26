@@ -19,7 +19,9 @@ export function prepareSpeechText(raw: string): string {
     .replace(/\s+([,।.?!;:])/g, "$1")
     // Collapse accidental duplicate punctuation while keeping single marks intact
     .replace(/([।.?!,])\1+/g, "$1")
-    // Ensure a readable space after sentence-ending punctuation followed by a letter/Devanagari char
-    .replace(/([।.?!])([^\s"'”’)\]])/gu, "$1 $2")
+    // Pause between run-on sentences without splitting decimals, initials,
+    // times, or domains such as "example.com".
+    .replace(/([।?!])(?=[\p{L}\p{N}])/gu, "$1 ")
+    .replace(/([\p{Ll}\p{N}\u0904-\u0963])\.(?=[\p{Lu}\u0904-\u0963])/gu, "$1. ")
     .trim();
 }

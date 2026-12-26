@@ -1,12 +1,15 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pause, Play, RefreshCw, Send, Users } from "lucide-react";
+import { ArrowLeft, Pause, Play, RefreshCw, Send, Sparkles, Users } from "lucide-react";
 import type { ActorId, FamilyMember } from "@/lib/contracts";
 import { SHARMA_MEMBERS, formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
+import { hasUncertainty, reviewableEnding } from "@/lib/transcript-review";
+import { refineClipWithDictate } from "@/lib/transcription";
+import { recipientAfterRefinement, refinementDiff } from "@/lib/refinement";
 import { suggestedRecipient } from "@/lib/selection";
 import type { DraftCapture } from "./RecordView";
 
@@ -34,12 +37,25 @@ export function ReviewView({
   const hindi = member.locale === "hi-IN";
   const [edited, setEdited] = useState<string | null>(null);
   const text = edited ?? draft.transcript;
-  const [choice, setChoice] = useState<ActorId | undefined>();
-  const recipient = replyTo ?? choice ?? suggestedRecipient(text, member.id);
+  const [choice, setChoice] = useState<ActorId | null | undefined>();
+  // undefined allows the initial suggestion. null explicitly requires a choice.
+  const recipient = replyTo ?? (choice === undefined ? suggestedRecipient(text, member.id) : choice);
   const locked = retrying;
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-
+  const dictateAbortRef = useRef<AbortController | null>(null);
+  const [trimmed, setTrimmed] = useState(false);
+  const [playFailed, setPlayFailed] = useState(false);
+  const [refining, setRefining] = useState(false);
+  const [refinedText, setRefinedText] = useState<string | null>(null);
+  const [refineError, setRefineError] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [beforeRefine, setBeforeRefine] = useState<{
+    text: string;
+    choice: ActorId | null | undefined;
+    trimmed: boolean;
+  } | null>(null);
+  const diff = comparing && refinedText ? refinementDiff(text, refinedText) : null;
 
   useEffect(() => {
     const audioEl = audioRef.current;
@@ -47,31 +63,65 @@ export function ReviewView({
       if (audioEl) {
         audioEl.pause();
       }
+      dictateAbortRef.current?.abort();
     };
   }, []);
+
+  const handleRefineTranscript = async () => {
+    if (!draft.blob || dictateAbortRef.current || locked) return;
+    // Reuse cached refined text without repeating the API call.
+    if (refinedText) {
+      setComparing(true);
+      return;
+    }
+    const controller = new AbortController();
+    dictateAbortRef.current = controller;
+    setRefining(true);
+    setRefineError(null);
+    const names = Object.values(SHARMA_MEMBERS).flatMap((m) => [m.name, m.hindiName]);
+    const result = await refineClipWithDictate(
+      draft.blob,
+      draft.languageCode,
+      controller.signal,
+      names
+    );
+    if (controller.signal.aborted) return;
+    dictateAbortRef.current = null;
+    setRefining(false);
+    if (result.error || !result.text) {
+      setRefineError(
+        result.error ??
+          (hindi ? "पाठ साफ़ नहीं हो पाया। फिर कोशिश करें।" : "Couldn’t refine the transcript. Try again.")
+      );
+      return;
+    }
+    setRefinedText(result.text);
+    setComparing(true);
+  };
 
   const isEdited =
     Boolean(draft.originalTranscript) &&
     text.trim() !== draft.originalTranscript.trim();
-  const hasTentativeWord = /\b(might|maybe|not confirmed|isn['’]t confirmed|pending|शायद|पक्का नहीं)\b/i.test(
-    text
-  );
+  const suggestion = draft.source === "live-mic" && draft.audioUrl
+    ? reviewableEnding(draft.originalTranscript)
+    : null;
+  const canTrim = suggestion && text === draft.originalTranscript;
 
   const togglePlayOriginal = () => {
-    if (!audioRef.current) return;
-    if (isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
+    const audio = audioRef.current;
+    if (!audio) return;
+    setPlayFailed(false);
+    if (audio.paused) {
+      void audio.play().catch((error) => {
+        if (error?.name !== "AbortError") setPlayFailed(true);
+      });
     } else {
-      audioRef.current
-        .play()
-        .then(() => setIsPlaying(true))
-        .catch(() => setIsPlaying(false));
+      audio.pause();
     }
   };
 
   return (
-    <div className="apna-content no-nav apna-trans-forward">
+    <div className="apna-content no-nav apna-trans-forward" style={{ gap: "var(--space-4)" }}>
       <header className="apna-subpage-header">
         <button
           type="button"
@@ -111,6 +161,9 @@ export function ReviewView({
             ref={audioRef}
             src={draft.audioUrl}
             preload="metadata"
+            onPlaying={() => { setPlayFailed(false); setIsPlaying(true); }}
+            onPause={() => setIsPlaying(false)}
+            onError={() => { setIsPlaying(false); setPlayFailed(true); }}
             onEnded={() => setIsPlaying(false)}
           />
           <button
@@ -135,6 +188,12 @@ export function ReviewView({
         <WaveformBars active={false} />
       )}
 
+      {playFailed && (
+        <div role="alert" className="apna-error-callout">
+          {hindi ? "आवाज़ नहीं चली। दोबारा चलाएँ या फिर से रिकॉर्ड करें।" : "Couldn’t play the clip. Tap play again or record a new note."}
+        </div>
+      )}
+
       {draft.transcribeError && (
         <div className="apna-error-callout" role="alert">
           <p style={{ margin: "0 0 8px" }}>{draft.transcribeError}</p>
@@ -143,6 +202,7 @@ export function ReviewView({
               type="button"
               className="apna-btn-secondary"
               style={{ minHeight: "40px", fontSize: "14px" }}
+              disabled={refining || locked}
               onClick={() => { if (!text.trim()) setEdited(null); onRetryTranscribe(); }}
             >
               <RefreshCw size={15} />
@@ -179,11 +239,139 @@ export function ReviewView({
           value={text}
           placeholder={hindi ? "भेजने से पहले पढ़ें या बदलें…" : "Check or edit your words before sharing…"}
           maxLength={2000}
-          onChange={(e) => setEdited(e.target.value)}
+          rows={3}
+          style={{ minHeight: 96 }}
+          onChange={(e) => {
+            setTrimmed(false);
+            setBeforeRefine(null);
+            setEdited(e.target.value);
+          }}
         />
       </div>
 
-      {hasTentativeWord && (
+      {draft.blob && draft.source === "live-mic" && (
+        <div style={{ display: "grid", gap: "10px" }}>
+          {!comparing && !beforeRefine && !refineError && (
+            <button
+              type="button"
+              className="apna-btn-secondary"
+              disabled={locked || refining}
+              onClick={() => void handleRefineTranscript()}
+            >
+              <Sparkles size={16} />
+              {refining
+                ? hindi
+                  ? "पाठ साफ़ हो रहा है…"
+                  : "Refining transcript…"
+                : hindi
+                  ? "पाठ साफ़ करें"
+                  : "Refine transcript"}
+            </button>
+          )}
+
+          {refineError && (
+            <div className="apna-error-callout" role="alert">
+              <p style={{ margin: "0 0 8px" }}>{refineError}</p>
+              <button
+                type="button"
+                className="apna-text-link"
+                disabled={locked || refining}
+                onClick={() => void handleRefineTranscript()}
+              >
+                {hindi ? "फिर से कोशिश करें" : "Retry refinement"}
+              </button>
+            </div>
+          )}
+
+          {diff && refinedText && (
+            <div className="apna-callout" style={{ display: "grid", gap: 8, overflowWrap: "anywhere" }}>
+              {diff.removed || diff.added ? (
+                <>
+                  <strong>{hindi ? "सुझाए गए बदलाव" : "Suggested changes"}</strong>
+                  <div aria-hidden="true">
+                    {diff.prefix}{" "}
+                    {diff.removed && <del style={{ color: "var(--record)" }}>{diff.removed}</del>}{" "}
+                    {diff.added && <ins style={{ color: "var(--primary)", fontWeight: 700 }}>{diff.added}</ins>}{" "}
+                    {diff.suffix}
+                  </div>
+                  <span className="apna-sr-only">{hindi ? "सुधरा हुआ पाठ" : "Refined text"} {refinedText}</span>
+                </>
+              ) : (
+                <span role="status">{hindi ? "कोई बदलाव नहीं।" : "No changes suggested."}</span>
+              )}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {(diff.removed || diff.added) && (
+                  <button
+                    type="button"
+                    className="apna-btn-primary"
+                    disabled={locked}
+                    style={{ minHeight: 44, fontSize: 14, width: "auto", padding: "0 12px" }}
+                    onClick={() => {
+                      setBeforeRefine({ text, choice, trimmed });
+                      if (!replyTo) setChoice(recipientAfterRefinement(recipient ?? undefined, refinedText, member.id));
+                      setEdited(refinedText);
+                      setTrimmed(false);
+                      setComparing(false);
+                    }}
+                  >
+                    {hindi ? "यह पाठ अपनाएँ" : "Use refined text"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="apna-text-link"
+                  onClick={() => setComparing(false)}
+                >
+                  {hindi ? "मूल पाठ रखें" : "Keep original"}
+                </button>
+              </div>
+            </div>
+          )}
+
+          {beforeRefine && (
+            <div className="apna-callout" style={{ display: "flex", alignItems: "center", gap: 8 }} role="status">
+              <span>{hindi ? "मूल आवाज़ सुरक्षित है।" : "Original audio unchanged."}</span>
+              <button
+                type="button"
+                className="apna-text-link"
+                disabled={locked}
+                onClick={() => {
+                  setEdited(beforeRefine.text);
+                  setChoice(beforeRefine.choice);
+                  setTrimmed(beforeRefine.trimmed);
+                  setBeforeRefine(null);
+                }}
+              >
+                {hindi ? "मूल पाठ वापस लाएँ" : "Restore original"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!comparing && !beforeRefine && suggestion && (canTrim || trimmed) ? (
+        <div className="apna-callout">
+          <div role="status">
+            {trimmed
+              ? (hindi ? "आखिरी वाक्य हटा दिया। मूल रिकॉर्डिंग सुरक्षित है।" : "Last sentence removed. Your recording is unchanged.")
+              : (hindi ? "रिकॉर्डिंग के अंत में ये शब्द हैं?" : "Did the recording end with these words?")}
+            {!trimmed && <strong> “{suggestion.ending}”</strong>}
+          </div>
+          <button
+            type="button"
+            className="apna-btn-danger-link"
+            disabled={locked}
+            onClick={() => {
+              setEdited(trimmed ? null : suggestion.before);
+              setTrimmed(!trimmed);
+            }}
+          >
+            {trimmed
+              ? (hindi ? "वापस लाएँ" : "Undo removal")
+              : (hindi ? "आखिरी वाक्य हटाएँ" : "Remove last sentence")}
+          </button>
+        </div>
+      ) : hasUncertainty(text) && (
         <div className="apna-callout">
           {hindi ? "कृपया जाँच लें कि क्या अभी तय नहीं हुआ है।" : "Check which details are still uncertain before sharing."}
         </div>
@@ -192,9 +380,19 @@ export function ReviewView({
       {!replyTo && (
         <label className="apna-muted">
           {hindi ? "किसे भेजें?" : "Who is this for?"}
+          {choice === null && (
+            <span role="alert" style={{ display: "block", color: "var(--record)" }}>
+              {hindi ? "भेजने से पहले सदस्य चुनें।" : "Please choose who should receive this update."}
+            </span>
+          )}
           <select className="apna-textarea" style={{ minHeight: 46, marginTop: 6 }}
             disabled={locked} value={recipient ?? ""}
-            onChange={e => setChoice(e.target.value as ActorId)}>
+            onChange={e => {
+              const selected = e.target.value as ActorId;
+              setChoice(selected);
+              // Undo only the text, never a later manual recipient choice.
+              if (beforeRefine) setBeforeRefine({ ...beforeRefine, choice: selected });
+            }}>
             <option disabled value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
             {Object.values(SHARMA_MEMBERS).filter(m => m.id !== member.id).map(m =>
               <option key={m.id} value={m.id}>{hindi ? m.hindiName : m.name}</option>

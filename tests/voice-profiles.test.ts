@@ -38,7 +38,7 @@ describe("Centralized Voice Profiles", () => {
       deliveryTone: "everyday",
     });
     expect(en.actorId).toBe("rohan");
-    expect(en.speakerId).toBe("shubh_enhi_ads");
+    expect(en.speakerId).toBe("dev_en_conversational");
     expect(en.pace).toBe(0.95);
   });
 
@@ -57,7 +57,7 @@ describe("Centralized Voice Profiles", () => {
       actorId: "dadi",
       languageCode: "en-IN",
     });
-    expect(en.speakerId).toBe("simran_en_customer");
+    expect(en.speakerId).toBe("aparna_en_companion");
     expect(en.pace).toBe(0.89);
   });
 
@@ -81,6 +81,17 @@ describe("Centralized Voice Profiles", () => {
     expect(hi.speakerId).toBe("kavya_hi_conversational");
     expect(hi.deliveryStyle).toBe("friendly");
     expect(hi.pace).toBe(0.99); // 0.97 + 0.02 positive
+  });
+
+  it("keeps four distinct English voices and a separate mixed-source narrator", () => {
+    const speakers = ["rohan", "papa", "dadi", "anjali", "family-radio"].map(actorId =>
+      resolveVoiceProfile({ actorId, languageCode: "en-IN" }).speakerId
+    );
+    expect(speakers).toEqual([
+      "dev_en_conversational", "shubh_en_narration_gentle", "aparna_en_companion",
+      "roopa_en_conversational", "simran_en_customer",
+    ]);
+    expect(new Set(speakers).size).toBe(5);
   });
 
   it("falls back to neutral family-radio for unknown/missing authors", () => {
@@ -210,6 +221,22 @@ describe("NarrateRequestSchema & Server Resolution", () => {
     expect(body.speaker).toBe("shubh_hi_customer");
     expect(body.pace).toBe(0.91);
     expect(body.output_audio_codec).toBe("wav");
+  });
+
+  it.each([
+    ["rohan", "dev_en_conversational", 0.92],
+    ["papa", "shubh_en_narration_gentle", 0.88],
+    ["dadi", "aparna_en_companion", 0.86],
+    ["anjali", "roopa_en_conversational", 0.94],
+  ] as const)("sends %s's English voice with tentative pacing", async (actorId, speaker, pace) => {
+    const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ audios: [makeValidWavBase64()] })
+    );
+    const result = await narrateWithBulbul({
+      actorId, text: "It might rain.", languageCode: "en-IN", deliveryTone: "tentative",
+    });
+    expect(result.profileVersion).toBe("v2");
+    expect(JSON.parse(String(spy.mock.calls[0][1]?.body))).toMatchObject({ speaker, pace });
   });
 
   it("rejects malformed non-WAV bytes with INVALID_MODEL_OUTPUT", async () => {

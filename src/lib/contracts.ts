@@ -82,6 +82,25 @@ export const TranscribeResponseSchema = z.object({
 });
 export type TranscribeResponse = z.infer<typeof TranscribeResponseSchema>;
 
+export const DictateResponseSchema = z.object({
+  transcript: z.string(),
+  text: z.string(),
+  languageCode: z.string(),
+  modelId: z.string(),
+  isLive: z.boolean(),
+  degraded: z.boolean().optional(),
+  correctionCount: z.number().int().min(0).optional(),
+  requestId: z.string().nullable().optional(),
+  usage: z
+    .object({
+      audio_duration_s: z.number().optional(),
+      words: z.number().optional(),
+    })
+    .nullable()
+    .optional(),
+});
+export type DictateResponse = z.infer<typeof DictateResponseSchema>;
+
 export const EditionRequestSchema = z.object({
   familyId: z.string().min(1).max(80),
   targetLanguage: SupportedLocaleSchema.default("en-IN"),

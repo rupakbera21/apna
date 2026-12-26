@@ -4,6 +4,7 @@ export const SARVAM_BASE_URL = "https://api.sarvam.ai";
 
 export const SARVAM_MODELS = {
   stt: "saaras:v4",
+  dictate: "dictate-v1",
   llm: "sarvam-105b",
   tts: "bulbul:v4-flash",
   translate: "mayura:v1",

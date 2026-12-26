@@ -1190,6 +1190,7 @@ export function ApnaApp() {
           )}
           {screen === "review" && draft && (
             <ReviewView
+              key={draft.audioUrl ?? draft.source}
               member={currentMember}
               draft={draft}
               replyTo={replyParent?.authorId}

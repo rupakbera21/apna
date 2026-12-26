@@ -35,6 +35,7 @@ interface YaadeinDetailViewProps {
   onStopAudio: () => void;
   onTogglePause: () => void;
   onOpenCallPreview: (personName: string, question?: string) => void;
+  onTakeToCalls?: (personName: string, question: string) => void;
   onRemoveMemory: (memoryId: string) => void;
 }
 
@@ -54,6 +55,7 @@ export function YaadeinDetailView({
   onStopAudio,
   onTogglePause,
   onOpenCallPreview,
+  onTakeToCalls,
   onRemoveMemory,
 }: YaadeinDetailViewProps) {
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
@@ -386,15 +388,27 @@ export function YaadeinDetailView({
           <p className="apna-hindi" style={{ margin: 0, fontSize: "17px", fontWeight: 600 }}>
             “{memory.groundedQuestion}”
           </p>
-          <button
-            type="button"
-            className="apna-btn-secondary"
-            style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px", justifySelf: "start" }}
-            onClick={() => onOpenCallPreview(questionTargetName, memory.groundedQuestion)}
-          >
-            <Phone size={16} />
-            {hindi ? "फ़ोन प्रीव्यू" : "Call preview"}
-          </button>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+            <button
+              type="button"
+              className="apna-btn-secondary"
+              style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
+              onClick={() => onOpenCallPreview(questionTargetName, memory.groundedQuestion)}
+            >
+              <Phone size={16} />
+              {hindi ? "फ़ोन प्रीव्यू" : "Call preview"}
+            </button>
+            {onTakeToCalls && (
+              <button
+                type="button"
+                className="apna-btn-primary"
+                style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
+                onClick={() => onTakeToCalls(questionTargetName, memory.groundedQuestion!)}
+              >
+                <span>{hindi ? "अगली बात में पूछें" : "Take to Calls"}</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 

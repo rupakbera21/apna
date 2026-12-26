@@ -60,6 +60,8 @@ import { RadioView } from "./RadioView";
 import { YaadeinView } from "./YaadeinView";
 import { YaadeinComposer } from "./YaadeinComposer";
 import { YaadeinDetailView } from "./YaadeinDetailView";
+import { CallsAssistantView } from "./CallsAssistantView";
+import type { ActiveCallsHandoff, CallReminder } from "@/lib/assistant-contracts";
 import type { MemoryKind, YaadeinMemory } from "@/lib/yaadein-contracts";
 import { createSamplePickleMemory } from "@/lib/yaadein-selectors";
 import { chunkTextForNarration } from "@/lib/yaadein-selectors";
@@ -125,6 +127,8 @@ export function ApnaApp() {
   const [yaadeinPreset, setYaadeinPreset] = useState<
     { imageUrl: string; title?: string; locale?: SupportedLocale } | undefined
   >(undefined);
+  const [reminders, setReminders] = useState<CallReminder[]>([]);
+  const [callsHandoff, setCallsHandoff] = useState<ActiveCallsHandoff | null>(null);
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
@@ -303,6 +307,8 @@ export function ApnaApp() {
     setPrivateMemories([]);
     setSelectedMemoryId(null);
     setYaadeinPreset(undefined);
+    setReminders([]);
+    setCallsHandoff(null);
     setDraft(null);
     setReplyParentNoteId(null);
     setCallSheetTarget(null);
@@ -1370,6 +1376,8 @@ export function ApnaApp() {
     setDemoMemories([createSamplePickleMemory()]);
     setSelectedMemoryId(null);
     setYaadeinPreset(undefined);
+    setReminders([]);
+    setCallsHandoff(null);
     setDraft(null);
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());
@@ -1887,75 +1895,103 @@ export function ApnaApp() {
     />
   );
 
-  const renderCalls = () => (
-    <div
-      className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
-    >
-      <header className="apna-header">
-        <BrandLogo variant="dark" height={28} />
-        <span className="apna-sandbox-note">
-          {isPrivateMode && privateFamily.family ? privateFamily.family.name : SANDBOX_FAMILY_NAME}
-        </span>
-      </header>
+  const renderCalls = () => {
+    const handoffContact =
+      callsHandoff && !isPrivateMode ? SHARMA_MEMBERS[callsHandoff.contactId] : null;
+    const activeContactMember = handoffContact ?? contactAvatarMember;
+    const activeContactId: ActorId | null = isPrivateMode
+      ? null
+      : (callsHandoff?.contactId ?? (demoContact ? demoContact.id : null));
+    const sourceText =
+      callsHandoff?.evidenceQuote ?? latestNote?.transcript ?? "";
+    const sourceId = callsHandoff?.sourceId ?? latestNote?.id ?? "none";
+    const sourceLabel = callsHandoff
+      ? callsHandoff.sourceTitle
+      : latestNote
+        ? `From ${latestNote.authorName}’s update`
+        : "No update selected";
 
-      <h1 className="apna-heading">Adhuri baat</h1>
-
-      <div
-        className="apna-empty-card"
-        style={{ justifyContent: "flex-start", paddingTop: "12px" }}
-      >
-        {contactAvatarMember && <FamilyAvatar member={contactAvatarMember} size={74} />}
-        <p className="apna-kicker" style={{ marginTop: "4px" }}>
-          {callStarter.heading}
-        </p>
-        <h2 className="apna-empty-title">
-          {callStarter.question ??
-            (callStarter.isStale
-              ? activeDisplayLocale === "hi-IN"
-                ? "इस संदेश के लिए रेडियो अपडेट खोलें।"
-                : "Open the latest edition to refresh this question."
-              : activeDisplayLocale === "hi-IN"
-                ? "बस हाल-चाल पूछने के लिए भी फ़ोन कर सकते हैं।"
-                : "Even a quick hello makes a good call.")}
-        </h2>
-        <p className="apna-empty-body">
-          {contactName
-            ? callStarter.isStale
-              ? `From your previous update · Call preview for ${contactName}`
-              : `From ${latestNote?.authorName}’s update · For your next real call with ${contactName}`
-            : isPrivateMode
-              ? "Open a private update to see who to call next."
-              : "Choose a note with a recipient first."}
-        </p>
-        <div
-          style={{
-            display: "grid",
-            gap: "10px",
-            width: "100%",
-            marginTop: "8px",
-          }}
-        >
-          <button
-            type="button"
-            className="apna-btn-primary"
-            disabled={!contactName}
-            onClick={() => contactName && setCallSheetTarget(contactName)}
-          >
-            <Phone size={18} />
-            Call {contactName ?? "family"} (preview)
-          </button>
-          <button
-            type="button"
-            className="apna-btn-secondary"
-            onClick={openSelected}
-          >
-            <Play size={16} />
-            {isPrivateMode && !activePrivateNote ? "Record an update" : "Listen to Family Radio"}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
+    return (
+      <CallsAssistantView
+        familyName={
+          isPrivateMode && privateFamily.family
+            ? privateFamily.family.name
+            : SANDBOX_FAMILY_NAME
+        }
+        familyId={
+          isPrivateMode && privateFamily.family
+            ? privateFamily.family.id
+            : SANDBOX_FAMILY_ID
+        }
+        isPrivateMode={isPrivateMode}
+        viewerId={activeActor}
+        viewerName={activeDisplayName}
+        locale={activeDisplayLocale}
+        showMiniPlayer={showMiniPlayer}
+        contactMember={activeContactMember}
+        contactId={activeContactId}
+        handoff={isPrivateMode ? null : callsHandoff}
+        defaultQuestion={callStarter.question}
+        defaultHeading={callStarter.heading}
+        defaultSourceLabel={sourceLabel}
+        defaultSourceText={sourceText}
+        defaultSourceId={sourceId}
+        defaultSourceCreatedAt={latestNote?.createdAt ?? new Date().toISOString()}
+        defaultSourceKind={callsHandoff?.sourceKind ?? "note"}
+        reminders={isPrivateMode ? [] : reminders}
+        onClearHandoff={() => setCallsHandoff(null)}
+        onOpenCallPreview={(name) => setCallSheetTarget(name)}
+        onListenSource={() => {
+          if (callsHandoff?.sourceKind === "memory") {
+            setSelectedMemoryId(callsHandoff.sourceId);
+            navigateTo("yaadein-detail", "forward");
+          } else {
+            openSelected();
+          }
+        }}
+        onOpenSource={() => {
+          if (callsHandoff?.sourceKind === "memory") {
+            setSelectedMemoryId(callsHandoff.sourceId);
+            navigateTo("yaadein-detail", "forward");
+          } else {
+            openSelected();
+          }
+        }}
+        onConfirmReminder={(reminder) => {
+          setReminders((prev) =>
+            prev.some((r) => r.id === reminder.id) ? prev : [reminder, ...prev]
+          );
+          setToastMsg(
+            activeDisplayLocale === "hi-IN"
+              ? "रिमाइंडर सहेजा गया (डेमो)"
+              : "Reminder saved for this demo tab"
+          );
+        }}
+        onCompleteReminder={(id) => {
+          setReminders((prev) =>
+            prev.map((r) =>
+              r.id === id
+                ? { ...r, state: "completed", completedAtIso: new Date().toISOString() }
+                : r
+            )
+          );
+          setToastMsg(activeDisplayLocale === "hi-IN" ? "बात हो गई दर्ज किया गया" : "Marked as spoken");
+        }}
+        onUndoCompleteReminder={(id) => {
+          setReminders((prev) =>
+            prev.map((r) =>
+              r.id === id ? { ...r, state: "confirmed", completedAtIso: null } : r
+            )
+          );
+        }}
+        onRemoveReminder={(id) => {
+          setReminders((prev) => prev.filter((r) => r.id !== id));
+          setToastMsg(activeDisplayLocale === "hi-IN" ? "रिमाइंडर हटाया गया" : "Reminder removed");
+        }}
+        onOpenYaadein={() => navigateTo("yaadein", "tab")}
+      />
+    );
+  };
 
   const renderFamily = () => (
     <div
@@ -2312,6 +2348,27 @@ export function ApnaApp() {
               onOpenCallPreview={(personName) => {
                 setCallSheetTarget(personName);
               }}
+              onTakeToCalls={
+                !isPrivateMode
+                  ? (_personName, question) => {
+                      const targetActor: ActorId =
+                        selectedMemory.storytellerId !== activeActor
+                          ? selectedMemory.storytellerAvatar
+                          : ((selectedMemory.recipientId as ActorId | null) ?? "dadi");
+                      setCallsHandoff({
+                        sourceKind: "memory",
+                        sourceId: selectedMemory.id,
+                        sourceRevision: selectedMemory.approvedText,
+                        sourceTitle: `From ${selectedMemory.title}`,
+                        contactId: targetActor,
+                        question,
+                        evidenceQuote: selectedMemory.originalText?.slice(0, 120) ?? selectedMemory.approvedText.slice(0, 120),
+                        origin: selectedMemory.isSample ? "sample" : "user-kept",
+                      });
+                      navigateTo("calls", "forward");
+                    }
+                  : undefined
+              }
               onRemoveMemory={(memoryId) => {
                 clearPlayer();
                 const remover = (prev: YaadeinMemory[]) =>

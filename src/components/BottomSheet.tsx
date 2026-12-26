@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 
 interface BottomSheetProps {
@@ -72,9 +73,9 @@ export function BottomSheet({
     }
   };
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       className="apna-sheet-backdrop"
       role="presentation"
@@ -119,6 +120,7 @@ export function BottomSheet({
         </div>
         <div className="apna-sheet-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

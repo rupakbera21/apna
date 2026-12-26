@@ -1,5 +1,42 @@
 # APNA — Session Handoff
 
+## Day 2.4 · Intelligent Family Assistant (Sarvam Prism + Adhuri baat) · 26 December 2026 IST · feature/day2-4-family-assistant
+
+Draft PR created from `main` (`13eb96fcab0a3b6cd4a84f54d68bdaa641c94ff4`). Production (`https://apna-home-radio.vercel.app/`), Vercel settings, hosted Supabase SQL, and both private flags (`NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED`, `APNA_PRIVATE_YAADEIN_ENABLED`) remain untouched (OFF).
+
+### Features completed
+- **Domain layer (`src/lib/assistant-contracts.ts`, `src/lib/assistant-time.ts`, `src/lib/assistant-selectors.ts`):**
+  - Zod schemas for Sarvam Prism decisions (`intent`, `sensitive` noul, `next_step`), `CallReminder`, and `ActiveCallsHandoff`.
+  - IST-safe relative time parser supporting English and Hindi Devanagari digits (e.g. `"कल शाम सात बजे"`, `"कल शाम ७ बजे"`) with past, negation, and ambiguity guards.
+  - RFC 5545 `.ics` calendar export with UTC timestamps and generic `"Call home"` title (no transcripts, phone numbers, or URLs).
+  - Policy overrides suppressing sensitive, negated, cancelled, or tentative items from becoming scheduled promises.
+- **Server adapters & routes (`src/lib/server/sarvam/prism.ts`, `src/lib/server/sarvam/follow-up.ts`, `src/app/api/assistant/follow-up/route.ts`, `src/app/api/assistant/voice-session/route.ts`):**
+  - `POST /api/assistant/follow-up`: Same-origin, rate-limited, no-store endpoint running **1 Sarvam Prism** (`POST /v2/systemone`, `model: "sarvam-prism"`) call followed by **at most 1 grounded Sarvam 105B** call when policy allows (zero 105B calls when sensitive, skipped, or negated). Fixed `"self"` promise fallback copy to address `listenerLabel` instead of `speakerLabel`.
+  - `POST /api/assistant/voice-session`: Fail-closed (`503`) proxy boundary for optional Voice Agents requiring `APNA_VOICE_AGENT_ENABLED=true` plus server-only `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, and `SARVAM_VOICE_APP_ID`.
+- **UI (`src/features/CallsAssistantView.tsx`, `src/features/YaadeinDetailView.tsx`, `src/features/ApnaApp.tsx`, `src/components/BottomSheet.tsx`, `src/app/globals.css`):**
+  - Upgraded the existing **Calls / "Adhuri baat"** tab with contact portrait, `"Why this?"` source excerpt, explicit **`Find a follow-up (Sarvam Prism)`** button, **`Call {name} (preview)`**, **`Remind me`** sheet (quick presets + custom IST picker + explicit confirm + `.ics` download), **`We spoke`** / **`Undo`** / **`Remove`**, and honest **`Voice guide` (`APNA से बोलें`)** tap-fallback sheet (zero fake listening UI).
+  - Added **`Take to Calls` / `अगली बात में पूछें`** handoff from `YaadeinDetailView` carrying the exact Hindi pickle question into Calls.
+  - Cleared `reminders` and `callsHandoff` in both `resetPrivateToDemo` and `confirmResetSampleData`.
+  - Fixed a mobile stacking-context bug discovered during E2E testing by portaling `BottomSheet` to `document.body` and adding `max-height: 92dvh; overflow-y: auto;`.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**15 files, 187/187 tests**)
+- `git diff --check`: PASS
+- Clean flag-OFF (`242 kB` First Load JS) and flag-ON (`244 kB` First Load JS) builds both PASS
+- `node tests/e2e/day2-4-assistant.mjs` (flag-OFF `127.0.0.1:3382`, **2/2 back-to-back runs**): **7/7 PASS** (visual inspection of `01-calls-handoff.png`, `02-reminder-sheet.png`, `03-calls-with-reminder.png`)
+- `node tests/e2e/day2-3-yaadein.mjs` & `day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): **ALL PASS**
+- **Live Sarvam Prism smoke (local flag-OFF server, `SARVAM_API_KEY` present, 2 fictional inputs):**
+  - Tentative visit (`"I might come home on Friday. My ticket isn't confirmed yet."`): HTTP `200`, `intent: "tentative"` (0.915), `nextStep: "check"` (0.674), `proposeReminder: false`, `modelsUsed: ["sarvam-prism"]`
+  - Explicit call promise (`"I will call tomorrow at 7 pm."`): HTTP `200`, `intent: "promise"` (0.911), `nextStep: "offer"` (0.910), `proposeReminder: true`, `timePhrase: "tomorrow 7 pm"`, `modelsUsed: ["sarvam-prism"]`
+
+### Remaining / Deferred
+- Optional **Sarvam Voice Agents** credentials (`APNA_VOICE_AGENT_ENABLED`, `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, `SARVAM_VOICE_APP_ID`) are not configured locally; `/api/assistant/voice-session` returns `503` and the UI shows the honest tap-fallback sheet.
+- Private durable Yaadein persistence (`20261226000005_yaadein.sql`, `APNA_PRIVATE_YAADEIN_ENABLED`) remains deferred / disabled.
+- Browser E2E tests use deterministic mocks; live Preview verification and merge decision remain with Rupak.
+
 ## Day 2.3D · Mid-story Retry & one-tap single-part replay · 26 December 2026 IST · feature/day2-3-yaadein
 
 Tiny follow-up on draft PR #5 (`99926e8`). Production, Vercel settings, hosted SQL, and private mode remain untouched (OFF).

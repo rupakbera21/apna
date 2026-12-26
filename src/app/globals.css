@@ -1824,6 +1824,8 @@ a {
 .apna-sheet {
   width: 100%;
   max-width: 460px;
+  max-height: 92dvh;
+  overflow-y: auto;
   background: var(--paper);
   border-radius: 26px 26px 0 0;
   padding: 10px 20px calc(24px + var(--safe-bottom));

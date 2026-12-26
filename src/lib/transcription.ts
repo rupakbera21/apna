@@ -74,7 +74,16 @@ export async function refineClipWithDictate(
     });
     if (response.ok) {
       const result = await response.json();
-      if (typeof result.text === "string" && result.text.trim()) {
+      // An HTTP success can still be an unfinished, raw transcript.
+      if (result.degraded != null && result.degraded !== false) {
+        return {
+          transcript: "", text: "", languageCode: locale, isLive: false,
+          error: locale === "hi-IN"
+            ? "पाठ साफ़ नहीं हो पाया। आपका जवाब सुरक्षित है। फिर कोशिश करें।"
+            : "Refinement didn’t finish. Your text is unchanged. Try again.",
+        };
+      }
+      if (typeof result.text === "string" && result.text.trim() && result.text.trim().length <= 2000) {
         const languageCode: SupportedLocale =
           result.languageCode === "hi-IN" || result.languageCode === "en-IN"
             ? result.languageCode

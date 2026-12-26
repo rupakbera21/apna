@@ -9,6 +9,7 @@ import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
 import { hasUncertainty, reviewableEnding } from "@/lib/transcript-review";
 import { refineClipWithDictate } from "@/lib/transcription";
+import { recipientAfterRefinement, refinementDiff } from "@/lib/refinement";
 import { suggestedRecipient } from "@/lib/selection";
 import type { DraftCapture } from "./RecordView";
 
@@ -36,17 +37,25 @@ export function ReviewView({
   const hindi = member.locale === "hi-IN";
   const [edited, setEdited] = useState<string | null>(null);
   const text = edited ?? draft.transcript;
-  const [choice, setChoice] = useState<ActorId | undefined>();
-  const recipient = replyTo ?? choice ?? suggestedRecipient(text, member.id);
+  const [choice, setChoice] = useState<ActorId | null | undefined>();
+  // undefined allows the initial suggestion. null explicitly requires a choice.
+  const recipient = replyTo ?? (choice === undefined ? suggestedRecipient(text, member.id) : choice);
   const locked = retrying;
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const dictateAbortRef = useRef<AbortController | null>(null);
+  const [trimmed, setTrimmed] = useState(false);
+  const [playFailed, setPlayFailed] = useState(false);
   const [refining, setRefining] = useState(false);
   const [refinedText, setRefinedText] = useState<string | null>(null);
   const [refineError, setRefineError] = useState<string | null>(null);
-  const [appliedRefined, setAppliedRefined] = useState(false);
-  const [beforeRefineSnapshot, setBeforeRefineSnapshot] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
+  const [beforeRefine, setBeforeRefine] = useState<{
+    text: string;
+    choice: ActorId | null | undefined;
+    trimmed: boolean;
+  } | null>(null);
+  const diff = comparing && refinedText ? refinementDiff(text, refinedText) : null;
 
   useEffect(() => {
     const audioEl = audioRef.current;
@@ -59,13 +68,12 @@ export function ReviewView({
   }, []);
 
   const handleRefineTranscript = async () => {
-    if (!draft.blob || refining || locked) return;
+    if (!draft.blob || dictateAbortRef.current || locked) return;
     // Reuse cached refined text without repeating the API call.
     if (refinedText) {
-      setRefineError(null);
+      setComparing(true);
       return;
     }
-    dictateAbortRef.current?.abort();
     const controller = new AbortController();
     dictateAbortRef.current = controller;
     setRefining(true);
@@ -78,6 +86,7 @@ export function ReviewView({
       names
     );
     if (controller.signal.aborted) return;
+    dictateAbortRef.current = null;
     setRefining(false);
     if (result.error || !result.text) {
       setRefineError(
@@ -87,6 +96,7 @@ export function ReviewView({
       return;
     }
     setRefinedText(result.text);
+    setComparing(true);
   };
 
   const isEdited =
@@ -96,8 +106,6 @@ export function ReviewView({
     ? reviewableEnding(draft.originalTranscript)
     : null;
   const canTrim = suggestion && text === draft.originalTranscript;
-  const [trimmed, setTrimmed] = useState(false);
-  const [playFailed, setPlayFailed] = useState(false);
 
   const togglePlayOriginal = () => {
     const audio = audioRef.current;
@@ -113,7 +121,7 @@ export function ReviewView({
   };
 
   return (
-    <div className="apna-content no-nav apna-trans-forward">
+    <div className="apna-content no-nav apna-trans-forward" style={{ gap: "var(--space-4)" }}>
       <header className="apna-subpage-header">
         <button
           type="button"
@@ -194,6 +202,7 @@ export function ReviewView({
               type="button"
               className="apna-btn-secondary"
               style={{ minHeight: "40px", fontSize: "14px" }}
+              disabled={refining || locked}
               onClick={() => { if (!text.trim()) setEdited(null); onRetryTranscribe(); }}
             >
               <RefreshCw size={15} />
@@ -230,13 +239,19 @@ export function ReviewView({
           value={text}
           placeholder={hindi ? "भेजने से पहले पढ़ें या बदलें…" : "Check or edit your words before sharing…"}
           maxLength={2000}
-          onChange={(e) => { setTrimmed(false); setEdited(e.target.value); }}
+          rows={3}
+          style={{ minHeight: 96 }}
+          onChange={(e) => {
+            setTrimmed(false);
+            setBeforeRefine(null);
+            setEdited(e.target.value);
+          }}
         />
       </div>
 
       {draft.blob && draft.source === "live-mic" && (
         <div style={{ display: "grid", gap: "10px" }}>
-          {!refinedText && !appliedRefined && (
+          {!comparing && !beforeRefine && !refineError && (
             <button
               type="button"
               className="apna-btn-secondary"
@@ -260,6 +275,7 @@ export function ReviewView({
               <button
                 type="button"
                 className="apna-text-link"
+                disabled={locked || refining}
                 onClick={() => void handleRefineTranscript()}
               >
                 {hindi ? "फिर से कोशिश करें" : "Retry refinement"}
@@ -267,64 +283,63 @@ export function ReviewView({
             </div>
           )}
 
-          {refinedText && !appliedRefined && (
-            <div className="apna-callout" style={{ display: "grid", gap: "8px" }} role="status">
-              <strong style={{ fontSize: "13px" }}>
-                {refinedText.trim() === text.trim()
-                  ? hindi
-                    ? "आपका पाठ पहले से साफ़ है।"
-                    : "Your transcript already looks clean."
-                  : hindi
-                    ? "सुधरा हुआ पाठ देखें"
-                    : "Compare original and refined text"}
-              </strong>
-              {refinedText.trim() !== text.trim() && (
+          {diff && refinedText && (
+            <div className="apna-callout" style={{ display: "grid", gap: 8, overflowWrap: "anywhere" }}>
+              {diff.removed || diff.added ? (
                 <>
-                  <div style={{ fontSize: "13px", color: "var(--ink-muted)" }}>
-                    <strong>{hindi ? "मूल:" : "Original:"}</strong> {text}
+                  <strong>{hindi ? "सुझाए गए बदलाव" : "Suggested changes"}</strong>
+                  <div aria-hidden="true">
+                    {diff.prefix}{" "}
+                    {diff.removed && <del style={{ color: "var(--record)" }}>{diff.removed}</del>}{" "}
+                    {diff.added && <ins style={{ color: "var(--primary)", fontWeight: 700 }}>{diff.added}</ins>}{" "}
+                    {diff.suffix}
                   </div>
-                  <div style={{ fontSize: "14px", color: "var(--ink)" }}>
-                    <strong>{hindi ? "सुधरा हुआ:" : "Refined:"}</strong> {refinedText}
-                  </div>
-                  <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
-                    <button
-                      type="button"
-                      className="apna-btn-primary"
-                      style={{ minHeight: "40px", fontSize: "14px", width: "auto", padding: "0 16px" }}
-                      onClick={() => {
-                        setBeforeRefineSnapshot(text);
-                        setEdited(refinedText);
-                        setTrimmed(false);
-                        setAppliedRefined(true);
-                      }}
-                    >
-                      {hindi ? "यह पाठ अपनाएँ" : "Use refined text"}
-                    </button>
-                    <button
-                      type="button"
-                      className="apna-text-link"
-                      onClick={() => setRefinedText(null)}
-                    >
-                      {hindi ? "मूल पाठ रखें" : "Keep original"}
-                    </button>
-                  </div>
+                  <span className="apna-sr-only">{hindi ? "सुधरा हुआ पाठ" : "Refined text"} {refinedText}</span>
                 </>
+              ) : (
+                <span role="status">{hindi ? "कोई बदलाव नहीं।" : "No changes suggested."}</span>
               )}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                {(diff.removed || diff.added) && (
+                  <button
+                    type="button"
+                    className="apna-btn-primary"
+                    disabled={locked}
+                    style={{ minHeight: 44, fontSize: 14, width: "auto", padding: "0 12px" }}
+                    onClick={() => {
+                      setBeforeRefine({ text, choice, trimmed });
+                      if (!replyTo) setChoice(recipientAfterRefinement(recipient ?? undefined, refinedText, member.id));
+                      setEdited(refinedText);
+                      setTrimmed(false);
+                      setComparing(false);
+                    }}
+                  >
+                    {hindi ? "यह पाठ अपनाएँ" : "Use refined text"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="apna-text-link"
+                  onClick={() => setComparing(false)}
+                >
+                  {hindi ? "मूल पाठ रखें" : "Keep original"}
+                </button>
+              </div>
             </div>
           )}
 
-          {appliedRefined && beforeRefineSnapshot !== null && (
-            <div className="apna-callout" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }} role="status">
-              <span style={{ fontSize: "13px" }}>
-                {hindi ? "सुधरा हुआ पाठ लागू है। मूल आवाज़ सुरक्षित है।" : "Refined text applied. Original audio unchanged."}
-              </span>
+          {beforeRefine && (
+            <div className="apna-callout" style={{ display: "flex", alignItems: "center", gap: 8 }} role="status">
+              <span>{hindi ? "मूल आवाज़ सुरक्षित है।" : "Original audio unchanged."}</span>
               <button
                 type="button"
-                className="apna-btn-danger-link"
+                className="apna-text-link"
+                disabled={locked}
                 onClick={() => {
-                  setEdited(beforeRefineSnapshot);
-                  setAppliedRefined(false);
-                  setBeforeRefineSnapshot(null);
+                  setEdited(beforeRefine.text);
+                  setChoice(beforeRefine.choice);
+                  setTrimmed(beforeRefine.trimmed);
+                  setBeforeRefine(null);
                 }}
               >
                 {hindi ? "मूल पाठ वापस लाएँ" : "Restore original"}
@@ -334,7 +349,7 @@ export function ReviewView({
         </div>
       )}
 
-      {suggestion && (canTrim || trimmed) ? (
+      {!comparing && !beforeRefine && suggestion && (canTrim || trimmed) ? (
         <div className="apna-callout">
           <div role="status">
             {trimmed
@@ -365,9 +380,19 @@ export function ReviewView({
       {!replyTo && (
         <label className="apna-muted">
           {hindi ? "किसे भेजें?" : "Who is this for?"}
+          {choice === null && (
+            <span role="alert" style={{ display: "block", color: "var(--record)" }}>
+              {hindi ? "भेजने से पहले सदस्य चुनें।" : "Please choose who should receive this update."}
+            </span>
+          )}
           <select className="apna-textarea" style={{ minHeight: 46, marginTop: 6 }}
             disabled={locked} value={recipient ?? ""}
-            onChange={e => setChoice(e.target.value as ActorId)}>
+            onChange={e => {
+              const selected = e.target.value as ActorId;
+              setChoice(selected);
+              // Undo only the text, never a later manual recipient choice.
+              if (beforeRefine) setBeforeRefine({ ...beforeRefine, choice: selected });
+            }}>
             <option disabled value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
             {Object.values(SHARMA_MEMBERS).filter(m => m.id !== member.id).map(m =>
               <option key={m.id} value={m.id}>{hindi ? m.hindiName : m.name}</option>

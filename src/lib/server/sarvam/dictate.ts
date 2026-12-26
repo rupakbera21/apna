@@ -12,7 +12,9 @@ const RawDictateSchema = z.object({
   language_code: z.string().nullable().optional(),
   model: z.string().optional(),
   corrections: z.array(z.unknown()).optional(),
-  degraded: z.boolean().nullable().optional(),
+  // Sarvam returns a reason code (HTTP 200) when finishing was skipped.
+  // Accept legacy boolean responses as well.
+  degraded: z.union([z.string().min(1), z.boolean()]).nullish(),
   usage: z
     .object({
       audio_duration_s: z.number().optional(),

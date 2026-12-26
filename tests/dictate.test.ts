@@ -110,6 +110,17 @@ describe("refineWithDictate server adapter", () => {
     expect(vocab[0]).toEqual({ word: "Anjali" });
   });
 
+  it("maps a fallback reason to an unfinished clip without a 502", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      Response.json({ transcript: "Raw", text: "Raw", degraded: "timeout" })
+    );
+    const result = await refineWithDictate({
+      file: new Blob(["clip"], { type: "audio/mp4" }), filename: "note.m4a",
+    });
+    expect(result.degraded).toBe(true);
+    expect(result.transcript).toBe("Raw");
+  });
+
   it("throws INVALID_MODEL_OUTPUT when Dictate response omits required fields", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(JSON.stringify({ wrong: true }), {
@@ -156,6 +167,25 @@ describe("refineClipWithDictate client helper", () => {
     expect(res.error).toBeUndefined();
     expect(res.text).toBe("Dadi, main Wednesday ko ghar aa sakta hoon.");
     expect(res.isLive).toBe(true);
+  });
+
+  it.each([true, "timeout"])("never offers degraded output (%s) as a refinement", async degraded => {
+    vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json({ transcript: "Raw", text: "Raw", degraded }))
+      .mockResolvedValueOnce(Response.json({ transcript: "Raw", text: "Clean", degraded: false }));
+    const blob = new Blob(["clip"], { type: "audio/webm" });
+    const refine = () => refineClipWithDictate(blob, "en-IN", new AbortController().signal);
+    const first = await refine();
+    expect(first.text).toBe("");
+    expect(first.error).toContain("unchanged");
+    expect((await refine()).text).toBe("Clean");
+  });
+
+  it.each(["", "  ", "x".repeat(2001)])("rejects unusable text on HTTP 200", async text => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(Response.json({ text, degraded: null }));
+    const res = await refineClipWithDictate(new Blob(["clip"]), "hi-IN", new AbortController().signal);
+    expect(res.text).toBe("");
+    expect(res.error).toContain("फिर कोशिश");
   });
 
   it("recovers gracefully without throwing on API error", async () => {

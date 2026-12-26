@@ -64,6 +64,28 @@ try {
     create publication supabase_realtime;
   `);
   for (const file of files) await db.exec(await readFile(join(dir, file), "utf8"));
+  // Reproduce broad project defaults as direct grants in this
+  // disposable DB. Use privilege inspection only, never destructive statements.
+  const tables = ["profiles", "families", "family_members", "family_invitations",
+    "voice_notes", "radio_editions"].map(name => "public." + name);
+  const excess = () => scalar(`select count(*) from unnest($1::text[]) t(rel)
+    cross join unnest(array['anon','authenticated']) r(actor)
+    cross join unnest(array['TRUNCATE','TRIGGER','REFERENCES']) p(priv)
+    where has_table_privilege(r.actor,t.rel,p.priv)`, [tables]);
+  await db.exec(`grant truncate, trigger, references on table ${tables.join(", ")}
+    to anon, authenticated`);
+  assert.equal(await excess(), 36);
+  const candidate = await readFile(new URL(
+    "./candidates/20261226090400_limit_family_table_grants.sql", import.meta.url), "utf8");
+  await db.exec("begin");
+  await db.exec(candidate);
+  assert.equal(await excess(), 0);
+  await db.exec("rollback");
+  assert.equal(await excess(), 36);
+  await db.exec(candidate);
+  await db.exec(candidate);
+  assert.equal(await excess(), 0);
+  console.log("PASS client privilege reduction, transaction rollback and repeat application");
   assert.equal(await scalar(`select count(*) from pg_tables where schemaname='public'
     and rowsecurity and tablename in ('families','profiles','family_members',
     'family_invitations','voice_notes','radio_editions')`), 6);

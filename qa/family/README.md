@@ -18,7 +18,7 @@ ref=a47d4ea82a83638a50a0efdb262e43525f94ff10
 git cat-file -e "$ref^{commit}"
 work=$(mktemp -d)
 git archive "$ref" supabase/migrations | tar -x -C "$work"
-cp qa/family/{rehearse.mjs,inspect.sql} "$work/"
+cp -R qa/family/{rehearse.mjs,inspect.sql,candidates} "$work/"
 npm install --prefix "$work" --ignore-scripts --no-fund --no-audit @electric-sql/pglite@0.6.4
 node "$work/rehearse.mjs" "$work/supabase/migrations"
 ```
@@ -29,6 +29,19 @@ same-family non-recipient, member removal, withdrawal and inventory. This tests
 SQL with simulated identities and metadata. A hidden object can still exist.
 No HTTP delivery, JWT validation, audio bytes, Realtime events or file deletion
 are proven here. Keep private mode off.
+
+## Candidate privilege migration
+
+`candidates/20261226090400_limit_family_table_grants.sql` is staged outside
+automatic migration discovery while the backend PR and version history are
+being reconciled. The rehearsal models extra direct client grants, checks all
+36 privilege combinations, rehearses transaction rollback, applies the change
+twice and exercises app operations with the reduced roles. No live changes.
+Before promotion, review direct and inherited access and confirm the migration
+version is unused. Capture the existing ACLs privately. In an isolated clone,
+apply inside a transaction and rerun the inventory before commit. Roll back
+the transaction on any mismatch. If already committed, use a reviewed forward
+repair for any required missing privilege. Never restore broad grants blindly.
 
 ## Read-only reconciliation
 

@@ -10,6 +10,20 @@
  *    dropped sessions never leak 100 ms timers.
  */
 module.exports = function stripSarvamSdkLogsLoader(source) {
+  // APNA creates a fresh agent per session. SDK 0.0.42 otherwise resets
+  // shouldStop after signing, even when Stop ran during the pending request.
+  const signing = "const { signedUrl, referenceId } = await this.getSignedUrl();";
+  const onOpen = 'ws.addEventListener("open", async () => {';
+  const socketModule = /[\\/]socket-manager\.js$/.test(this?.resourcePath ?? "");
+  if (socketModule || source.includes(signing)) {
+    if (source.split(signing).length !== 2 || source.split(onOpen).length !== 2) {
+      throw new Error("Voice SDK changed. Review the session cancellation guards.");
+    }
+    source = source
+      .replace(signing, signing + "\n        if (this.shouldStop) return;")
+      .replace(onOpen, onOpen + "\n                    if (this.shouldStop) { ws.close(); return; }");
+  }
+
   return source
     .replace(/console\.log\(\s*"\[SDK\] Got signed URL:",\s*signedUrl\s*\);?/g, "/* stripped signedUrl log */")
     .replace(/console\.log\(\s*"\[SDK\] Final WebSocket URL:",\s*wsUrl\s*\);?/g, "/* stripped wsUrl log */")

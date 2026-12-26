@@ -300,6 +300,52 @@ async function run() {
     }));
     assert(activeInfo.className.includes("apna-empty-card"), `11. Focus landed on Adhuri baat card (got ${activeInfo.tag}.${activeInfo.className})`);
 
+    // Delay signing until after Stop. A cancelled SDK must not construct a socket.
+    await simPage.getByRole("button", { name: /Voice guide/i }).click();
+    await simPage.evaluate(() => {
+      window.__lateMicTracks = [];
+      window.__wsCount = 0;
+      window.__suppressTranscripts = true;
+      // Signal when the SDK has consumed this specific delayed response.
+      const read = Response.prototype.text;
+      Response.prototype.text = async function () {
+        const value = await read.call(this);
+        if (value.includes("late-signing-test")) {
+          Response.prototype.text = read;
+          setTimeout(() => { window.__lateSigningRead = true; }, 0);
+        }
+        return value;
+      };
+    });
+    let releaseSigning;
+    const signingGate = new Promise((resolve) => { releaseSigning = resolve; });
+    const signingUrl = "**/api/assistant/voice-runtime/**";
+    await simPage.route(signingUrl, async (route) => {
+      await signingGate;
+      await route.fulfill({ json: {
+        url: "wss://qa.invalid/late", reference_id: "late-signing-test",
+      } });
+    }, { times: 1 });
+    const signingStarted = simPage.waitForRequest(signingUrl, { timeout: 8000 });
+    const startVoice = simPage.getByRole("button", { name: /Start voice/i });
+    await startVoice.click();
+    await signingStarted;
+    await simPage.getByRole("button", { name: "Stop", exact: true }).click();
+    await startVoice.waitFor({ state: "visible" });
+    releaseSigning();
+    await simPage.waitForFunction(() => window.__lateSigningRead, null, { timeout: 5000 });
+    const afterStop = await simPage.evaluate(() => ({
+      sockets: window.__wsCount,
+      ended: window.__lateMicTracks.length === 1 && window.__lateMicTracks[0].readyState === "ended",
+    }));
+    assert(afterStop.ended && afterStop.sockets === 0,
+      `11b. Late signing after Stop leaves mic ended and zero sockets (got ${JSON.stringify(afterStop)})`);
+    await startVoice.click();
+    await simPage.getByText(/Listening…/).waitFor({ state: "visible", timeout: 8000 });
+    assert(await simPage.evaluate(() => window.__wsCount === 1), "11c. Explicit retry opens one socket");
+    await simPage.getByRole("button", { name: "Stop", exact: true }).click();
+    await startVoice.waitFor({ state: "visible" });
+
     assert(pageErrors.length === 0, `12. Zero uncaught page errors (got ${pageErrors.length}: ${pageErrors.join("; ")})`);
     await ctxSim.close();
     console.log("\n=== ALL DAY 2.4B.2 VOICE AGENTS E2E CHECKS PASSED ===");

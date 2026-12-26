@@ -68,18 +68,29 @@ export function usePrivateFamily(options?: {
   const [family, setFamily] = useState<PrivateFamilyRow | null>(null);
   const [members, setMembers] = useState<PrivateMemberRow[]>([]);
   const [notes, setNotes] = useState<PrivateNoteRow[]>([]);
+  const [inboxSyncVersion, setInboxSyncVersion] = useState(0);
+  const [inboxHasMore, setInboxHasMore] = useState(false);
   const [loading, setLoading] = useState(false);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [realtimeStatus, setRealtimeStatus] = useState<"idle" | "connected" | "reconnecting">("idle");
 
   const channelRef = useRef<RealtimeChannel | null>(null);
   const refreshInFlightRef = useRef<Promise<PrivateSession | null> | null>(null);
+  const refreshAbortRef = useRef<AbortController | null>(null);
+  const refreshEpochRef = useRef<number | null>(null);
   const sessionEpochRef = useRef(0);
   const hasRestoredRef = useRef(false);
   const onIncomingRef = useRef(options?.onIncomingNote);
   const onSignOutRef = useRef(options?.onSignOutCleanup);
   onIncomingRef.current = options?.onIncomingNote;
   onSignOutRef.current = options?.onSignOutCleanup;
+
+  const cancelPendingRefresh = useCallback(() => {
+    refreshAbortRef.current?.abort();
+    refreshAbortRef.current = null;
+    refreshInFlightRef.current = null;
+    refreshEpochRef.current = null;
+  }, []);
 
   const teardownRealtime = useCallback(() => {
     const client = getSupabaseBrowserClient();
@@ -94,10 +105,13 @@ export function usePrivateFamily(options?: {
     setSession((prev) => {
       if ((prev?.userId ?? null) !== (next?.userId ?? null)) {
         sessionEpochRef.current += 1;
+        cancelPendingRefresh();
         teardownRealtime();
         setFamily(null);
         setMembers([]);
         setNotes([]);
+        setInboxSyncVersion(0);
+        setInboxHasMore(false);
         setSyncError(null);
         if (prev && !next) {
           onSignOutRef.current?.();
@@ -111,13 +125,23 @@ export function usePrivateFamily(options?: {
       if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
       else localStorage.removeItem(SESSION_KEY);
     } catch {}
-  }, [teardownRealtime]);
+  }, [cancelPendingRefresh, teardownRealtime]);
 
-  // Coordinated refresh: concurrent 401s share a single refresh-token rotation call.
+  // Coordinated refresh: concurrent 401s share a single refresh-token rotation call
+  // within the SAME session epoch. Sign-out or account switch invalidates synchronously.
   const refreshSession = useCallback(
     async (current: PrivateSession): Promise<PrivateSession | null> => {
       if (!current.refreshToken) return null;
-      if (refreshInFlightRef.current) return refreshInFlightRef.current;
+      const epoch = sessionEpochRef.current;
+      const expectedUserId = current.userId;
+
+      if (refreshInFlightRef.current && refreshEpochRef.current === epoch) {
+        return refreshInFlightRef.current;
+      }
+
+      const controller = new AbortController();
+      refreshAbortRef.current = controller;
+      refreshEpochRef.current = epoch;
 
       const task = (async () => {
         try {
@@ -125,26 +149,34 @@ export function usePrivateFamily(options?: {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ refreshToken: current.refreshToken }),
+            signal: controller.signal,
           });
+          if (controller.signal.aborted || epoch !== sessionEpochRef.current) return null;
           if (!res.ok) return null;
           const data = (await res.json()) as {
             accessToken?: string;
             refreshToken?: string | null;
             user?: { id: string; email: string | null };
           };
-          if (!data.accessToken || !data.user?.id) return null;
+          if (controller.signal.aborted || epoch !== sessionEpochRef.current) return null;
+          if (!data.accessToken || !data.user?.id || data.user.id !== expectedUserId) return null;
           const rotated: PrivateSession = {
             accessToken: data.accessToken,
             refreshToken: data.refreshToken ?? current.refreshToken,
             userId: data.user.id,
             email: data.user.email,
           };
+          if (epoch !== sessionEpochRef.current) return null;
           persistSession(rotated);
           return rotated;
         } catch {
           return null;
         } finally {
-          refreshInFlightRef.current = null;
+          if (refreshAbortRef.current === controller) {
+            refreshInFlightRef.current = null;
+            refreshAbortRef.current = null;
+            refreshEpochRef.current = null;
+          }
         }
       })();
 
@@ -158,6 +190,7 @@ export function usePrivateFamily(options?: {
     async (url: string, init: RequestInit = {}, overrideSession?: PrivateSession): Promise<Response> => {
       const active = overrideSession ?? session;
       if (!active) throw new Error("Not authenticated");
+      const epoch = sessionEpochRef.current;
 
       const makeHeaders = (jwt: string) => {
         const h = new Headers(init.headers);
@@ -166,11 +199,11 @@ export function usePrivateFamily(options?: {
       };
 
       let res = await fetch(url, { ...init, headers: makeHeaders(active.accessToken), cache: "no-store" });
+      if (epoch !== sessionEpochRef.current) return res;
       if (res.status === 401 && active.refreshToken) {
         const rotated = await refreshSession(active);
-        if (rotated) {
-          res = await fetch(url, { ...init, headers: makeHeaders(rotated.accessToken), cache: "no-store" });
-        }
+        if (epoch !== sessionEpochRef.current || !rotated) return res;
+        res = await fetch(url, { ...init, headers: makeHeaders(rotated.accessToken), cache: "no-store" });
       }
       return res;
     },
@@ -178,9 +211,10 @@ export function usePrivateFamily(options?: {
   );
 
   const signOut = useCallback(async () => {
-    // Bump epoch and clear ALL local private UI/session state synchronously
-    // BEFORE waiting for any remote logout network call.
+    // Bump epoch, cancel any pending refresh, and clear ALL local private UI/session state
+    // synchronously BEFORE waiting for any remote logout network call.
     sessionEpochRef.current += 1;
+    cancelPendingRefresh();
     const activeToken = session?.accessToken;
     teardownRealtime();
     try {
@@ -190,6 +224,8 @@ export function usePrivateFamily(options?: {
     setFamily(null);
     setMembers([]);
     setNotes([]);
+    setInboxSyncVersion(0);
+    setInboxHasMore(false);
     setLoading(false);
     setSyncError(null);
     onSignOutRef.current?.();
@@ -214,7 +250,7 @@ export function usePrivateFamily(options?: {
       await client.auth.signOut().catch(() => {});
     }
     return { signedOut: true as const, remoteRevoked };
-  }, [session?.accessToken, teardownRealtime]);
+  }, [session?.accessToken, cancelPendingRefresh, teardownRealtime]);
 
   const refreshInbox = useCallback(
     async (overrideSession?: PrivateSession) => {
@@ -243,6 +279,8 @@ export function usePrivateFamily(options?: {
             setFamily(null);
             setMembers([]);
             setNotes([]);
+            setInboxSyncVersion(0);
+            setInboxHasMore(false);
             onSignOutRef.current?.();
           } else {
             setFamily(famData.family);
@@ -252,7 +290,10 @@ export function usePrivateFamily(options?: {
         if (notesRes.ok) {
           const noteData = (await notesRes.json()) as { notes: PrivateNoteRow[] };
           if (epoch !== sessionEpochRef.current) return;
-          setNotes(noteData.notes ?? []);
+          const nextNotes = noteData.notes ?? [];
+          setNotes(nextNotes);
+          setInboxHasMore(nextNotes.length >= 50);
+          setInboxSyncVersion((v) => v + 1);
         }
       } catch {
         if (epoch === sessionEpochRef.current) {
@@ -479,6 +520,8 @@ export function usePrivateFamily(options?: {
     members,
     currentMember,
     notes,
+    inboxSyncVersion,
+    inboxHasMore,
     loading,
     syncError,
     realtimeStatus,

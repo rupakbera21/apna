@@ -1,5 +1,21 @@
 # APNA — Session Handoff
 
+## Day 2.2H · Pending refresh race & removed-note reconciliation · 26 December 2026 IST · feature/day2-family-sync
+
+Follow-up fixes for the two reproducible client-state issues found on `730bdd2`. Demo mode, V4 layout, sender UUID routing, and all five Sarvam integrations remain unchanged. No merge, hosted SQL, or production flag change performed.
+
+- **Pending refresh vs sign-out (`src/features/usePrivateFamily.ts`):** `refreshSession` now tracks `sessionEpochRef`, `expectedUserId`, `refreshAbortRef`, and `refreshEpochRef`. Sign-out and account switching synchronously cancel/abort any in-flight refresh. Late responses are ignored before `persistSession`, request replay in `authFetch`, and state cleanup while preserving single-flight rotation within the same session epoch.
+- **Removed-note reconciliation (`src/features/usePrivateFamily.ts`, `src/features/ApnaApp.tsx`):** Added `inboxSyncVersion` (incremented only on successful `GET /api/family/notes` responses) and `inboxHasMore` (`notes.length >= 50`). Added `evictPrivateNoteState(noteId)` to abort in-flight edition/TTS requests, revoke clip/narration blob URLs, clear matching cache entries, clear hero/selection/reply target, and return to Ghar if currently on Radio. Transient network errors and freshly saved optimistic notes are preserved. HTTP `207` partial-cleanup responses (`withdrawn: true, storageCleaned: false`) still evict the note immediately while displaying the honest cleanup-pending notice.
+- **Verification:**
+  - `npm run typecheck`: PASS (0 errors)
+  - `npm run lint`: PASS (0 errors, 0 warnings)
+  - `npm run test`: PASS (**11 files, 154/154 tests**)
+  - `git diff --check`: PASS
+  - Clean builds: flag-ON (`224 kB` first load JS) and flag-OFF both PASS
+  - `node tests/e2e/day2-2g-receiver.mjs` (flag-ON `127.0.0.1:3381`, mocked APIs + real PCM WAV): **Checks 1–7 ALL PASS** (`currentTime=0.55s`)
+  - `node tests/e2e/day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): **`expiry`, `withdraw`, and `withdraw-207` ALL PASS**
+- **Note:** Browser tests use deterministic mocked APIs and local fixtures, not live Supabase/OTP/WebSocket/Sarvam. Real multi-context Supabase/OTP/WebSocket QA, `20261226000004_limit_family_table_grants.sql` + migration-history reconciliation, and physical phone handset QA remain separate activation items before enabling Private Mode in production.
+
 ## Day 2.2G · Private receiver, reply and logout isolation · 26 December 2026 IST · feature/day2-family-sync
 
 Fixes the 7 reproducible client-state and receiver issues found on PR #4 (`017afa3`). Demo mode, V4 layout, sender UUID routing, and all five Sarvam integrations are preserved. No merge, hosted SQL, or production flag change performed.

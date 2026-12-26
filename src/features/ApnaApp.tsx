@@ -99,6 +99,7 @@ export function ApnaApp() {
   );
   const [selectedPrivateNote, setSelectedPrivateNote] = useState<PrivateNoteRow | null>(null);
   const [selectedPrivateNoteId, setSelectedPrivateNoteId] = useState<string | null>(null);
+  const [selectedPrivateSyncVersion, setSelectedPrivateSyncVersion] = useState(0);
   const selectedPrivateNoteIdRef = useRef<string | null>(null);
   selectedPrivateNoteIdRef.current = selectedPrivateNoteId;
   const [replyTargetPrivate, setReplyTargetPrivate] = useState<{
@@ -828,6 +829,7 @@ export function ApnaApp() {
       const savedNote = mapPrivateNote(res.note);
       setSelectedPrivateNote(res.note);
       setSelectedPrivateNoteId(res.note.id);
+      setSelectedPrivateSyncVersion(privateFamily.inboxSyncVersion);
       setPrivateAudioError(null);
       setDraft(null);
       setReplyParentNoteId(null);
@@ -899,12 +901,92 @@ export function ApnaApp() {
   const inbox = visibleNotes(notes, activeActor);
   const demoLatestNote = inbox.find(n => n.id === edition.sourceIds[0]);
 
+  const evictPrivateNoteState = useCallback(
+    (noteId: string) => {
+      editionController.current?.abort();
+      narrationReqSeqRef.current += 1;
+      autoplayRef.current = null;
+      pauseSharedAudio();
+      setIsGeneratingAudio(false);
+      setDuration(0);
+      setCurrentTime(0);
+      setIsCompleted(false);
+      setMiniDismissed(true);
+      setPendingLanguage(null);
+      setRetryLanguage(null);
+      setNarrationError(null);
+      setNarrationAudioUrl(null);
+      setActiveAudioSource("narration");
+
+      const cachedClip = clips.current.get(noteId);
+      if (cachedClip) {
+        if (cachedClip.startsWith("blob:")) URL.revokeObjectURL(cachedClip);
+        clips.current.delete(noteId);
+        setClipVersion((v) => v + 1);
+      }
+      for (const key of Array.from(editionCacheRef.current.keys())) {
+        if (key.includes(noteId)) editionCacheRef.current.delete(key);
+      }
+      for (const [key, url] of Array.from(narrationCacheRef.current.entries())) {
+        if (key.includes(noteId)) {
+          URL.revokeObjectURL(url);
+          narrationCacheRef.current.delete(key);
+        }
+      }
+      setSelectedPrivateNote((prev) => (prev?.id === noteId ? null : prev));
+      setSelectedPrivateNoteId((prev) => (prev === noteId ? null : prev));
+      setPrivateAudioError(null);
+      setReplyTargetPrivate((prev) => (prev?.parentNoteId === noteId ? null : prev));
+      setReplyParentNoteId((prev) => (prev === noteId ? null : prev));
+      setEdition(createInitialSampleEdition());
+    },
+    [pauseSharedAudio]
+  );
+
+  // Reconcile selected private note against authoritative inbox refreshes.
+  // Skips transient network failures (inboxSyncVersion does not advance)
+  // and keeps freshly sent optimistic notes until a newer sync completes.
+  useEffect(() => {
+    if (!isPrivateMode || !selectedPrivateNoteId) return;
+    if (privateFamily.inboxSyncVersion <= selectedPrivateSyncVersion) return;
+
+    const fresh = privateFamily.notes.find((n) => n.id === selectedPrivateNoteId);
+    if (fresh) {
+      setSelectedPrivateNote(fresh);
+      setSelectedPrivateSyncVersion(privateFamily.inboxSyncVersion);
+      return;
+    }
+
+    if (!privateFamily.inboxHasMore) {
+      evictPrivateNoteState(selectedPrivateNoteId);
+      if (screen === "radio") {
+        setScreen("ghar");
+      }
+      setToastMsg(
+        activeDisplayLocale === "hi-IN"
+          ? "यह संदेश अब उपलब्ध नहीं है।"
+          : "This update is no longer available."
+      );
+    }
+  }, [
+    isPrivateMode,
+    selectedPrivateNoteId,
+    selectedPrivateSyncVersion,
+    privateFamily.inboxSyncVersion,
+    privateFamily.notes,
+    privateFamily.inboxHasMore,
+    evictPrivateNoteState,
+    screen,
+    activeDisplayLocale,
+  ]);
+
   const activePrivateNote: PrivateNoteRow | null = (() => {
     if (!isPrivateMode || !privateFamily.session || !privateFamily.family) return null;
-    const candidate = selectedPrivateNoteId
-      ? (privateFamily.notes.find((n) => n.id === selectedPrivateNoteId) ??
-          (selectedPrivateNote?.id === selectedPrivateNoteId ? selectedPrivateNote : null))
-      : null;
+    if (!selectedPrivateNoteId) return null;
+    const inInbox = privateFamily.notes.find((n) => n.id === selectedPrivateNoteId);
+    const syncedSinceSelection =
+      privateFamily.inboxSyncVersion > selectedPrivateSyncVersion && !privateFamily.inboxHasMore;
+    const candidate = inInbox ?? (syncedSinceSelection ? null : (selectedPrivateNote?.id === selectedPrivateNoteId ? selectedPrivateNote : null));
     if (!candidate) return null;
     if (
       !isAuthorisedPrivateNote(
@@ -1008,6 +1090,7 @@ export function ApnaApp() {
     const mapped = mapPrivateNote(privNote);
     setSelectedPrivateNote(privNote);
     setSelectedPrivateNoteId(privNote.id);
+    setSelectedPrivateSyncVersion(privateFamily.inboxSyncVersion);
     setPrivateAudioError(null);
     if (privNote.recipient_id === privateFamily.session.userId && !privNote.read_at) {
       void privateFamily.markNoteRead(privNote.id);
@@ -1359,16 +1442,18 @@ export function ApnaApp() {
             onOpenNote={openPrivateNote}
             onWithdrawNote={(noteId) => {
               void privateFamily.withdrawNote(noteId).then((r) => {
-                if (r.ok) {
-                  if (selectedPrivateNoteIdRef.current === noteId) {
-                    clearPlayer();
-                    setSelectedPrivateNote(null);
-                    setSelectedPrivateNoteId(null);
-                    setReplyTargetPrivate(null);
-                    setReplyParentNoteId(null);
-                    setPrivateAudioError(null);
+                if (r.withdrawn) {
+                  if (
+                    selectedPrivateNoteIdRef.current === noteId ||
+                    replyTargetPrivate?.parentNoteId === noteId
+                  ) {
+                    evictPrivateNoteState(noteId);
                   }
-                  setToastMsg("Shared update withdrawn");
+                  setToastMsg(
+                    r.ok
+                      ? "Shared update withdrawn"
+                      : (r.error ?? "Update withdrawn, but audio cleanup is still pending.")
+                  );
                 } else {
                   setToastMsg(r.error ?? "Couldn’t withdraw update. Try again.");
                 }

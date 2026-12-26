@@ -1,5 +1,12 @@
 # APNA — Session Handoff
 
+## 26 December 2026 · 09:01 IST · private family verification
+
+- This branch uses main `ad6b9bf` as its app baseline. [PR #4](https://github.com/rupakbera21/apna/pull/4) is being developed separately. Its latest reviewed head `a47d4ea` adds inbox and read support. Keep its migrations in one place. No schema deployment, merge, private enablement or V4 changes in this checkpoint.
+- [Local rehearsal and staging plan](../qa/family/README.md) · Node 24 and PGlite 0.6.4 passed the three PR migrations through `20261226000003`, synthetic role checks and the read-only inventory. Withdrawal hid audio metadata while the underlying fixture remained. Confirm Storage cleanup independently. App baseline plus QA files passed 136 tests, typecheck, lint and build. Next detected an extra lockfile in the temporary parent directory.
+- The connected project reported healthy. SQL inventory and migration history could not be verified due to connection failures. Do not infer an empty DB or replay migrations. Local NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY and SARVAM_API_KEY were absent. Preview health and family probes redirected (302). Production health reported Sarvam configured and the family route returned 404. Other hosted env scopes, Auth settings and target match remain unverified here.
+- Next, reconcile the live inventory and recorded history read-only. Keep private mode disabled until OTP, A/B delivery, C/D isolation, consent and media removal pass in an approved test environment. No physical-device evidence in this checkpoint.
+
 ## Production verification · 25 December 2026 IST
 
 Antigravity's post-merge report confirms [the public demo](https://apna-home-radio.vercel.app) served `fb8209094d9dbb1c1e3333e3489d51c32dbf7912`. The prior healthy deployment remained available. This closes the alias check below. The following results are from the owner's report.

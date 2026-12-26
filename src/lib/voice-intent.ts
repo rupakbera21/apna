@@ -133,7 +133,7 @@ export function resolveVoiceIntent(options: {
   const wantsGoHome =
     /\b(go home|open home|ghar chalo|ghar jao|ghar kholo|home screen)\b/.test(text) ||
     /घर\s*(?:चलो|जाओ|खोलो|ले चलो)|होम\s*(?:स्क्रीन|खोलो|चलो)/.test(text);
-  const wantsGoBack = /^(?:please )?(?:go back|back|peeche|piche|[wv]a+pas|वापस|पीछे)(?: (?:chalo|jao|चलो|जाओ|जाइए|चलिए))?(?:$| (?:और |and )?(?:scroll|स्क्रॉल|नीचे|ऊपर))/.test(text);
+  const wantsGoBack = /^(?:please )?(?:go back|back|peeche|piche|[wv]a+pas|वापस|पीछे)(?: (?:chalo|jao|चलो|जाओ|जाइए|चलिए))?(?:$| (?:और |and )?(?:scroll|स्क्रॉल|स्क्रोल|नीचे|ऊपर|neeche|niche|upar))/.test(text);
   const radio = /रेडियो|\bradio\b/.test(text);
   const family = /फ़?ैमिली|परिवार|\bfamily\b|\bparivar\b/.test(text);
   const message = /मैसेज|मेसेज|संदेश|ख़?बर|अपडेट|\b(?:message|update|note)\b/.test(text);
@@ -148,7 +148,10 @@ export function resolveVoiceIntent(options: {
     .replace(/ (?:profile|प्रोफाइल|प्रोफ़ाइल)$/, "")
     .replace(/(?:'s| (?:को|का|की|ko|ki|ka))$/, "")
     .replace(/ (?:जी|ji)$/, "");
-  const wantsContact = open && /^(?:anjali|papa|rohan|dadi|अंजल[िी]|पापा|रोहन|दादी)$/.test(contactTarget);
+  // "Bring up Anjali" opens a read-only card. "Tell Anjali" has no
+  // automatic action, so it cannot silently turn into a call or a message.
+  const bringUp = /^(?:bring up (?:anjali|papa|rohan|dadi)|(?:anjali|papa|rohan|dadi) (?:ji )?ko laa?o|(?:अंजल[िी]|पापा|रोहन|दादी) (?:जी )?को लाओ)$/.test(text);
+  const wantsContact = bringUp || (open && /^(?:anjali|papa|rohan|dadi|अंजल[िी]|पापा|रोहन|दादी)$/.test(contactTarget));
   const scroll = /(?:scroll|स्क्रॉल|स्क्रोल|swipe|स्वाइप)/.test(text);
   const vertical = /(?:bottom|सबसे नीचे|अंत तक)/.test(text) ? "bottom"
     : /(?:top|सबसे ऊपर|शुरुआत)/.test(text) ? "top"

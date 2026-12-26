@@ -138,6 +138,8 @@ async function run() {
           try {
             const msg = JSON.parse(raw);
             if (msg.type === "client.action.interaction_start") {
+              window.__voiceLocale = msg.initial_language_name;
+              window.__greeting = msg.initial_bot_message;
               setTimeout(() => {
                 if (this.readyState !== 1) return;
                 this.onmessage?.({
@@ -203,10 +205,18 @@ async function run() {
     await simPage.getByRole("button", { name: /Voice guide/i }).click();
     await simPage.getByRole("button", { name: /Start voice/i }).waitFor({ state: "visible" });
 
+    const langGroup = simPage.getByRole("group", { name: "Reply language" });
+    assert(await langGroup.getByRole("button", { name: "English" }).getAttribute("aria-pressed") === "true",
+      "English UI defaults to English speech");
+    await langGroup.getByRole("button", { name: "हिन्दी" }).click();
+    assert(await simPage.evaluate(() => !window.__gumCalls && !window.__wsCount),
+      "Selecting Hindi does not open a microphone or socket");
     // 6. Hands-free Hindi OPEN_MEMORIES -> Yaadein opens automatically with compact strip (NO Finish tap!)
     await simPage.getByRole("button", { name: /Start voice/i }).click();
     await simPage.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible", timeout: 8000 });
     await simPage.locator(".apna-saathi-strip").waitFor({ state: "visible", timeout: 5000 });
+    assert(await simPage.evaluate(() => window.__voiceLocale === "Hindi" && window.__greeting.startsWith("नमस्ते")),
+      "Hindi selection reaches the SDK in an English UI");
     assert(true, "6. Hands-free OPEN_MEMORIES navigated to Yaadein with compact Saathi strip visible");
 
     // Stop the active hands-free session via the compact strip Stop button
@@ -479,8 +489,13 @@ async function run() {
     await simPage.getByRole("button", { name: "Family", exact: true }).click();
     await simPage.locator("main .apna-person-row").filter({ hasText: "Dadi" }).first().click();
     await simPage.getByRole("button", { name: "अपना साथी से बोलें" }).click();
+    const dadiLanguages = simPage.getByRole("group", { name: "जवाब की भाषा" });
+    await dadiLanguages.waitFor({ state: "visible" });
+    assert(await dadiLanguages.getByRole("button", { name: "हिन्दी" }).getAttribute("aria-pressed") === "true",
+      "Dadi defaults to Hindi");
     await simPage.getByRole("button", { name: "बोलना शुरू करें" }).click();
     await simPage.getByText(/आप बोलिए, दादी/).waitFor({ timeout: 8000 });
+    assert(await dadiLanguages.count() === 0, "Language cannot change mid-session");
     const sockets = await simPage.evaluate(() => window.__wsCount);
     const say = async (content, screen) => {
       await simPage.evaluate((words) => {
@@ -504,7 +519,7 @@ async function run() {
     await simPage.waitForFunction(() => window.scrollY === 0, null, { timeout: 4000 });
     await say("Swipe left", "family");
     await say("दाएँ स्वाइप करो", "calls");
-    await say("अंजलि को खोलो", "family");
+    await say("Anjali ko lao.", "family");
     const card = simPage.locator('[data-saathi-contact="anjali"]');
     await card.waitFor({ timeout: 4000 });
     assert(!(await card.innerText()).includes("ceramic"), "19. Profile leaves message hidden");

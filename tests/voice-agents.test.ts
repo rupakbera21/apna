@@ -328,6 +328,14 @@ describe("Saathi phone navigation", () => {
     ["open a message to Anjali", "CLARIFY"], ["Anjali ka message", "OPEN_MESSAGE"],
   ])("%s → %s", (utterance, kind) => expect(intent(utterance).kind).toBe(kind));
 
+  it.each([
+    ["Meri yaadein kholo.", "OPEN_MEMORIES"], ["Pehli yaad kholo.", "OPEN_MEMORY"],
+    ["Neeche scroll karo.", "SCROLL"], ["Anjali ko lao.", "OPEN_CONTACT"],
+    ["अंजलि को लाओ", "OPEN_CONTACT"], ["Anjali ko bolo.", "NONE"],
+    ["Anjali ko mat lao", "CANCEL_ACTION"], ["अंजलि को फ़ोन पर लाओ", "NONE"],
+    ["Anjali ka message dikhao.", "OPEN_MESSAGE"], ["Family radio kholo.", "OPEN_RADIO"],
+  ])("handles code-mixed speech %s as %s", (phrase, kind) => expect(intent(phrase).kind).toBe(kind));
+
   it("separates profile, visible message and reviewed playback", () => {
     expect(intent("अंजलि को खोलो।")).toMatchObject({ kind: "OPEN_CONTACT", contactId: "anjali" });
     expect(intent("Anjali ka profile kholo")).toMatchObject({ kind: "OPEN_CONTACT", contactId: "anjali" });
@@ -338,6 +346,7 @@ describe("Saathi phone navigation", () => {
 
   it("supports vertical movement and a return followed by scrolling", () => {
     expect(intent("वापस चलो, नीचे स्क्रॉल करो।")).toMatchObject({ kind: "GO_BACK", scroll: "down" });
+    expect(intent("Wapas chalo, neeche scroll karo.")).toMatchObject({ kind: "GO_BACK", scroll: "down" });
     expect(intent("scroll up")).toMatchObject({ kind: "SCROLL", scroll: "up" });
     expect(intent("सबसे नीचे जाओ")).toMatchObject({ kind: "SCROLL", scroll: "bottom" });
   });

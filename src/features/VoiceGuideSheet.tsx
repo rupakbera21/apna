@@ -65,6 +65,9 @@ export function VoiceGuideSheet({
 }: VoiceGuideSheetProps) {
   const hindi = locale === "hi-IN";
   const labels = SAATHI_STATUS_LABELS[locale];
+  // Speech preference is scoped to this viewer. UI language stays independent.
+  const [voiceChoice, setVoiceChoice] = useState<{ viewer: ActorId; value: SupportedLocale } | null>(null);
+  const speechLocale = voiceChoice?.viewer === viewerId ? voiceChoice.value : locale;
   const [readiness, setReadiness] = useState<"checking" | "enabled" | "disabled">("checking");
   const [status, setStatus] = useState<VoiceSessionStatus>("idle");
   const [muted, setMuted] = useState(false);
@@ -179,6 +182,7 @@ export function VoiceGuideSheet({
   // External hard stop (persona switch, logout, reset, private entry)
   useEffect(() => {
     if (stopSignal && stopSignal > 0) {
+      setVoiceChoice(null);
       void stopAndClear(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -267,7 +271,7 @@ export function VoiceGuideSheet({
     setStatus("connecting");
 
     const h = createVoiceAgentSession({
-      locale,
+      locale: speechLocale,
       isCurrent: () => sessionGenRef.current === gen,
       onStatus: (next) => {
         if (sessionGenRef.current !== gen) return;
@@ -293,7 +297,7 @@ export function VoiceGuideSheet({
           clearPendingNav();
           idleDeadlinePerfRef.current = null;
           setIdleSecondsLeft(null);
-          setGoodbyeText(resolvedFarewell || getSaathiGoodbye(locale, viewerId === "dadi"));
+          setGoodbyeText(resolvedFarewell || getSaathiGoodbye(speechLocale, viewerId === "dadi"));
           setAudioLevel(0);
           setStatus("ended");
         }
@@ -465,6 +469,25 @@ export function VoiceGuideSheet({
             </div>
           )}
 
+          {(status === "idle" || status === "error") && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between",
+              gap: "8px", flexWrap: "wrap", width: "100%" }}>
+              <span className="apna-muted" id="saathi-reply-language">
+                {hindi ? "जवाब की भाषा" : "Reply language"}
+              </span>
+              <div className="apna-text-size-toggle" role="group" aria-labelledby="saathi-reply-language">
+                {(["hi-IN", "en-IN"] as const).map(value => (
+                  <button key={value} type="button" lang={value}
+                    className={`apna-size-btn${value === speechLocale ? " active" : ""}`}
+                    style={{ minHeight: 48 }}
+                    aria-pressed={value === speechLocale}
+                    onClick={() => setVoiceChoice({ viewer: viewerId, value })}>
+                    {value === "hi-IN" ? "हिन्दी" : "English"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {(status === "idle" || status === "error" || status === "ended") && (
             <button
               type="button"

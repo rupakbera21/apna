@@ -6,6 +6,7 @@ import { isPrivateFamilyEnabled } from "@/lib/family-contracts";
 
 interface SessionState {
   accessToken: string;
+  refreshToken?: string | null;
   userId: string;
   email: string | null;
 }
@@ -60,11 +61,43 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const loadFamily = useCallback(async (jwt: string) => {
-    const res = await fetch("/api/family", {
-      headers: { Authorization: `Bearer ${jwt}` },
+  const loadFamily = useCallback(async (jwt: string, refreshToken?: string | null) => {
+    let activeJwt = jwt;
+    let res = await fetch("/api/family", {
+      headers: { Authorization: `Bearer ${activeJwt}` },
       cache: "no-store",
     });
+    if (res.status === 401 && refreshToken) {
+      const refRes = await fetch("/api/family/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (refRes.ok) {
+        const refreshed = (await refRes.json()) as {
+          accessToken?: string;
+          refreshToken?: string | null;
+          user?: { id: string; email: string | null };
+        };
+        if (refreshed.accessToken && refreshed.user?.id) {
+          activeJwt = refreshed.accessToken;
+          const next: SessionState = {
+            accessToken: refreshed.accessToken,
+            refreshToken: refreshed.refreshToken ?? refreshToken,
+            userId: refreshed.user.id,
+            email: refreshed.user.email,
+          };
+          setSession(next);
+          try {
+            localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+          } catch {}
+          res = await fetch("/api/family", {
+            headers: { Authorization: `Bearer ${activeJwt}` },
+            cache: "no-store",
+          });
+        }
+      }
+    }
     if (res.status === 401) {
       setSession(null);
       setFamily(null);
@@ -94,7 +127,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
         const parsed = JSON.parse(raw) as SessionState;
         if (parsed.accessToken && parsed.userId) {
           setSession(parsed);
-          void loadFamily(parsed.accessToken);
+          void loadFamily(parsed.accessToken, parsed.refreshToken);
         }
       }
     } catch {}
@@ -142,6 +175,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
       });
       const data = (await res.json()) as {
         accessToken?: string;
+        refreshToken?: string | null;
         user?: { id: string; email: string | null };
         error?: string;
       };
@@ -151,6 +185,7 @@ export function FamilySyncPanel({ onContinueDemo }: FamilySyncPanelProps) {
       }
       const nextSession: SessionState = {
         accessToken: data.accessToken,
+        refreshToken: data.refreshToken ?? null,
         userId: data.user.id,
         email: data.user.email,
       };

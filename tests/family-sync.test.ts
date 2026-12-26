@@ -193,12 +193,21 @@ describe("Supabase migration SQL security hygiene", () => {
     // Atomic RPCs + locked grants
     expect(sql).toContain("create or replace function public.create_family_with_owner");
     expect(sql).toContain("create or replace function public.remove_family_member");
+    expect(sql).toContain("create or replace function public.mark_voice_note_read");
+    expect(sql).toContain("create or replace function public.withdraw_voice_note");
+    expect(sql).toContain("Cannot remove the last owner from a family");
     expect(sql).toContain("revoke all on function public.create_family_with_owner");
     expect(sql).toContain("grant execute on function public.create_family_with_owner");
+    expect(sql).toContain("revoke all on function public.withdraw_voice_note");
+    expect(sql).toContain("grant execute on function public.mark_voice_note_read");
     // Admin field protection & voice-note integrity triggers
     expect(sql).toContain("protect_family_member_admin_fields");
     expect(sql).toContain("validate_voice_note_integrity");
+    expect(sql).toContain("Audio object path must match family and note ownership");
+    expect(sql).toContain("Withdrawn notes cannot be restored");
     expect(sql).toContain("Reply parent note does not belong to this conversation");
+    // No broad direct UPDATE policy on voice_notes
+    expect(sql).not.toContain("voice_notes_update_sender_or_recipient");
     // Strict recipient-scoped SELECT policy
     expect(sql).toContain("auth.uid() = sender_id or auth.uid() = recipient_id");
     // Private bucket only (never public) + regex-guarded insert path

@@ -281,31 +281,26 @@ export async function DELETE(request: Request) {
     );
   }
 
-  // Soft-withdraw under RLS (sender only) and fetch audio path for cleanup
-  const withdrawRes = await supabaseUserFetch(
-    `/rest/v1/voice_notes?id=eq.${encodeURIComponent(parsed.data.noteId)}&sender_id=eq.${encodeURIComponent(userId)}`,
-    jwt,
-    {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-      body: JSON.stringify({ withdrawn_at: new Date().toISOString() }),
-    }
-  );
+  // Withdraw via narrow sender-only RPC (avoids return=representation against hidden withdrawn row)
+  const withdrawRes = await supabaseUserFetch("/rest/v1/rpc/withdraw_voice_note", jwt, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ p_note_id: parsed.data.noteId }),
+  });
   if (!withdrawRes.ok) {
     return NextResponse.json(
       { error: "Could not withdraw note.", code: "UPSTREAM_ERROR", retryable: true },
       { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
     );
   }
-  const rows = (await withdrawRes.json()) as Array<{ audio_object_path?: string | null }>;
-  const path = rows[0]?.audio_object_path;
-  if (path) {
-    await supabaseServiceFetch(`/storage/v1/object/family-audio/${path}`, {
+  const audioPath = (await withdrawRes.json()) as string | null;
+  if (audioPath) {
+    await supabaseServiceFetch(`/storage/v1/object/family-audio/${audioPath}`, {
       method: "DELETE",
     });
   }
   return NextResponse.json(
-    { withdrawn: rows.length > 0 },
+    { withdrawn: true },
     { status: 200, headers: PRIVATE_NO_STORE_HEADERS }
   );
 }

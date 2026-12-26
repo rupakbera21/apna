@@ -170,6 +170,10 @@ declare
   v_parent public.voice_notes%rowtype;
 begin
   if tg_op = 'INSERT' then
+    if new.audio_object_path is not null
+       and not (new.audio_object_path ~ ('^' || new.family_id::text || '/' || new.id::text || '\.[a-z0-9]+$')) then
+      raise exception 'Audio object path must match family and note ownership';
+    end if;
     if new.parent_note_id is not null then
       select * into v_parent
       from public.voice_notes
@@ -187,7 +191,10 @@ begin
     return new;
   end if;
 
-  -- UPDATE: only read_at (recipient) or withdrawn_at (sender) may change
+  -- UPDATE: only read_at (recipient) or one-way withdrawn_at (sender) via RPC
+  if old.withdrawn_at is not null and new.withdrawn_at is null then
+    raise exception 'Withdrawn notes cannot be restored';
+  end if;
   if new.id is distinct from old.id
      or new.family_id is distinct from old.family_id
      or new.sender_id is distinct from old.sender_id
@@ -281,6 +288,8 @@ as $$
 declare
   v_caller uuid := auth.uid();
   v_is_owner boolean;
+  v_target_role text;
+  v_owner_count int;
   v_updated int;
 begin
   if v_caller is null then
@@ -299,6 +308,23 @@ begin
     raise exception 'Not authorised to remove this member';
   end if;
 
+  select role into v_target_role
+  from public.family_members
+  where family_id = p_family_id
+    and user_id = p_target_user_id
+    and status = 'active';
+
+  if v_target_role = 'owner' then
+    select count(*) into v_owner_count
+    from public.family_members
+    where family_id = p_family_id
+      and status = 'active'
+      and role = 'owner';
+    if v_owner_count <= 1 then
+      raise exception 'Cannot remove the last owner from a family';
+    end if;
+  end if;
+
   update public.family_members
   set status = 'removed',
       removed_at = now()
@@ -308,6 +334,60 @@ begin
 
   get diagnostics v_updated = row_count;
   return v_updated > 0;
+end;
+$$;
+
+-- Narrow recipient-only mark-read RPC
+create or replace function public.mark_voice_note_read(p_note_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller uuid := auth.uid();
+  v_updated int;
+begin
+  if v_caller is null then
+    raise exception 'Authentication required';
+  end if;
+
+  update public.voice_notes vn
+  set read_at = coalesce(vn.read_at, now())
+  where vn.id = p_note_id
+    and vn.recipient_id = v_caller
+    and vn.withdrawn_at is null
+    and public.is_active_family_member(vn.family_id, v_caller);
+
+  get diagnostics v_updated = row_count;
+  return v_updated > 0;
+end;
+$$;
+
+-- Narrow sender-only irreversible withdraw RPC returning audio path for cleanup
+create or replace function public.withdraw_voice_note(p_note_id uuid)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_caller uuid := auth.uid();
+  v_audio_path text;
+begin
+  if v_caller is null then
+    raise exception 'Authentication required';
+  end if;
+
+  update public.voice_notes vn
+  set withdrawn_at = now()
+  where vn.id = p_note_id
+    and vn.sender_id = v_caller
+    and vn.withdrawn_at is null
+    and public.is_active_family_member(vn.family_id, v_caller)
+  returning vn.audio_object_path into v_audio_path;
+
+  return v_audio_path;
 end;
 $$;
 
@@ -372,11 +452,15 @@ revoke all on function public.is_active_family_member(uuid, uuid) from public, a
 revoke all on function public.create_family_with_owner(text, text, text, text, boolean, text) from public, anon;
 revoke all on function public.remove_family_member(uuid, uuid) from public, anon;
 revoke all on function public.redeem_family_invitation(text, text, text, text, boolean, text) from public, anon;
+revoke all on function public.mark_voice_note_read(uuid) from public, anon;
+revoke all on function public.withdraw_voice_note(uuid) from public, anon;
 
 grant execute on function public.is_active_family_member(uuid, uuid) to authenticated;
 grant execute on function public.create_family_with_owner(text, text, text, text, boolean, text) to authenticated;
 grant execute on function public.remove_family_member(uuid, uuid) to authenticated;
 grant execute on function public.redeem_family_invitation(text, text, text, text, boolean, text) to authenticated;
+grant execute on function public.mark_voice_note_read(uuid) to authenticated;
+grant execute on function public.withdraw_voice_note(uuid) to authenticated;
 
 -- ============================================================================
 -- Enable Row Level Security (RLS) on ALL private tables
@@ -451,15 +535,6 @@ create policy "voice_notes_insert_sender_only" on public.voice_notes
     auth.uid() = sender_id
     and public.is_active_family_member(family_id, auth.uid())
     and public.is_active_family_member(family_id, recipient_id)
-  );
-
-create policy "voice_notes_update_sender_or_recipient" on public.voice_notes
-  for update using (
-    public.is_active_family_member(family_id, auth.uid())
-    and (auth.uid() = sender_id or auth.uid() = recipient_id)
-  ) with check (
-    public.is_active_family_member(family_id, auth.uid())
-    and (auth.uid() = sender_id or auth.uid() = recipient_id)
   );
 
 create policy "voice_notes_delete_sender_only" on public.voice_notes

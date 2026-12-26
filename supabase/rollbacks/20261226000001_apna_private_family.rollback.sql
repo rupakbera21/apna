@@ -29,6 +29,8 @@ drop table if exists public.family_members;
 drop table if exists public.families;
 drop table if exists public.profiles;
 
+drop function if exists public.withdraw_voice_note(uuid);
+drop function if exists public.mark_voice_note_read(uuid);
 drop function if exists public.redeem_family_invitation(text, text, text, text, boolean, text);
 drop function if exists public.remove_family_member(uuid, uuid);
 drop function if exists public.create_family_with_owner(text, text, text, text, boolean, text);

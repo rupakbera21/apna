@@ -5,7 +5,7 @@ import { Check, Mic, MicOff, Play, Square } from "lucide-react";
 import type { ActorId, FamilyMember, SupportedLocale } from "@/lib/contracts";
 import { resolveVoiceIntent, type VoiceActionProposal } from "@/lib/voice-intent";
 import {
-  startVoiceAgentSession,
+  createVoiceAgentSession,
   type VoiceClientHandle,
   type VoiceSessionStatus,
 } from "@/lib/voice-agent-client";
@@ -140,7 +140,7 @@ export function VoiceGuideSheet({
     setProposal(null);
     setStatus("connecting");
 
-    const h = await startVoiceAgentSession({
+    const h = createVoiceAgentSession({
       isCurrent: () => sessionGenRef.current === gen,
       onStatus: (next) => {
         if (sessionGenRef.current === gen) setStatus(next);
@@ -157,6 +157,7 @@ export function VoiceGuideSheet({
       onError: (code) => {
         if (sessionGenRef.current !== gen) return;
         startingRef.current = false;
+        handleRef.current = null;
         setStatus("error");
         const map: Record<string, string> = hindi
           ? {
@@ -164,6 +165,7 @@ export function VoiceGuideSheet({
               offline: "इंटरनेट बंद है। नीचे बटन से काम करें।",
               unsupported: "यह ब्राउज़र लाइव वॉयस को सपोर्ट नहीं करता।",
               timeout: "कनेक्ट होने में समय लगा। फिर कोशिश करें या नीचे बटन चुनें।",
+              disconnected: "वॉयस कनेक्शन बंद हो गया। फिर कोशिश करें या नीचे बटन चुनें।",
               "connect-failed": "अभी वॉयस सहायक से बात नहीं हो सकी। नीचे बटन चुनें।",
             }
           : {
@@ -171,6 +173,7 @@ export function VoiceGuideSheet({
               offline: "You appear to be offline. Use the tap shortcuts below.",
               unsupported: "This browser does not support live voice sessions.",
               timeout: "Voice connection timed out. Try again or use the tap buttons below.",
+              disconnected: "Voice connection dropped. Try again or use the tap buttons below.",
               "connect-failed": "Could not start the voice assistant right now. Use the buttons below.",
             };
         setErrorMsg(map[code] ?? map["connect-failed"]);
@@ -178,17 +181,13 @@ export function VoiceGuideSheet({
       onEnd: () => {
         if (sessionGenRef.current === gen) {
           startingRef.current = false;
+          handleRef.current = null;
           setStatus("idle");
         }
       },
     });
-    if (sessionGenRef.current === gen) {
-      startingRef.current = false;
-      handleRef.current = h;
-    } else {
-      startingRef.current = false;
-      void h.stop();
-    }
+    startingRef.current = false;
+    handleRef.current = h;
   };
 
   const handleFinishAndReview = async () => {

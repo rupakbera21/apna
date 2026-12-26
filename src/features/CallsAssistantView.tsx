@@ -259,9 +259,13 @@ export function CallsAssistantView({
 
     setEditingReminderId(null);
     setDraftContactId(
-      options?.draftContactId && options.draftContactId !== viewerId
-        ? options.draftContactId
-        : source?.contactId ?? null
+      options?.fromProposal
+        ? options.draftContactId && options.draftContactId !== viewerId
+          ? options.draftContactId
+          : null
+        : options?.draftContactId && options.draftContactId !== viewerId
+          ? options.draftContactId
+          : source?.contactId ?? null
     );
     setProposalMode(Boolean(options?.fromProposal));
 
@@ -405,8 +409,11 @@ export function CallsAssistantView({
       return;
     }
 
-    const effectiveContactId =
-      draftContactId && draftContactId !== viewerId && draftContactId in SHARMA_MEMBERS
+    const effectiveContactId = proposalMode
+      ? draftContactId && draftContactId !== viewerId && draftContactId in SHARMA_MEMBERS
+        ? draftContactId
+        : null
+      : draftContactId && draftContactId !== viewerId && draftContactId in SHARMA_MEMBERS
         ? draftContactId
         : source?.contactId ?? null;
     if (!effectiveContactId || effectiveContactId === viewerId) return;
@@ -553,6 +560,7 @@ export function CallsAssistantView({
               style={{ minHeight: "40px", fontSize: "13.5px" }}
               onClick={() =>
                 openReminderSheet({
+                  draftContactId: source?.contactId ?? null,
                   dueIso: scopedAnalysis?.dueAtIso ?? null,
                   fromProposal: true,
                 })
@@ -897,12 +905,36 @@ export function CallsAssistantView({
           </p>
         )}
 
+        {(proposalMode || !draftContactId) && !editingReminderId && (
+          <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
+            {hindi ? "किसे फ़ोन करना है?" : "Who is this reminder for?"}
+            <select
+              className="apna-textarea"
+              style={{ minHeight: "44px", resize: "none", fontSize: "13.5px" }}
+              value={draftContactId ?? ""}
+              onChange={(e) => {
+                const v = e.target.value as ActorId;
+                setDraftContactId(v && v !== viewerId && v in SHARMA_MEMBERS ? v : null);
+              }}
+            >
+              <option value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
+              {Object.values(SHARMA_MEMBERS)
+                .filter((m) => m.id !== viewerId)
+                .map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {hindi ? m.hindiName : m.name}
+                  </option>
+                ))}
+            </select>
+          </label>
+        )}
+
         {selectedDueIso && (
           <div className="apna-callout" style={{ fontSize: "13.5px" }}>
             <strong>{hindi ? "चयनित समय: " : "Reminder for: "}</strong>
             {draftContactId && draftContactId in SHARMA_MEMBERS
               ? `${hindi ? SHARMA_MEMBERS[draftContactId].hindiName : SHARMA_MEMBERS[draftContactId].name} · `
-              : contactName
+              : !proposalMode && contactName
                 ? `${contactName} · `
                 : ""}
             {formatIstReminderLabel(selectedDueIso, locale)}
@@ -912,7 +944,11 @@ export function CallsAssistantView({
         <button
           type="button"
           className="apna-btn-primary"
-          disabled={!selectedDueIso || new Date(selectedDueIso).getTime() <= Date.now()}
+          disabled={
+            !selectedDueIso ||
+            new Date(selectedDueIso).getTime() <= Date.now() ||
+            (proposalMode && !draftContactId)
+          }
           onClick={confirmSaveReminder}
         >
           <Check size={17} />
@@ -945,11 +981,14 @@ export function CallsAssistantView({
           if (proposal.kind === "OPEN_MEMORIES") {
             onOpenYaadein();
           } else if (proposal.kind === "OPEN_CONVERSATION") {
-            const el = conversationCardRef.current;
-            if (el) {
-              el.scrollIntoView({ behavior: "smooth", block: "center" });
-              el.focus();
-            }
+            // Defer focus past BottomSheet cleanup so prevActive restore does not override it.
+            window.setTimeout(() => {
+              const el = conversationCardRef.current;
+              if (el) {
+                el.scrollIntoView({ behavior: "smooth", block: "center" });
+                el.focus();
+              }
+            }, 0);
           } else if (proposal.kind === "PLAY_UPDATE" && proposal.contactId) {
             const ok = onPlayAuthorUpdate ? onPlayAuthorUpdate(proposal.contactId) : false;
             if (!ok) {

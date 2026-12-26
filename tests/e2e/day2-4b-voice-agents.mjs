@@ -1,12 +1,16 @@
 /**
- * APNA Day 2.4B.1 — Sarvam Voice Agents E2E Suite
+ * APNA Day 2.4B.2 — Sarvam Voice Agents E2E Suite
  *
- * Tests:
+ * Tests against the REAL bundled `@sarvam/voice-agents-sdk/browser`:
  *   1–5: Flag-OFF safe UX (zero runtime calls, 1 readiness check, 390/320px overflow,
  *        Open Yaadein shortcut, zero /api/family calls).
- *   6:   Real bundled `@sarvam/voice-agents-sdk/browser` simulation with fake WebSocket,
- *        synthetic user/bot transcripts, and secret/URL/transcript console canary assertions.
- *   7:   Delayed `getUserMedia` cancelled via Stop before resolving -> every track ended.
+ *   6:   Hindi OPEN_MEMORIES + zero signed URL / user / bot transcript console canaries.
+ *   7:   Delayed getUserMedia stopped BEFORE resolve -> >= 1 late track created, 0 live.
+ *   8:   Remote WebSocket close (code 1011, no interaction_end) -> track ends promptly &
+ *        disconnected state shown (well before 15s idle timeout).
+ *   9:   NotAllowedError -> exactly 1 getUserMedia call, 0 open sockets, 0 page errors.
+ *   10:  Unnamed reminder draft -> empty contact picker, Confirm disabled until chosen.
+ *   11:  OPEN_CONVERSATION -> focus lands on Adhuri baat card after sheet dismissal.
  */
 
 import { createRequire } from "node:module";
@@ -26,10 +30,7 @@ function assert(cond, msg) {
 async function run() {
   const browser = await chromium.launch({
     headless: true,
-    args: [
-      "--use-fake-device-for-media-stream",
-      "--use-fake-ui-for-media-stream",
-    ],
+    args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
     ...(CHROME_PATH ? { executablePath: CHROME_PATH } : {}),
   });
 
@@ -46,16 +47,12 @@ async function run() {
       familyCalls += 1;
       await r.fulfill({ status: 404, json: { error: "disabled" } });
     });
-
     await page.route("**/api/assistant/voice-runtime/**", async (r) => {
       runtimeCalls += 1;
       await r.fulfill({ status: 503, json: { error: "must not be called" } });
     });
-
     page.on("request", (req) => {
-      if (req.url().includes("/api/assistant/voice-session")) {
-        readinessCalls += 1;
-      }
+      if (req.url().includes("/api/assistant/voice-session")) readinessCalls += 1;
     });
 
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
@@ -80,34 +77,43 @@ async function run() {
     assert(familyCalls === 0, `5. Zero /api/family calls in public Demo (got ${familyCalls})`);
     await ctxOff.close();
 
-    // ── PART 2: Real bundled SDK simulation + console canary + late-mic stop ──
+    // ── PART 2: Real bundled SDK simulations ─────────────────────────────────
     const ctxSim = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const simPage = await ctxSim.newPage();
 
     const capturedConsole = [];
-    simPage.on("console", (msg) => {
-      capturedConsole.push(msg.text());
-    });
+    const pageErrors = [];
+    simPage.on("console", (msg) => capturedConsole.push(msg.text()));
+    simPage.on("pageerror", (err) => pageErrors.push(err.message));
 
     await simPage.addInitScript(() => {
       window.__lateMicTracks = [];
       window.__holdMic = false;
+      window.__denyMic = false;
+      window.__gumCalls = 0;
+      window.__wsCount = 0;
+      window.__nextUtterance = "मेरी यादें खोलो CANARY_USER_OPEN_MEM";
+      window.__suppressTranscripts = false;
       window.__releaseMic = null;
 
-      // Track every MediaStreamTrack & optionally hold getUserMedia
       const origGUM = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
       navigator.mediaDevices.getUserMedia = async (constraints) => {
+        window.__gumCalls += 1;
+        if (window.__denyMic) {
+          throw new DOMException("Permission denied", "NotAllowedError");
+        }
         if (window.__holdMic) {
+          window.__micPending = true;
           await new Promise((resolve) => {
             window.__releaseMic = resolve;
           });
+          window.__micPending = false;
         }
         const stream = await origGUM(constraints);
         for (const t of stream.getTracks()) window.__lateMicTracks.push(t);
         return stream;
       };
 
-      // Fake WebSocket implementing Sarvam Voice Agents server protocol
       class FakeVoiceWebSocket {
         static CONNECTING = 0;
         static OPEN = 1;
@@ -120,6 +126,7 @@ async function run() {
         onerror = null;
         constructor(url) {
           this.url = url;
+          window.__wsCount += 1;
           window.__lastFakeWs = this;
           setTimeout(() => {
             if (this.readyState !== 0) return;
@@ -146,7 +153,7 @@ async function run() {
                       data: JSON.stringify({
                         type: "server.event.transcription",
                         role: "user",
-                        content: "मेरी यादें खोलो CANARY_USER_OPEN_MEM",
+                        content: window.__nextUtterance,
                       }),
                     });
                     this.onmessage?.({
@@ -162,10 +169,10 @@ async function run() {
             }
           } catch {}
         }
-        close() {
+        close(code = 1000, reason = "closed") {
           if (this.readyState === 3) return;
           this.readyState = 3;
-          this.onclose?.({ code: 1000, reason: "closed" });
+          this.onclose?.({ code, reason });
         }
         addEventListener(type, fn) {
           if (type === "open") this.onopen = fn;
@@ -196,7 +203,7 @@ async function run() {
     await simPage.getByRole("button", { name: /Voice guide/i }).click();
     await simPage.getByRole("button", { name: /Start voice/i }).waitFor({ state: "visible" });
 
-    // 6. Full bundled-SDK Hindi OPEN_MEMORIES flow + zero canary console leaks
+    // 6. Hindi OPEN_MEMORIES + zero console canaries
     await simPage.getByRole("button", { name: /Start voice/i }).click();
     await simPage.getByText(/CANARY_USER_OPEN_MEM/).waitFor({ state: "visible", timeout: 8000 });
     await simPage.getByRole("button", { name: /Finish & review/i }).click();
@@ -208,29 +215,94 @@ async function run() {
     assert(!allLogs.includes("CANARY_USER_OPEN_MEM"), "6b. Zero user transcript canary in browser console");
     assert(!allLogs.includes("CANARY_BOT_REPLY_9"), "6c. Zero bot transcript canary in browser console");
 
-    // 7. Delayed getUserMedia cancelled via Stop BEFORE resolving -> every track ended
+    // 7. Delayed getUserMedia cancelled via Stop BEFORE resolve -> >= 1 track created, 0 live
     await simPage.getByRole("button", { name: "Calls" }).click();
     await simPage.getByRole("button", { name: /Voice guide/i }).click();
     await simPage.evaluate(() => {
       window.__lateMicTracks = [];
       window.__holdMic = true;
+      window.__micPending = false;
       window.__suppressTranscripts = true;
     });
     await simPage.getByRole("button", { name: /Start voice/i }).click();
-    await simPage.getByRole("button", { name: /Stop/i }).waitFor({ state: "visible", timeout: 5000 });
+    await simPage.waitForFunction(() => window.__micPending === true, null, { timeout: 5000 });
     await simPage.getByRole("button", { name: /Stop/i }).click();
     await simPage.getByRole("button", { name: /Start voice/i }).waitFor({ state: "visible", timeout: 5000 });
-    await simPage.evaluate(() => {
-      window.__releaseMic?.();
-    });
-    await simPage.waitForTimeout(400);
-    const liveTrackCount = await simPage.evaluate(
-      () => window.__lateMicTracks.filter((t) => t.readyState !== "ended").length
-    );
-    assert(liveTrackCount === 0, `7. Zero live mic tracks after Stop + late getUserMedia (got ${liveTrackCount})`);
+    await simPage.evaluate(() => window.__releaseMic?.());
+    await simPage.waitForFunction(() => window.__lateMicTracks.length >= 1, null, { timeout: 5000 });
+    await simPage.waitForTimeout(200);
+    const step7 = await simPage.evaluate(() => ({
+      total: window.__lateMicTracks.length,
+      live: window.__lateMicTracks.filter((t) => t.readyState !== "ended").length,
+    }));
+    assert(step7.total >= 1 && step7.live === 0, `7. Late mic stopped cleanly (total=${step7.total}, live=${step7.live})`);
 
+    // 8. Remote socket close (code 1011, no interaction_end) -> track ends promptly
+    await simPage.evaluate(() => {
+      window.__lateMicTracks = [];
+      window.__holdMic = false;
+      window.__suppressTranscripts = true;
+    });
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByText(/Listening/i).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.evaluate(() => {
+      window.__lastFakeWs?.close(1011, "server error");
+    });
+    await simPage.getByText(/Voice connection dropped/i).waitFor({ state: "visible", timeout: 5000 });
+    const step8 = await simPage.evaluate(() => ({
+      total: window.__lateMicTracks.length,
+      live: window.__lateMicTracks.filter((t) => t.readyState !== "ended").length,
+    }));
+    assert(step8.total >= 1 && step8.live === 0, `8. Remote 1011 close ended mic immediately (total=${step8.total}, live=${step8.live})`);
+
+    // 9. NotAllowedError -> 1 getUserMedia call, 0 new sockets, 0 page errors
+    await simPage.evaluate(() => {
+      window.__denyMic = true;
+      window.__gumCalls = 0;
+      window.__wsCount = 0;
+    });
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByText(/permission was denied/i).waitFor({ state: "visible", timeout: 5000 });
+    const step9 = await simPage.evaluate(() => ({
+      gumCalls: window.__gumCalls,
+      wsCount: window.__wsCount,
+    }));
+    assert(step9.gumCalls === 1, `9a. Exactly 1 denied getUserMedia call (got ${step9.gumCalls})`);
+    assert(step9.wsCount === 0, `9b. Zero sockets opened on denied mic (got ${step9.wsCount})`);
+
+    // 10. Unnamed reminder -> empty contact picker & Confirm disabled
+    await simPage.evaluate(() => {
+      window.__denyMic = false;
+      window.__suppressTranscripts = false;
+      window.__nextUtterance = "Remind me to call tomorrow at 7 pm";
+    });
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByText(/Remind me to call tomorrow at 7 pm/).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.getByRole("button", { name: /Finish & review/i }).click();
+    await simPage.getByRole("button", { name: /Review reminder/i }).click();
+    const confirmDisabled = await simPage.getByRole("button", { name: "Confirm reminder", exact: true }).isDisabled();
+    assert(confirmDisabled, "10. Unnamed voice reminder disables Confirm until contact is chosen");
+    await simPage.getByRole("button", { name: "Close sheet" }).click();
+
+    // 11. OPEN_CONVERSATION -> focus lands on Adhuri baat card (NOT Voice guide button)
+    await simPage.getByRole("button", { name: /Voice guide/i }).click();
+    await simPage.evaluate(() => {
+      window.__nextUtterance = "Who should I talk to today?";
+    });
+    await simPage.getByRole("button", { name: /Start voice/i }).click();
+    await simPage.getByText(/Who should I talk to today/).waitFor({ state: "visible", timeout: 8000 });
+    await simPage.getByRole("button", { name: /Finish & review/i }).click();
+    await simPage.getByRole("button", { name: /Open conversation/i }).click();
+    await simPage.waitForTimeout(150);
+    const activeInfo = await simPage.evaluate(() => ({
+      tag: document.activeElement?.tagName ?? "",
+      className: document.activeElement?.className ?? "",
+    }));
+    assert(activeInfo.className.includes("apna-empty-card"), `11. Focus landed on Adhuri baat card (got ${activeInfo.tag}.${activeInfo.className})`);
+
+    assert(pageErrors.length === 0, `12. Zero uncaught page errors (got ${pageErrors.length}: ${pageErrors.join("; ")})`);
     await ctxSim.close();
-    console.log("\n=== ALL DAY 2.4B.1 VOICE AGENTS E2E CHECKS PASSED ===");
+    console.log("\n=== ALL DAY 2.4B.2 VOICE AGENTS E2E CHECKS PASSED ===");
   } finally {
     await browser.close();
   }

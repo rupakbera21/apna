@@ -1,5 +1,30 @@
 # APNA — Session Handoff
 
+## Day 2.4B.2 · Remote-close teardown, pre-acquired mic, empty draft picker & focus restore · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Review follow-up on draft PR #7 (`5d81358`). Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### Before → After Fixes
+- **Remote socket close `1011` left mic live + 100 ms interval leak (`src/lib/voice-agent-client.ts`, `scripts/strip-sdk-logs-loader.cjs`, `src/features/VoiceGuideSheet.tsx`):**
+  - *Before:* Closing remotely with code `1011` (no `interaction_end`) left mic live and leaked the SDK's bare 100 ms `flushSendQueue` interval.
+  - *After:* Replaced async handle creation with synchronous `createVoiceAgentSession` controller; subscribed to `agent.waitForDisconnect()` right after `start()` for immediate teardown and localized `"disconnected"` state (well before 15s idle timeout); transformed bare `setInterval(() => this.flushSendQueue(), 100)` into a self-clearing `_apnaFlushInterval`.
+- **`NotAllowedError` retried 3× with open socket (`src/lib/voice-agent-client.ts`):**
+  - *Before:* SDK constraint fallback retried `getUserMedia` 3× with an open socket and page error.
+  - *After:* Pre-acquires **one** `MediaStream` *before* minting any session or opening a socket; `NotAllowedError` / `SecurityError` is immediately terminal (`1` call, `0` sockets, `0` page errors).
+- **Unnamed/ambiguous reminder defaulted to Dadi (`src/features/CallsAssistantView.tsx`):**
+  - Separated voice draft mode (`proposalMode`) from ordinary source reminders. Missing/ambiguous contact renders an accessible non-self `<select>` and keeps `Confirm reminder` **disabled** until explicitly chosen. Prism promise banner passes `source.contactId` explicitly.
+- **`OPEN_CONVERSATION` focus lost on dismissal (`src/features/CallsAssistantView.tsx`):**
+  - Deferred focus/scroll via `window.setTimeout(..., 0)` so it runs *after* `BottomSheet` cleanup restores `prevActive`, leaving `document.activeElement` on `DIV.apna-empty-card`.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 201/201 tests PASS**
+- Clean offline flag-OFF build (`252 kB` First Load JS): **PASS**
+- `day2-4b-voice-agents.mjs` (**2/2 sequential runs** on real bundled SDK + fake WebSocket + fake media): **ALL PASS** (`6a/6b/6c` zero console canaries, `7` late mic `total=1, live=0`, `8` remote `1011` `total=1, live=0`, `9a` `gumCalls=1`, `9b` `wsCount=0`, `10` unnamed reminder disabled, `11` focus on `DIV.apna-empty-card`, `12` `0` page errors)
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Isolated offline flag-ON build & private regressions (`day2-2g-receiver.mjs`, `day2-2h-regressions.mjs`): verified in current session
+- Live Samvaad verification remains **pending** for the owner.
+
 ## Day 2.4B.1 · Late-mic teardown, SDK transcript log sanitization & exact action routing · 26 December 2026 IST · feature/day2-4b-voice-agents
 
 Review fixes on draft PR #7 (`4c8eff0`). Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.

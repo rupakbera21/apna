@@ -51,8 +51,11 @@ interface CallsAssistantViewProps {
   source: ResolvedCallsSource | null;
   /** Validated memory handoff (only passed when source still exists). */
   handoff: ActiveCallsHandoff | null;
-  /** Fallback question from Radio call starter (only for note sources). */
-  defaultQuestion: string | null;
+  scopedAnalysis: FollowUpApiResponse | null;
+  onAnalysis: (scopeKey: string, result: FollowUpApiResponse) => void;
+  isSuppressed: boolean;
+  activeQuestion: string | null;
+  playableText: string;
   defaultHeading: string;
   /** Current in-memory Demo reminders. */
   reminders: CallReminder[];
@@ -112,7 +115,11 @@ export function CallsAssistantView({
   showMiniPlayer,
   source,
   handoff,
-  defaultQuestion,
+  scopedAnalysis,
+  onAnalysis,
+  isSuppressed,
+  activeQuestion,
+  playableText,
   defaultHeading,
   reminders,
   isPlayingCallsAudio,
@@ -142,8 +149,6 @@ export function CallsAssistantView({
   const scopeKey = source?.scopeKey ?? "none";
 
   const [analyzing, setAnalyzing] = useState(false);
-  const [analysis, setAnalysis] = useState<FollowUpApiResponse | null>(null);
-  const [analysisScopeKey, setAnalysisScopeKey] = useState<string | null>(null);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
   const [remindOpen, setRemindOpen] = useState(false);
@@ -171,8 +176,7 @@ export function CallsAssistantView({
     abortRef.current = null;
     onCancelCallsAudio?.();
     setAnalyzing(false);
-    setAnalysis(null);
-    setAnalysisScopeKey(null);
+    // Analysis belongs to the shared Calls/Saathi scope, even across tab changes.
     setAnalysisError(null);
     setRemindOpen(false);
     setEditingReminderId(null);
@@ -180,6 +184,10 @@ export function CallsAssistantView({
     setProposalMode(false);
     setCustomError(null);
     setVoiceNotice(null);
+    return () => {
+      reqSeqRef.current += 1;
+      abortRef.current?.abort();
+    };
   }, [scopeKey, isPrivateMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Refresh due/overdue state when returning to foreground or every 30s.
@@ -194,12 +202,6 @@ export function CallsAssistantView({
       document.removeEventListener("visibilitychange", refresh);
     };
   }, []);
-
-  const scopedAnalysis = analysisScopeKey === scopeKey ? analysis : null;
-  const isSuppressed = Boolean(
-    scopedAnalysis?.decision.suppressedForSensitivity ||
-      scopedAnalysis?.decision.nextStep === "skip"
-  );
 
   // The audio owner can change while analysis is pending. Use the
   // current render's guarded callback for both server and local skip.
@@ -223,23 +225,11 @@ export function CallsAssistantView({
       : contactMember.name
     : null;
 
-  const activeQuestion = isSuppressed
-    ? null
-    : scopedAnalysis
-      ? scopedAnalysis.question
-      : handoff
-        ? handoff.question
-        : defaultQuestion ?? null;
-
   const activeEvidence = isSuppressed
     ? null
     : scopedAnalysis
       ? scopedAnalysis.evidenceQuote
       : handoff?.evidenceQuote ?? null;
-
-  const playableText = isSuppressed
-    ? ""
-    : (activeQuestion ?? source?.approvedText ?? "").trim();
 
   const isThisEveningAvailable = useMemo(() => {
     const now = new Date(nowTick);
@@ -398,8 +388,7 @@ export function CallsAssistantView({
           sourceKind: source.sourceKind,
           sourceCreatedAt: source.sourceCreatedAt,
         });
-        setAnalysis(local);
-        setAnalysisScopeKey(activeScope);
+        onAnalysis(activeScope, local);
         setAnalysisError(
           hindi
             ? "अभी ऑनलाइन सुझाव उपलब्ध नहीं है। सुरक्षित स्थानीय सुझाव दिखाया गया है।"
@@ -409,8 +398,7 @@ export function CallsAssistantView({
       }
       const data = (await res.json()) as FollowUpApiResponse;
       if (reqSeqRef.current !== reqId) return;
-      setAnalysis(data);
-      setAnalysisScopeKey(activeScope);
+      onAnalysis(activeScope, data);
     } catch (err) {
       if ((err as Error)?.name === "AbortError") return;
       if (reqSeqRef.current !== reqId) return;
@@ -423,8 +411,7 @@ export function CallsAssistantView({
         sourceKind: source.sourceKind,
         sourceCreatedAt: source.sourceCreatedAt,
       });
-      setAnalysis(local);
-      setAnalysisScopeKey(activeScope);
+      onAnalysis(activeScope, local);
       setAnalysisError(
         hindi
           ? "नेटवर्क समस्या है। सुरक्षित स्थानीय सुझाव दिखाया गया है।"

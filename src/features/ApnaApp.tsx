@@ -62,7 +62,7 @@ import { YaadeinView } from "./YaadeinView";
 import { YaadeinComposer } from "./YaadeinComposer";
 import { YaadeinDetailView } from "./YaadeinDetailView";
 import { CallsAssistantView } from "./CallsAssistantView";
-import type { ActiveCallsHandoff, CallReminder } from "@/lib/assistant-contracts";
+import type { ActiveCallsHandoff, CallReminder, FollowUpApiResponse } from "@/lib/assistant-contracts";
 import { resolveActiveCallsSource, selectViewerReminders } from "@/lib/assistant-selectors";
 import { formatIstReminderLabel } from "@/lib/assistant-time";
 import { canViewMemory } from "@/lib/yaadein-selectors";
@@ -138,6 +138,10 @@ export function ApnaApp() {
   const [reminders, setReminders] = useState<CallReminder[]>([]);
   const [callsHandoff, setCallsHandoff] = useState<ActiveCallsHandoff | null>(null);
   const [focusedReminderId, setFocusedReminderId] = useState<string | null>(null);
+  const [callsDecision, setCallsDecision] = useState<{
+    scopeKey: string;
+    result: FollowUpApiResponse;
+  } | null>(null);
   const [saathiSheetOpen, setSaathiSheetOpen] = useState(false);
   const [saathiStopSignal, setSaathiStopSignal] = useState(0);
   const saathiProposalSeqRef = useRef(0);
@@ -356,6 +360,7 @@ export function ApnaApp() {
     setFocusedReminderId(null);
     setSaathiSheetOpen(false);
     setPendingSaathiProposal(null);
+    setCallsDecision(null);
     saathiHistoryRef.current = [];
     setSaathiStopSignal((n) => n + 1);
     setPendingCallsAudioToken(null);
@@ -1404,6 +1409,7 @@ export function ApnaApp() {
     setFocusedReminderId(null);
     setSaathiSheetOpen(false);
     setPendingSaathiProposal(null);
+    setCallsDecision(null);
     saathiHistoryRef.current = [];
     setSaathiStopSignal((n) => n + 1);
     if (callsAudioTokenRef.current > 0 || activeAudioKey?.startsWith("calls:")) {
@@ -1463,6 +1469,7 @@ export function ApnaApp() {
     setFocusedReminderId(null);
     setSaathiSheetOpen(false);
     setPendingSaathiProposal(null);
+    setCallsDecision(null);
     saathiHistoryRef.current = [];
     setSaathiStopSignal((n) => n + 1);
     setPendingCallsAudioToken(null);
@@ -2041,7 +2048,8 @@ export function ApnaApp() {
     />
   );
 
-  const renderCalls = () => {
+  // Both playback controls must use the same visible source, question and Prism decision.
+  const { resolvedSource, activeHandoff } = (() => {
     const rawMemory =
       !isPrivateMode && callsHandoff?.sourceKind === "memory"
         ? (demoMemories.find((m) => m.id === callsHandoff.sourceId) ?? null)
@@ -2086,6 +2094,29 @@ export function ApnaApp() {
           locale: activeDisplayLocale,
         });
 
+    return { resolvedSource, activeHandoff };
+  })();
+  const callsScope = resolvedSource?.scopeKey;
+  useEffect(() => {
+    setCallsDecision((current) => current?.scopeKey === callsScope ? current : null);
+  }, [callsScope]);
+  const scopedAnalysis = callsDecision && callsDecision.scopeKey === callsScope
+    ? callsDecision.result
+    : null;
+  const isSuppressed = Boolean(
+    scopedAnalysis?.decision.suppressedForSensitivity ||
+    scopedAnalysis?.decision.nextStep === "skip"
+  );
+  const activeQuestion = isSuppressed
+    ? null
+    : scopedAnalysis
+      ? scopedAnalysis.question
+      : activeHandoff ? activeHandoff.question : callStarter.question ?? null;
+  const playableText = isSuppressed || !resolvedSource
+    ? ""
+    : (activeQuestion ?? resolvedSource.approvedText).trim();
+
+  const renderCalls = () => {
     const isPlayingCallsAudio =
       isPlaying && Boolean(activeAudioKey?.startsWith("calls:"));
     const isGeneratingCallsAudio = pendingCallsAudioToken !== null;
@@ -2108,7 +2139,11 @@ export function ApnaApp() {
         showMiniPlayer={showMiniPlayer}
         source={resolvedSource}
         handoff={activeHandoff}
-        defaultQuestion={activeHandoff ? null : callStarter.question}
+        scopedAnalysis={scopedAnalysis}
+        onAnalysis={(scopeKey, result) => setCallsDecision({ scopeKey, result })}
+        isSuppressed={isSuppressed}
+        activeQuestion={activeQuestion}
+        playableText={playableText}
         defaultHeading={callStarter.heading}
         reminders={isPrivateMode ? [] : reminders}
         isPlayingCallsAudio={isPlayingCallsAudio}
@@ -2118,7 +2153,7 @@ export function ApnaApp() {
         onClearHandoff={() => setCallsHandoff(null)}
         onOpenCallPreview={(name) => setCallSheetTarget(name)}
         onPlaySourceText={(text, _label, key) => {
-          if (pendingCallsAudioToken !== null) return;
+          if (!playableText || playableText !== text || pendingCallsAudioToken !== null) return;
           const hasDevanagari = /[\u0900-\u097F]/.test(text);
           const token = ++callsAudioTokenRef.current;
           setPendingCallsAudioToken(token);
@@ -2141,6 +2176,8 @@ export function ApnaApp() {
             .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
           const latestFromAuthor = authorNotes[0];
           if (!latestFromAuthor) return false;
+          if (isSuppressed && resolvedSource?.sourceKind === "note" &&
+              resolvedSource.sourceId === latestFromAuthor.id) return false;
           const text = latestFromAuthor.transcript.trim();
           const hasDevanagari = /[\u0900-\u097F]/.test(text);
           const key = `calls:author:${authorId}:${latestFromAuthor.id}:${activeDisplayLocale}`;
@@ -2685,120 +2722,70 @@ export function ApnaApp() {
               onStop={saathiCompact.stop}
             />
           )}
-          {(() => {
-            const rawMem =
-              !isPrivateMode && callsHandoff?.sourceKind === "memory"
-                ? (demoMemories.find((m) => m.id === callsHandoff.sourceId) ?? null)
-                : null;
-            const resolvedMem = rawMem && canViewMemory(rawMem, activeActor) ? rawMem : null;
-            const activeHandoffForSaathi =
-              !isPrivateMode && callsHandoff
-                ? callsHandoff.sourceKind === "memory"
-                  ? resolvedMem && resolvedMem.approvedText === callsHandoff.sourceRevision
-                    ? callsHandoff
-                    : null
-                  : callsHandoff
-                : null;
-            const saathiCallsSource = isPrivateMode
-              ? null
-              : resolveActiveCallsSource({
-                  viewerId: activeActor,
-                  viewerName: activeDisplayName,
-                  members: SHARMA_MEMBERS,
-                  handoff: activeHandoffForSaathi,
-                  memory: resolvedMem
-                    ? {
-                        id: resolvedMem.id,
-                        title: resolvedMem.title,
-                        approvedText: resolvedMem.approvedText,
-                        createdAt: resolvedMem.savedAt,
-                        storytellerId: resolvedMem.storytellerAvatar,
-                        recipientId: resolvedMem.recipientId,
-                      }
-                    : null,
-                  latestNote: latestNote
-                    ? {
-                        id: latestNote.id,
-                        authorId: latestNote.authorId,
-                        authorName: latestNote.authorName,
-                        recipientId: latestNote.recipientId,
-                        transcript: latestNote.transcript,
-                        createdAt: latestNote.createdAt,
-                      }
-                    : null,
-                  locale: activeDisplayLocale,
-                });
-            const saathiPlayableText =
-              !isPrivateMode && saathiCallsSource
-                ? saathiCallsSource.approvedText.trim()
-                : "";
-            return (
-              <VoiceGuideSheet
-                open={saathiSheetOpen}
-                locale={activeDisplayLocale}
-                viewerId={activeActor}
-                members={SHARMA_MEMBERS}
-                isPrivateMode={isPrivateMode}
-                canPlayCurrentPrompt={Boolean(saathiPlayableText)}
-                isGeneratingCallsAudio={pendingCallsAudioToken !== null}
-                stopSignal={saathiStopSignal}
-                onClose={() => setSaathiSheetOpen(false)}
-                onMinimizeForNavigation={() => setSaathiSheetOpen(false)}
-                onCompactStateChange={setSaathiCompact}
-                onBeforeStartVoice={() => {
-                  if (pendingCallsAudioToken !== null || activeAudioKey?.startsWith("calls:")) {
-                    narrationReqSeqRef.current += 1;
-                    callsAudioTokenRef.current += 1;
-                    setPendingCallsAudioToken(null);
-                    setIsGeneratingAudio(false);
-                    if (activeAudioKey?.startsWith("calls:")) clearPlayer();
-                  }
-                }}
-                onPlayCurrentPrompt={() => {
-                  if (!saathiPlayableText || !saathiCallsSource || pendingCallsAudioToken !== null) {
-                    return;
-                  }
-                  const hasDevanagari = /[\u0900-\u097F]/.test(saathiPlayableText);
-                  const key = `calls:${saathiCallsSource.scopeKey}:${activeDisplayLocale}:${saathiPlayableText.slice(0, 24)}`;
-                  const token = ++callsAudioTokenRef.current;
-                  setPendingCallsAudioToken(token);
-                  void requestNarration({
-                    text: saathiPlayableText,
-                    languageCode: hasDevanagari ? "hi-IN" : activeDisplayLocale,
-                    actorId: hasDevanagari
-                      ? "family-radio"
-                      : (saathiCallsSource.contactId ?? "family-radio"),
-                    sourceKey: key,
-                    assetKey: key,
-                  }).finally(() => {
-                    if (callsAudioTokenRef.current === token) {
-                      setPendingCallsAudioToken(null);
-                    }
-                  });
-                }}
-                onOpenYaadein={() => navigateTo("yaadein", "tab")}
-                onExecuteProposal={(proposal: VoiceActionProposal) => {
-                  if (proposal.kind === "OPEN_MEMORIES") {
-                    navigateTo("yaadein", "tab");
-                  } else if (proposal.kind === "GO_HOME") {
-                    navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "tab");
-                  } else if (proposal.kind === "GO_BACK") {
-                    const prev = saathiHistoryRef.current.pop();
-                    const fallback: ActiveScreen = activeActor === "dadi" ? "dadi-home" : "ghar";
-                    navigateTo(prev ?? fallback, "back");
-                  } else if (
-                    proposal.kind === "OPEN_CONVERSATION" ||
-                    proposal.kind === "PLAY_UPDATE" ||
-                    proposal.kind === "DRAFT_REMINDER"
-                  ) {
-                    saathiProposalSeqRef.current += 1;
-                    setPendingSaathiProposal({ id: saathiProposalSeqRef.current, proposal });
-                    navigateTo("calls", "forward");
-                  }
-                }}
-              />
-            );
-          })()}
+          <VoiceGuideSheet
+            open={saathiSheetOpen}
+            locale={activeDisplayLocale}
+            viewerId={activeActor}
+            members={SHARMA_MEMBERS}
+            isPrivateMode={isPrivateMode}
+            canPlayCurrentPrompt={Boolean(playableText)}
+            isGeneratingCallsAudio={pendingCallsAudioToken !== null}
+            stopSignal={saathiStopSignal}
+            onClose={() => setSaathiSheetOpen(false)}
+            onMinimizeForNavigation={() => setSaathiSheetOpen(false)}
+            onCompactStateChange={setSaathiCompact}
+            onBeforeStartVoice={() => {
+              if (pendingCallsAudioToken !== null || activeAudioKey?.startsWith("calls:")) {
+                narrationReqSeqRef.current += 1;
+                callsAudioTokenRef.current += 1;
+                setPendingCallsAudioToken(null);
+                setIsGeneratingAudio(false);
+                if (activeAudioKey?.startsWith("calls:")) clearPlayer();
+              }
+            }}
+            onPlayCurrentPrompt={() => {
+              if (!playableText || !resolvedSource || pendingCallsAudioToken !== null) {
+                return;
+              }
+              const hasDevanagari = /[\u0900-\u097F]/.test(playableText);
+              const key = `calls:${resolvedSource.scopeKey}:${activeDisplayLocale}:${playableText.slice(0, 24)}`;
+              const token = ++callsAudioTokenRef.current;
+              setPendingCallsAudioToken(token);
+              void requestNarration({
+                text: playableText,
+                languageCode: hasDevanagari ? "hi-IN" : activeDisplayLocale,
+                actorId: hasDevanagari
+                  ? "family-radio"
+                  : (resolvedSource.contactId ?? "family-radio"),
+                sourceKey: key,
+                assetKey: key,
+              }).finally(() => {
+                if (callsAudioTokenRef.current === token) {
+                  setPendingCallsAudioToken(null);
+                }
+              });
+            }}
+            onOpenYaadein={() => navigateTo("yaadein", "tab")}
+            onExecuteProposal={(proposal: VoiceActionProposal) => {
+              if (proposal.kind === "OPEN_MEMORIES") {
+                navigateTo("yaadein", "tab");
+              } else if (proposal.kind === "GO_HOME") {
+                navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "tab");
+              } else if (proposal.kind === "GO_BACK") {
+                const prev = saathiHistoryRef.current.pop();
+                const fallback: ActiveScreen = activeActor === "dadi" ? "dadi-home" : "ghar";
+                navigateTo(prev ?? fallback, "back");
+              } else if (
+                proposal.kind === "OPEN_CONVERSATION" ||
+                proposal.kind === "PLAY_UPDATE" ||
+                proposal.kind === "DRAFT_REMINDER"
+              ) {
+                saathiProposalSeqRef.current += 1;
+                setPendingSaathiProposal({ id: saathiProposalSeqRef.current, proposal });
+                navigateTo("calls", "forward");
+              }
+            }}
+          />
           {screen === "family" && renderFamily()}
 
           {showMiniPlayer && (

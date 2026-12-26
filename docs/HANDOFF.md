@@ -1,5 +1,30 @@
 # APNA — Session Handoff
 
+## Day 2.4C.3 · Unified Calls privacy suppression & wrapped farewell label · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Applied the Day 2.4C.3 candidate diff cleanly on `aaba681` in draft PR #7 (`feature/day2-4b-voice-agents`). Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### What Shipped
+- **Shared Calls + Saathi suppression & source state (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Lifted `callsDecision` (`{ scopeKey, result }`) into `ApnaApp.tsx` and derived `resolvedSource`, `activeHandoff`, `scopedAnalysis`, `isSuppressed`, `activeQuestion`, and `playableText` once for both `CallsAssistantView` and `VoiceGuideSheet`.
+  - Scoped suppression (`suppressedForSensitivity === true` or `nextStep === "skip"`) now survives tab switches (`Ghar ↔ Calls`), guards `onPlaySourceText` and `onPlayAuthorUpdate`, disables both Calls `Listen` and Voice guide `Play current prompt`, and clears on persona/reset/logout or source scope change.
+  - Added cleanup abort (`reqSeqRef` + `abortRef`) in `CallsAssistantView` scope effect so late in-flight responses cannot reopen playback.
+- **Wrapped compact farewell label (`src/app/globals.css`):**
+  - `.apna-saathi-strip[data-saathi-status="ended"] .apna-saathi-strip-label` wraps cleanly (`white-space: normal`, `overflow-wrap: anywhere`, `line-height: 1.4`) instead of ellipsizing.
+- **Regressions (`tests/e2e/day2-4-assistant.mjs`):**
+  - Added `7f. Voice guide respects the suppressed Calls source` and `7g. Suppression survives tab changes`, switching to a fresh eligible source for step 10.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 202/202 tests PASS**
+- Clean offline flag-OFF build (`261 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3382`):
+  - `day2-4-assistant.mjs` (incl. `7a`–`7g`, `8`–`10b`): **ALL PASS**
+  - `day2-4b-voice-agents.mjs` (`1`–`18`, `0` console canaries, `0` page errors): **ALL PASS**
+  - `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`261 kB` First Load JS) & private regressions (`127.0.0.1:3381`): `day2-2g-receiver.mjs` (`1`–`7`), `day2-2h-regressions.mjs`: **ALL PASS**
+- **Actual spend:** `$0`. Live Samvaad verification remains **pending** for the owner. Keep PR #7 in draft.
+
 ## Day 2.4C.2 · Compact lifecycle, mute gating, turn buffer, GO_BACK history & scoped Aura theme · 26 December 2026 IST · feature/day2-4b-voice-agents
 
 Implemented on `feature/day2-4b-voice-agents` from `af0d51a`. Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.

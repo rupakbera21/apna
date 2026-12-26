@@ -280,7 +280,8 @@ describe("Deterministic voice intent resolver", () => {
     expect(resolveVoiceIntent({ utterance: "yes", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
     expect(resolveVoiceIntent({ utterance: "हाँ", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("CLARIFY");
     expect(resolveVoiceIntent({ utterance: "रुको", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("STOP");
-    expect(resolveVoiceIntent({ utterance: "don't remind me to call Dadi", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("STOP");
+    expect(resolveVoiceIntent({ utterance: "don't remind me to call Dadi", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CANCEL_ACTION");
+    expect(resolveVoiceIntent({ utterance: "यादें मत खोलो", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("CANCEL_ACTION");
     expect(resolveVoiceIntent({ utterance: "Remind me to call Dadi tomorrow if I can", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
     expect(resolveVoiceIntent({ utterance: "Open my memories and remind me to call Dadi", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
   });

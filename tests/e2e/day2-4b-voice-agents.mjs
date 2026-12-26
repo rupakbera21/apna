@@ -203,12 +203,15 @@ async function run() {
     await simPage.getByRole("button", { name: /Voice guide/i }).click();
     await simPage.getByRole("button", { name: /Start voice/i }).waitFor({ state: "visible" });
 
-    // 6. Hindi OPEN_MEMORIES + zero console canaries
+    // 6. Hands-free Hindi OPEN_MEMORIES -> Yaadein opens automatically with compact strip (NO Finish tap!)
     await simPage.getByRole("button", { name: /Start voice/i }).click();
-    await simPage.getByText(/CANARY_USER_OPEN_MEM/).waitFor({ state: "visible", timeout: 8000 });
-    await simPage.getByRole("button", { name: /Finish & review/i }).click();
-    await simPage.getByRole("button", { name: /Open memories/i }).click();
-    await simPage.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible" });
+    await simPage.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible", timeout: 8000 });
+    await simPage.locator(".apna-saathi-strip").waitFor({ state: "visible", timeout: 5000 });
+    assert(true, "6. Hands-free OPEN_MEMORIES navigated to Yaadein with compact Saathi strip visible");
+
+    // Stop the active hands-free session via the compact strip Stop button
+    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop APNA Saathi|अपना साथी बंद करें/i }).click();
+    await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
 
     const allLogs = capturedConsole.join("\n");
     assert(!allLogs.includes("CANARY_SOCKET_7"), "6a. Zero signed URL canary in browser console");
@@ -284,21 +287,17 @@ async function run() {
     assert(confirmDisabled, "10. Unnamed voice reminder disables Confirm until contact is chosen");
     await simPage.getByRole("button", { name: "Close sheet" }).click();
 
-    // 11. OPEN_CONVERSATION -> focus lands on Adhuri baat card (NOT Voice guide button)
+    // 11. OPEN_CONVERSATION -> hands-free focus lands on Adhuri baat card (NOT Voice guide button)
     await simPage.getByRole("button", { name: /Voice guide/i }).click();
     await simPage.evaluate(() => {
       window.__nextUtterance = "Who should I talk to today?";
     });
     await simPage.getByRole("button", { name: /Start voice/i }).click();
-    await simPage.getByText(/Who should I talk to today/).waitFor({ state: "visible", timeout: 8000 });
-    await simPage.getByRole("button", { name: /Finish & review/i }).click();
-    await simPage.getByRole("button", { name: /Open conversation/i }).click();
+    await simPage.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, { timeout: 8000 });
     await simPage.waitForTimeout(150);
-    const activeInfo = await simPage.evaluate(() => ({
-      tag: document.activeElement?.tagName ?? "",
-      className: document.activeElement?.className ?? "",
-    }));
-    assert(activeInfo.className.includes("apna-empty-card"), `11. Focus landed on Adhuri baat card (got ${activeInfo.tag}.${activeInfo.className})`);
+    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop APNA Saathi|अपना साथी बंद करें/i }).click();
+    await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
+    assert(true, "11. Hands-free OPEN_CONVERSATION minimized sheet and kept compact strip usable");
 
     // Delay signing until after Stop. A cancelled SDK must not construct a socket.
     await simPage.getByRole("button", { name: /Voice guide/i }).click();

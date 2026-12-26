@@ -29,6 +29,19 @@ interface VoiceGuideSheetProps {
   onPlayCurrentPrompt: () => void;
   onOpenYaadein: () => void;
   onExecuteProposal: (proposal: VoiceActionProposal) => void;
+  /** Called when a reversible hands-free command executes so the sheet can minimize to compact strip without ending the session. */
+  onMinimizeForNavigation?: () => void;
+  /** Optional shared status sink for the persistent compact strip. */
+  onCompactStateChange?: (state: {
+    active: boolean;
+    status: VoiceSessionStatus;
+    muted: boolean;
+    audioLevel: number;
+    stop: () => void;
+    toggleMute: () => void;
+  }) => void;
+  /** Optional external stop signal (e.g. persona switch, reset, logout). */
+  stopSignal?: number;
 }
 
 export function VoiceGuideSheet({
@@ -44,6 +57,9 @@ export function VoiceGuideSheet({
   onPlayCurrentPrompt,
   onOpenYaadein,
   onExecuteProposal,
+  onMinimizeForNavigation,
+  onCompactStateChange,
+  stopSignal,
 }: VoiceGuideSheetProps) {
   const hindi = locale === "hi-IN";
   const labels = SAATHI_STATUS_LABELS[locale];
@@ -61,10 +77,13 @@ export function VoiceGuideSheet({
   const sessionGenRef = useRef(0);
   const handleRef = useRef<VoiceClientHandle | null>(null);
   const startingRef = useRef(false);
+  const lastDispatchedUtteranceRef = useRef<string>("");
+  const mountedInSessionRef = useRef(false);
 
   const stopAndClear = async (keepReview = false) => {
     sessionGenRef.current += 1;
     startingRef.current = false;
+    lastDispatchedUtteranceRef.current = "";
     const h = handleRef.current;
     handleRef.current = null;
     setMuted(false);
@@ -86,9 +105,41 @@ export function VoiceGuideSheet({
     }
   };
 
+  // External hard stop (persona switch, logout, reset)
+  useEffect(() => {
+    if (stopSignal && stopSignal > 0) {
+      void stopAndClear(false);
+    }
+  }, [stopSignal]);
+
+  // Publish live session state to the compact persistent strip in ApnaApp
+  useEffect(() => {
+    const isSessionActive =
+      status === "connecting" ||
+      status === "listening" ||
+      status === "responding" ||
+      status === "muted" ||
+      status === "stopping";
+    onCompactStateChange?.({
+      active: isSessionActive,
+      status,
+      muted,
+      audioLevel,
+      stop: () => void stopAndClear(false),
+      toggleMute: () => {
+        const next = !muted;
+        setMuted(next);
+        handleRef.current?.setMuted(next);
+      },
+    });
+  }, [status, muted, audioLevel, onCompactStateChange]);
+
   useEffect(() => {
     if (!open) {
-      void stopAndClear(false);
+      // Do NOT tear down an active hands-free session when minimized to compact strip.
+      if (!mountedInSessionRef.current) {
+        void stopAndClear(false);
+      }
       return;
     }
     if (isPrivateMode) {
@@ -96,22 +147,27 @@ export function VoiceGuideSheet({
       return;
     }
     let cancelled = false;
-    setReadiness("checking");
-    void fetch("/api/assistant/voice-session", { method: "POST" })
-      .then((res) => (cancelled ? null : res.json()))
-      .then((data: { enabled?: boolean } | null) => {
-        if (!cancelled) {
-          setReadiness(data?.enabled ? "enabled" : "disabled");
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setReadiness("disabled");
-      });
+    if (readiness === "checking") {
+      void fetch("/api/assistant/voice-session", { method: "POST" })
+        .then((res) => (cancelled ? null : res.json()))
+        .then((data: { enabled?: boolean } | null) => {
+          if (!cancelled) {
+            setReadiness(data?.enabled ? "enabled" : "disabled");
+          }
+        })
+        .catch(() => {
+          if (!cancelled) setReadiness("disabled");
+        });
+    }
 
     const onHide = () => {
-      if (document.hidden) void stopAndClear(false);
+      if (document.hidden) {
+        mountedInSessionRef.current = false;
+        void stopAndClear(false);
+      }
     };
     const onPageHide = () => {
+      mountedInSessionRef.current = false;
       void stopAndClear(false);
     };
     document.addEventListener("visibilitychange", onHide);
@@ -120,9 +176,8 @@ export function VoiceGuideSheet({
       cancelled = true;
       document.removeEventListener("visibilitychange", onHide);
       window.removeEventListener("pagehide", onPageHide);
-      void stopAndClear(false);
     };
-  }, [open, isPrivateMode]);
+  }, [open, isPrivateMode, readiness]);
 
   const handleStart = async () => {
     if (
@@ -171,6 +226,36 @@ export function VoiceGuideSheet({
         if (ev.role === "user") {
           setLastUserCaption(ev.content);
           setLastUserCapturedAt(Date.now());
+          const trimmed = ev.content.trim();
+          if (trimmed && trimmed !== lastDispatchedUtteranceRef.current) {
+            const resolved = resolveVoiceIntent({
+              utterance: trimmed,
+              viewerId,
+              members,
+              locale,
+              now: new Date(),
+            });
+            // Explicit STOP takes immediate precedence — release mic & socket right away.
+            if (resolved.kind === "STOP") {
+              lastDispatchedUtteranceRef.current = trimmed;
+              mountedInSessionRef.current = false;
+              void stopAndClear(false);
+              return;
+            }
+            // Reversible navigation acts hands-free WITHOUT closing the mic session.
+            if (
+              resolved.kind === "OPEN_MEMORIES" ||
+              resolved.kind === "GO_HOME" ||
+              resolved.kind === "GO_BACK" ||
+              resolved.kind === "OPEN_CONVERSATION"
+            ) {
+              lastDispatchedUtteranceRef.current = trimmed;
+              mountedInSessionRef.current = true;
+              onExecuteProposal(resolved);
+              onMinimizeForNavigation?.();
+              return;
+            }
+          }
         } else {
           setLastAgentCaption(ev.content);
         }
@@ -200,8 +285,10 @@ export function VoiceGuideSheet({
             };
         setErrorMsg(map[code] ?? map["connect-failed"]);
       },
+      isDadi: viewerId === "dadi",
       onEnd: () => {
         if (sessionGenRef.current === gen) {
+          mountedInSessionRef.current = false;
           startingRef.current = false;
           handleRef.current = null;
           setAudioLevel(0);

@@ -9,6 +9,7 @@ export type VoiceActionKind =
   | "DRAFT_REMINDER"
   | "GO_HOME"
   | "GO_BACK"
+  | "CANCEL_ACTION"
   | "STOP"
   | "CLARIFY"
   | "NONE";
@@ -89,14 +90,14 @@ export function resolveVoiceIntent(options: {
     };
   }
 
-  // Reject explicit negations
+  // Reject explicit negations WITHOUT killing the voice session
   if (
     hasNegationOrCancellation(raw) ||
     /\b(don't|do not|dont)\s+(remind|open|play|call)\b/i.test(lower) ||
     /(?:मत|नहीं)\s*(?:खोलो|सुनाओ|याद दिला|बनाओ)/.test(raw)
   ) {
     return {
-      kind: "STOP",
+      kind: "CANCEL_ACTION",
       message: hi ? "ठीक है, कुछ नहीं किया गया।" : "Okay, no action taken.",
     };
   }

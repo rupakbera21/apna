@@ -73,6 +73,11 @@ interface CallsAssistantViewProps {
   onOpenSource: () => void;
   onBack?: () => void;
   onGoHome?: () => void;
+  /** Opens the app-level persistent APNA Saathi voice sheet. */
+  onOpenSaathi?: () => void;
+  /** Optional voice proposal dispatched from the app-level persistent Saathi session. */
+  incomingSaathiProposal?: { id: number; proposal: VoiceActionProposal } | null;
+  onConsumeSaathiProposal?: (id: number) => void;
   onConfirmReminder: (reminder: CallReminder) => void;
   onRescheduleReminder: (reminderId: string, dueAtIso: string) => void;
   onCompleteReminder: (reminderId: string) => void;
@@ -123,6 +128,9 @@ export function CallsAssistantView({
   onOpenSource,
   onBack,
   onGoHome,
+  onOpenSaathi,
+  incomingSaathiProposal,
+  onConsumeSaathiProposal,
   onConfirmReminder,
   onRescheduleReminder,
   onCompleteReminder,
@@ -153,6 +161,7 @@ export function CallsAssistantView({
   const abortRef = useRef<AbortController | null>(null);
   const reqSeqRef = useRef(0);
   const confirmingRef = useRef(false);
+  const consumedSaathiProposalRef = useRef<number | null>(null);
 
   // Immediately clear stale derived state & cancel in-flight requests whenever
   // the viewer, source, revision, or mode changes.
@@ -314,6 +323,43 @@ export function CallsAssistantView({
     setSelectedDueIso(iso);
     setCustomDateTime(toIstDateTimeLocalValue(iso));
   };
+
+  // Consume proposals dispatched by the lifted app-level Saathi session.
+  useEffect(() => {
+    if (!incomingSaathiProposal) return;
+    if (consumedSaathiProposalRef.current === incomingSaathiProposal.id) return;
+    consumedSaathiProposalRef.current = incomingSaathiProposal.id;
+    const { id, proposal } = incomingSaathiProposal;
+    setVoiceNotice(null);
+    if (proposal.kind === "OPEN_CONVERSATION") {
+      window.setTimeout(() => {
+        const el = conversationCardRef.current;
+        if (el) {
+          el.scrollIntoView({ behavior: "smooth", block: "center" });
+          el.focus();
+        }
+      }, 0);
+    } else if (proposal.kind === "PLAY_UPDATE" && proposal.contactId) {
+      const ok = onPlayAuthorUpdate ? onPlayAuthorUpdate(proposal.contactId) : false;
+      if (!ok) {
+        const target = SHARMA_MEMBERS[proposal.contactId];
+        const name = target ? (hindi ? target.hindiName : target.name) : "";
+        setVoiceNotice(
+          hindi
+            ? `${name} की कोई उपलब्ध ख़बर अभी नहीं मिली।`
+            : `No eligible update from ${name} is available right now.`
+        );
+      }
+    } else if (proposal.kind === "DRAFT_REMINDER") {
+      openReminderSheet({
+        draftContactId: proposal.contactId ?? null,
+        dueIso: proposal.dueAtIso ?? null,
+        fromProposal: true,
+      });
+    }
+    onConsumeSaathiProposal?.(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [incomingSaathiProposal, hindi]);
 
   const handleFindFollowUp = async () => {
     if (isPrivateMode || analyzing || !source || !source.approvedText.trim()) return;
@@ -495,7 +541,7 @@ export function CallsAssistantView({
           type="button"
           className="apna-btn-secondary"
           style={{ width: "auto", minHeight: "40px", padding: "0 12px", fontSize: "13px" }}
-          onClick={() => setVoiceSheetOpen(true)}
+          onClick={() => (onOpenSaathi ? onOpenSaathi() : setVoiceSheetOpen(true))}
         >
           <Mic size={15} />
           <span>{hindi ? "APNA से बोलें" : "Voice guide"}</span>

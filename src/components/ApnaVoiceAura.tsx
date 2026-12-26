@@ -21,16 +21,30 @@ interface ResolvedPalette {
 }
 
 function readPalette(el: HTMLElement | null): ResolvedPalette {
-  if (typeof window === "undefined" || !el) {
+  if (typeof window === "undefined") {
     return { aura: "currentColor", glow: "currentColor", surface: "transparent", stop: "currentColor" };
   }
-  const cs = window.getComputedStyle(el);
-  const pick = (prop: string, fallback: string) => cs.getPropertyValue(prop).trim() || fallback;
+  const source =
+    el ??
+    document.querySelector<HTMLElement>(".apna-shell") ??
+    document.querySelector<HTMLElement>("main") ??
+    document.documentElement;
+  const cs = window.getComputedStyle(source);
+  const shell =
+    document.querySelector<HTMLElement>(".apna-shell") ??
+    document.querySelector<HTMLElement>("main");
+  const shellCs = shell ? window.getComputedStyle(shell) : cs;
+  const pick = (prop: string, fallback: string) =>
+    cs.getPropertyValue(prop).trim() || shellCs.getPropertyValue(prop).trim() || fallback;
+  const primary = pick("--primary", "#165846");
+  const sunlight = pick("--sunlight", "#ffdb94");
+  const paper = pick("--paper", "#fffaf1");
+  const record = pick("--record", "#b33c20");
   return {
-    aura: pick("--saathi-aura", pick("--primary", "#165846")),
-    glow: pick("--saathi-glow", pick("--sunlight", "#ffdb94")),
-    surface: pick("--saathi-surface", pick("--paper", "#fffaf1")),
-    stop: pick("--saathi-stop", pick("--record", "#b33c20")),
+    aura: pick("--saathi-aura", primary),
+    glow: pick("--saathi-glow", sunlight),
+    surface: pick("--saathi-surface", paper),
+    stop: pick("--saathi-stop", record),
   };
 }
 
@@ -68,7 +82,7 @@ export function ApnaVoiceAura({
     return () => mq.removeEventListener?.("change", sync);
   }, []);
 
-  // Observe theme token changes without per-frame style reads
+  // Observe theme token changes across document, shell, and main without per-frame style reads
   useEffect(() => {
     const syncPalette = () => {
       paletteRef.current = readPalette(hostRef.current);
@@ -76,12 +90,15 @@ export function ApnaVoiceAura({
     syncPalette();
     if (typeof MutationObserver === "undefined") return;
     const observer = new MutationObserver(syncPalette);
-    observer.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["style", "class", "data-theme"],
-    });
-    if (document.body) {
-      observer.observe(document.body, {
+    const targets = [
+      document.documentElement,
+      document.body,
+      document.querySelector<HTMLElement>(".apna-shell"),
+      document.querySelector<HTMLElement>("main"),
+      hostRef.current,
+    ].filter((node): node is HTMLElement => Boolean(node));
+    for (const node of targets) {
+      observer.observe(node, {
         attributes: true,
         attributeFilter: ["style", "class", "data-theme"],
       });
@@ -131,12 +148,11 @@ export function ApnaVoiceAura({
       const pulse = baseR * (0.04 + smoothVol * 0.24);
       const pal = paletteRef.current;
 
-      // Soft outer glow halo
-      const outer = ctx.createRadialGradient(cx, cy, baseR * 0.25, cx, cy, baseR + pulse + size * 0.14);
+      // Soft translucent outer glow halo (no dark/black fringe)
+      ctx.globalAlpha = st === "muted" ? 0.16 : st === "responding" ? 0.34 : 0.24;
+      const outer = ctx.createRadialGradient(cx, cy, baseR * 0.45, cx, cy, baseR + pulse + size * 0.14);
       outer.addColorStop(0, pal.glow);
-      outer.addColorStop(0.58, pal.aura);
-      outer.addColorStop(1, "rgba(0,0,0,0)");
-      ctx.globalAlpha = st === "muted" ? 0.22 : st === "responding" ? 0.55 : 0.42;
+      outer.addColorStop(1, "rgba(255,250,241,0)");
       ctx.fillStyle = outer;
       ctx.beginPath();
       ctx.arc(cx, cy, baseR + pulse + size * 0.14, 0, Math.PI * 2);

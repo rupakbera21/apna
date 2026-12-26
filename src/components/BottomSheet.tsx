@@ -13,9 +13,44 @@ interface BottomSheetProps {
 
 const DISMISS_THRESHOLD_PX = 90;
 
+const THEME_PROPS = [
+  "--paper",
+  "--paper-elevated",
+  "--ink",
+  "--ink-muted",
+  "--primary",
+  "--primary-dark",
+  "--record",
+  "--sunlight",
+  "--sunlight-soft",
+  "--rule",
+  "--rule-strong",
+  "--saathi-surface",
+  "--saathi-aura",
+  "--saathi-glow",
+  "--saathi-ink",
+  "--saathi-stop",
+] as const;
+
+function readActiveThemeVars(): Record<string, string> {
+  if (typeof document === "undefined") return {};
+  const scope =
+    document.querySelector<HTMLElement>(".apna-shell") ??
+    document.querySelector<HTMLElement>("main") ??
+    document.documentElement;
+  const cs = window.getComputedStyle(scope);
+  const out: Record<string, string> = {};
+  for (const prop of THEME_PROPS) {
+    const v = cs.getPropertyValue(prop).trim();
+    if (v) out[prop] = v;
+  }
+  return out;
+}
+
 /**
  * Reusable iOS-style bottom sheet with smooth backdrop fade, spring slide-up,
- * interactive swipe-to-dismiss handle, backdrop tap, and Escape-key support.
+ * interactive swipe-to-dismiss handle, backdrop tap, Escape-key support, and
+ * live theme-token propagation from `.apna-shell` into the body portal.
  */
 export function BottomSheet({
   open,
@@ -27,6 +62,28 @@ export function BottomSheet({
   const startYRef = useRef<number | null>(null);
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [themeVars, setThemeVars] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    const syncTheme = () => setThemeVars(readActiveThemeVars());
+    syncTheme();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(syncTheme);
+    const targets = [
+      document.documentElement,
+      document.body,
+      document.querySelector<HTMLElement>(".apna-shell"),
+      document.querySelector<HTMLElement>("main"),
+    ].filter((el): el is HTMLElement => Boolean(el));
+    for (const target of targets) {
+      observer.observe(target, {
+        attributes: true,
+        attributeFilter: ["style", "class", "data-theme"],
+      });
+    }
+    return () => observer.disconnect();
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -79,7 +136,10 @@ export function BottomSheet({
     <div
       className="apna-sheet-backdrop"
       role="presentation"
-      style={{ opacity: Math.max(0.25, 1 - dragY / 360) }}
+      style={{
+        ...(themeVars as React.CSSProperties),
+        opacity: Math.max(0.25, 1 - dragY / 360),
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

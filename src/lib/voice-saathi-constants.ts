@@ -19,6 +19,15 @@ export const SAATHI_GOODBYE: Record<SupportedLocale, string> = {
   "en-IN": "I’ll stop here for now. I’m here whenever you want to talk.",
 };
 
+export function getSaathiGoodbye(locale: SupportedLocale, isDadi: boolean): string {
+  if (locale === "hi-IN") {
+    return isDadi
+      ? SAATHI_GOODBYE["hi-IN"]
+      : "अभी मैं चलता हूँ। जब मन हो, फिर से बात कीजिए।";
+  }
+  return SAATHI_GOODBYE["en-IN"];
+}
+
 export const SAATHI_STATUS_LABELS = {
   "hi-IN": {
     connecting: "जुड़ रहा है…",

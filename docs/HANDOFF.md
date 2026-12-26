@@ -1,5 +1,33 @@
 # APNA — Session Handoff
 
+## Day 2.4C.1 · Hands-free APNA Saathi, lifted session & theme-reactive Aura · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Implemented on `feature/day2-4b-voice-agents` from `29db182`. Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.
+
+### What Shipped
+- **App-level session ownership & compact persistent strip (`src/features/ApnaApp.tsx`, `src/features/SaathiPersistentStrip.tsx`, `src/features/VoiceGuideSheet.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Lifted `VoiceGuideSheet` and `SaathiPersistentStrip` into `ApnaApp.tsx` outside conditional `renderCalls()`.
+  - Dadi home's `अपना साथी से बोलें` opens the Saathi sheet directly without requiring a note or navigating to Calls.
+  - Auto-dispatches `STOP` immediately (zero review tap) and auto-dispatches reversible navigation (`OPEN_MEMORIES`, `GO_HOME`, `GO_BACK`, `OPEN_CONVERSATION`) while minimizing into `.apna-saathi-strip` (keeps the same mic stream and WebSocket alive).
+  - Wired `pendingSaathiProposal` from `ApnaApp.tsx` to `CallsAssistantView.tsx` so `OPEN_CONVERSATION` focuses `Adhuri baat`, `PLAY_UPDATE` resolves strictly by author, and `DRAFT_REMINDER` opens the confirmation sheet with empty contact picker when unnamed.
+  - Persona switch (`changeActor`), private sign-out/reset (`resetPrivateToDemo`), and sample reset (`confirmResetSampleData`) stop any active Saathi session and clear pending proposals.
+- **Negation vs Stop & monotonic idle timer (`src/lib/voice-intent.ts`, `src/lib/voice-agent-client.ts`, `src/lib/voice-saathi-constants.ts`):**
+  - Split explicit `STOP` (`"रुको"`, `"बस"`, `"बंद करो"`, `"stop"`, `"stop listening"`) from negation `CANCEL_ACTION` (`"यादें मत खोलो"`, `"don't remind me"` — cancels action without tearing down the session).
+  - Switched idle deadline to monotonic `performance.now()`; armed after transport and capture are ready, paused while `SPEAKING`, re-armed on `SPEAKING -> LISTENING` or new user transcript.
+  - Added `getSaathiGoodbye(locale, isDadi)` so `"दादी"` is used only for Dadi.
+- **Live theme propagation & softer Aura halo (`src/components/BottomSheet.tsx`, `src/components/ApnaVoiceAura.tsx`):**
+  - Propagated resolved CSS tokens (`--paper`, `--primary`, `--sunlight`, `--ink`, `--record`, `--saathi-*`) into the `document.body` portal and Aura canvas palette via `MutationObserver`.
+  - Softened Aura outer halo to use transparent `rgba(255,250,241,0)`.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 202/202 tests PASS**
+- Clean offline flag-OFF build (`260 kB` First Load JS, **+5 kB** over `255 kB` Day 2.4C baseline): **PASS**
+- `day2-4b-voice-agents.mjs` (`1`–`12`, incl. hands-free `6`, `10`, `11`, `11b` late signing, `11c` retry, zero console canaries, zero page errors): **ALL PASS**
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`260 kB` First Load JS) & private regressions (`day2-2g-receiver.mjs` Checks 1–7, `day2-2h-regressions.mjs`): **ALL PASS**
+- **Status:** **Implementation ready, live Samvaad verification pending for owner.** Keep PR #7 in draft.
+
 ## Day 2.4C · APNA Saathi greeting overrides, 60s idle goodbye & theme-aware fluid Aura · 26 December 2026 IST · feature/day2-4b-voice-agents
 
 Implemented on `feature/day2-4b-voice-agents` from `337612f`. Zero paid calls, zero real mic use, zero changes to `.env.local`, hosted settings, Supabase, or production.

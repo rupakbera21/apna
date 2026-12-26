@@ -1,5 +1,120 @@
 # APNA — Session Handoff
 
+## Day 2.4A.2 · Calls suppression audio guard, focused reminder card & alternative-time rules · 26 December 2026 IST · feature/day2-4-family-assistant
+
+Closing regression pass on draft PR #6 (`e907bc7`). Zero paid credits spent; production, flags, Supabase, Voice Agents, `.gitignore`, and `e2e-out/` untouched.
+
+### Fixes completed
+- **Suppression audio cancel & double-tap guard (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Added owner-token `callsAudioTokenRef` + `pendingCallsAudioToken` state (independent of `activeAudioKey`) so both `Listen` buttons (main & Voice guide) stay busy during generation and release only when their own token finishes.
+  - `handleFindFollowUp` immediately invokes `onCancelCallsAudio?.()` when accepting a `suppressedForSensitivity || nextStep === "skip"` decision for the **same** `scopeKey`, preventing delayed WAV playback and pausing active Calls-only audio without disturbing unrelated Radio/Yaadein playback.
+  - Replaced the 60-character approved-text disclosure with neutral privacy copy (`"This update is kept quiet for privacy."` / `"यह संदेश गोपनीय रखा गया है।"`) after suppression.
+- **Focused reminder navigation (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Tapping Ghar's reminder row stores `focusedReminderId`, highlights that exact reminder card, and keeps the primary Call button bound to `focusedReminder.contactName` (never showing `Call Papa` when focused on Dadi's reminder).
+  - Refreshes Ghar due status via 30s interval + `focus` + `visibilitychange`.
+- **Promise & timing rules (`src/lib/assistant-selectors.ts`, `src/lib/assistant-time.ts`):**
+  - Normalized curly apostrophes (`\u2019` -> `'`), rejected `"if the train is on time"` style conditionals, stripped negated times *before* checking alternatives, and required clarification for `"4 pm or at 7 pm"` and `"4 or 7 pm"`.
+
+### Verification
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **15/15 files, 194/194 tests PASS**
+- Clean offline flag-OFF build (`247 kB` First Load JS): **PASS**
+- `day2-4-assistant.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS** including `7a` (0 playing events after delayed WAV released post-suppression), `7b` (sensitive excerpt hidden), `7c` (1 narrate request), `7d` (Remind me disabled)
+- `day2-3-yaadein.mjs` & `day2-3b-regressions.mjs` (flag-OFF): **ALL PASS**
+- Zero live provider calls made in 2.4A.2 (previous 2.4A live Prism smoke preserved below).
+
+## Day 2.4A.1 · False-promise hardening, Calls audio cancellation, Ghar reminder binding & Dadi entry · 26 December 2026 IST · feature/day2-4-family-assistant
+
+Focused finishing pass on draft PR #6 (`3dddc11`). Zero paid credits spent; production, Vercel settings, hosted Supabase, private flags, and Voice Agents remain untouched (**OFF**).
+
+### Fixes completed
+- **Strict first-person promise & time parsing (`src/lib/assistant-selectors.ts`, `src/lib/assistant-time.ts`):**
+  - Added `hasConditionalClause` and `hasExplicitFirstPersonCallCommitment` shared across both Prism policy overrides and local fallback. Rejects third-party statements (`"Dadi, Papa will call..."`, `"Papa said he will call..."`), generic `"will call"`, and conditional clauses (`"if I can"`).
+  - Updated `parseRelativeTimeInIst` to require clarification on alternative clock times (`"4 pm or 7 pm"`) and strip negated clock phrases (`"not at 4 pm but at 7 pm"` -> `19:00 IST`, never `4 pm`).
+  - Included the full `approvedText` string in `scopeKey` (never just length + 32 chars).
+- **Calls narration lifecycle & Hindi TTS (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Added `pendingCallsAudioRef` and `onCancelCallsAudio` so clearing source, deleting, suppressing, editing, or switching viewer immediately bumps `narrationReqSeqRef`, clears `isGeneratingAudio`, and stops any `calls:*` audio without disturbing unrelated Radio/Yaadein playback.
+  - Detects Devanagari script in Calls narration text (`hi-IN` + `family-radio` voice) so Hindi questions are never sent with `en-IN` or presented as Dadi's own speech.
+- **Ghar bound to earliest active reminder (`src/features/ApnaApp.tsx`):**
+  - When active reminders exist, Ghar's `Adhuri baat` row displays `vr.active[0]`'s own `contactName`, avatar, `purpose`, and IST due time (independent of `latestNote`).
+- **User-created Yaadein contact picker (`src/features/YaadeinDetailView.tsx`, `src/features/ApnaApp.tsx`):**
+  - When `recipientId` is null on a user-created memory with a saved question, shows an explicit non-self contact `<select>` for a personal call prompt without altering the memory's audience. Rechecks `canViewMemory` in detail and Calls; clears `callsHandoff` on persona switch.
+- **Direct Dadi entry into Calls (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Kept the large accessible **`अधूरी बात देखें`** button visible on Dadi Simple View whenever an incoming note or active reminder exists, with a safe `← वापस` return button in Calls.
+
+### Verification
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **15/15 files, 193/193 tests PASS** (added third-party, conditional, alternative-time, negated-time, and full-revision `scopeKey` tests)
+- Offline flag-OFF (`246 kB`) & isolated offline flag-ON builds: **PASS**
+- `day2-4-assistant.mjs` (flag-OFF `127.0.0.1:3382`): **Checks 1a–9 ALL PASS**
+- `day2-3-yaadein.mjs` & `day2-3b-regressions.mjs` (flag-OFF): **ALL PASS**
+- `day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified in current session
+- No live provider calls made in 2.4A.1 (zero credit spend); 2.4A live Prism evidence remains recorded below.
+
+## Day 2.4A · Calls journey repair, local WOFF2 fonts & IST rollover · 26 December 2026 IST · feature/day2-4-family-assistant
+
+Follow-up repair pass on draft PR #6 (`4faa8f1`). Production, Vercel settings, hosted Supabase SQL, and both private flags + Voice Agents remain untouched (**OFF**).
+
+### Fixes completed
+- **Local WOFF2 fonts (`src/app/layout.tsx`, `package.json`, `package-lock.json`):** Replaced `next/font/google` (which failed Vercel Preview `8XMRyuXpZ8Lc7tt6m1nB5oMWrAct` inside `loader.js:122`) with pinned SIL OFL `@fontsource/dm-sans`, `@fontsource/fraunces`, and `@fontsource/noto-sans-devanagari` latin/devanagari CSS imports preserving exact weights (`400/500/600/700`, `500/600`), `font-display: swap`, and CSS font families. Verified with **cold offline builds** (`.next` deleted, no network).
+- **Authoritative source & role resolution (`src/lib/assistant-selectors.ts`, `src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):** Added `resolveActiveCallsSource` so Rohan typing `"Dadi, I will call tomorrow at 4 pm."` sends `speakerRole: "self"`, `speakerLabel: "Rohan"`, `listenerLabel: "Dadi"` (never assigning Rohan's promise to Dadi), Dadi receiving it sees `other / Rohan / Dadi`, memories use `memory.savedAt` and `approvedText` (never `latestNote.createdAt` or `originalText`), and self-reminders are blocked. Added approved-text disclosure before explicit analysis.
+- **IST calendar rollover & time proposals (`src/lib/assistant-time.ts`, `src/lib/assistant-contracts.ts`, `src/lib/server/sarvam/follow-up.ts`, `src/features/CallsAssistantView.tsx`):** Added shared `addIstDays`, `buildIstPresetDate`, `parseCustomIstDateTime`, and `toIstDateTimeLocalValue`. Fixed year-end (`2026-12-31T05:00:00Z` -> `2027-01-01T13:30:00Z`) and leap-day rollover. Carried `dueAtIso` and `needsClarification` through API, offline fallback, and proposal review UI so `"tomorrow at 4 pm"` pre-fills `16:00 IST` (never hardcoded `19:00`). Disabled expired `"This evening"` preset, added strict custom date validation, duplicate-confirm guard, `Reschedule`, and 30s/visibility due-state refresh.
+- **Stale state & Listen (`src/features/CallsAssistantView.tsx`, `src/features/ApnaApp.tsx`):** Keyed analysis state strictly to `source.scopeKey` with `AbortController` cleanup on delete, clear, revision change, viewer switch, and mode switch. Deleting a memory clears `callsHandoff` and dependent reminders. Wired `Listen` directly to the shared narration player with Stop support. Wired Ghar `Adhuri baat` teaser and Dadi simple-view reminder badge straight to Calls.
+- **Honest 105B client (`src/lib/server/sarvam/follow-up.ts`):** Aligned `/v2/chat/completions` (`reasoning_effort: "low"`, `response_format: { type: "json_object" }`, `max_tokens: 800`) with `edition.ts`, added non-secret warning logs on invalid/failed output, and kept `modelsUsed` strictly truthful (`["sarvam-prism"]` when fallback runs).
+
+### Verification
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **15/15 files, 191/191 tests PASS** (added year-end rollover, leap day, `2026-02-30` rejection, `4 pm` parsing, quoted third-party blocking, self vs other role resolution, and deleted-memory fallback tests)
+- Cold offline flag-OFF build (`245 kB` First Load JS) & isolated offline flag-ON build (`248 kB` First Load JS): **PASS**
+- `node tests/e2e/day2-4-assistant.mjs` (flag-OFF `127.0.0.1:3382`): **Checks 1a–9 ALL PASS** (including live outgoing payload assertions, `4:00 pm IST` proposal/sheet screenshots, deleted memory non-resurfacing, `Clear selected source`, sensitive skip, Voice guide fallback, 0 `/api/family` calls)
+- `day2-3-yaadein.mjs` & `day2-3b-regressions.mjs` (flag-OFF): **ALL PASS**
+- `day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified in current session
+- **Live Sarvam Prism smoke (2 fictional inputs, local flag-OFF):**
+  - `"Dadi, I will call tomorrow at 4 pm."` (`self / Rohan / Dadi`): HTTP `200`, `intent: "promise"` (`0.933`), `nextStep: "offer"` (`0.900`), `question: "Add a reminder to call Dadi?"`, `dueAtIso: "2026-12-27T10:30:00.000Z"` (`16:00 IST`), `proposeReminder: true`, `origin: "prism-only"`, `modelsUsed: ["sarvam-prism"]`
+  - `"I might come home on Friday. My ticket isn't confirmed yet."` (`other / Rohan / Dadi`): HTTP `200`, `intent: "tentative"` (`0.907`), `nextStep: "check"` (`0.683`), `dueAtIso: null`, `proposeReminder: false`, `origin: "prism-only"`, `modelsUsed: ["sarvam-prism"]`
+
+### Deferred / Honest Notes
+- Real **Sarvam Voice Agents** client & credentials remain deferred; `Voice guide` stays an honest tap-fallback sheet in EN/HI.
+- Private durable Yaadein persistence remains deferred / disabled.
+- Both live Prism smoke cases returned `origin: "prism-only"` (no 105B claim made when 105B did not return valid JSON).
+
+## Day 2.4 · Intelligent Family Assistant (Sarvam Prism + Adhuri baat) · 26 December 2026 IST · feature/day2-4-family-assistant
+
+Draft PR created from `main` (`13eb96fcab0a3b6cd4a84f54d68bdaa641c94ff4`). Production (`https://apna-home-radio.vercel.app/`), Vercel settings, hosted Supabase SQL, and both private flags (`NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED`, `APNA_PRIVATE_YAADEIN_ENABLED`) remain untouched (OFF).
+
+### Features completed
+- **Domain layer (`src/lib/assistant-contracts.ts`, `src/lib/assistant-time.ts`, `src/lib/assistant-selectors.ts`):**
+  - Zod schemas for Sarvam Prism decisions (`intent`, `sensitive` noul, `next_step`), `CallReminder`, and `ActiveCallsHandoff`.
+  - IST-safe relative time parser supporting English and Hindi Devanagari digits (e.g. `"कल शाम सात बजे"`, `"कल शाम ७ बजे"`) with past, negation, and ambiguity guards.
+  - RFC 5545 `.ics` calendar export with UTC timestamps and generic `"Call home"` title (no transcripts, phone numbers, or URLs).
+  - Policy overrides suppressing sensitive, negated, cancelled, or tentative items from becoming scheduled promises.
+- **Server adapters & routes (`src/lib/server/sarvam/prism.ts`, `src/lib/server/sarvam/follow-up.ts`, `src/app/api/assistant/follow-up/route.ts`, `src/app/api/assistant/voice-session/route.ts`):**
+  - `POST /api/assistant/follow-up`: Same-origin, rate-limited, no-store endpoint running **1 Sarvam Prism** (`POST /v2/systemone`, `model: "sarvam-prism"`) call followed by **at most 1 grounded Sarvam 105B** call when policy allows (zero 105B calls when sensitive, skipped, or negated). Fixed `"self"` promise fallback copy to address `listenerLabel` instead of `speakerLabel`.
+  - `POST /api/assistant/voice-session`: Fail-closed (`503`) proxy boundary for optional Voice Agents requiring `APNA_VOICE_AGENT_ENABLED=true` plus server-only `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, and `SARVAM_VOICE_APP_ID`.
+- **UI (`src/features/CallsAssistantView.tsx`, `src/features/YaadeinDetailView.tsx`, `src/features/ApnaApp.tsx`, `src/components/BottomSheet.tsx`, `src/app/globals.css`):**
+  - Upgraded the existing **Calls / "Adhuri baat"** tab with contact portrait, `"Why this?"` source excerpt, explicit **`Find a follow-up (Sarvam Prism)`** button, **`Call {name} (preview)`**, **`Remind me`** sheet (quick presets + custom IST picker + explicit confirm + `.ics` download), **`We spoke`** / **`Undo`** / **`Remove`**, and honest **`Voice guide` (`APNA से बोलें`)** tap-fallback sheet (zero fake listening UI).
+  - Added **`Take to Calls` / `अगली बात में पूछें`** handoff from `YaadeinDetailView` carrying the exact Hindi pickle question into Calls.
+  - Cleared `reminders` and `callsHandoff` in both `resetPrivateToDemo` and `confirmResetSampleData`.
+  - Fixed a mobile stacking-context bug discovered during E2E testing by portaling `BottomSheet` to `document.body` and adding `max-height: 92dvh; overflow-y: auto;`.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**15 files, 187/187 tests**)
+- `git diff --check`: PASS
+- Clean flag-OFF (`242 kB` First Load JS) and flag-ON (`244 kB` First Load JS) builds both PASS
+- `node tests/e2e/day2-4-assistant.mjs` (flag-OFF `127.0.0.1:3382`, **2/2 back-to-back runs**): **7/7 PASS** (visual inspection of `01-calls-handoff.png`, `02-reminder-sheet.png`, `03-calls-with-reminder.png`)
+- `node tests/e2e/day2-3-yaadein.mjs` & `day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): **ALL PASS**
+- **Live Sarvam Prism smoke (local flag-OFF server, `SARVAM_API_KEY` present, 2 fictional inputs):**
+  - Tentative visit (`"I might come home on Friday. My ticket isn't confirmed yet."`): HTTP `200`, `intent: "tentative"` (0.915), `nextStep: "check"` (0.674), `proposeReminder: false`, `modelsUsed: ["sarvam-prism"]`
+  - Explicit call promise (`"I will call tomorrow at 7 pm."`): HTTP `200`, `intent: "promise"` (0.911), `nextStep: "offer"` (0.910), `proposeReminder: true`, `timePhrase: "tomorrow 7 pm"`, `modelsUsed: ["sarvam-prism"]`
+
+### Remaining / Deferred
+- Optional **Sarvam Voice Agents** credentials (`APNA_VOICE_AGENT_ENABLED`, `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, `SARVAM_VOICE_APP_ID`) are not configured locally; `/api/assistant/voice-session` returns `503` and the UI shows the honest tap-fallback sheet.
+- Private durable Yaadein persistence (`20261226000005_yaadein.sql`, `APNA_PRIVATE_YAADEIN_ENABLED`) remains deferred / disabled.
+- Browser E2E tests use deterministic mocks; live Preview verification and merge decision remain with Rupak.
+
 ## Day 2.3D · Mid-story Retry & one-tap single-part replay · 26 December 2026 IST · feature/day2-3-yaadein
 
 Tiny follow-up on draft PR #5 (`99926e8`). Production, Vercel settings, hosted SQL, and private mode remain untouched (OFF).

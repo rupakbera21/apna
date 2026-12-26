@@ -364,6 +364,8 @@ export function ApnaApp() {
       if (next === "ghar") {
         hasPlayedHomeEntranceRef.current = true;
       }
+      // Reminder focus belongs to this visit from Ghar only.
+      if (next !== "calls" || mode === "tab") setFocusedReminderId(null);
       setTransitionMode(mode);
       setScreen(next);
     },

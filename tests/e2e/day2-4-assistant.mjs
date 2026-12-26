@@ -34,6 +34,29 @@ function assert(cond, msg) {
   console.log(`PASS: ${msg}`);
 }
 
+/** Generates a valid 8-second silent mono 16-bit PCM WAV as base64. */
+function makeSilentWavBase64(seconds = 8, sampleRate = 8000) {
+  const numSamples = seconds * sampleRate;
+  const dataSize = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(dataSize, 40);
+  return buf.toString("base64");
+}
+
+const SILENT_WAV_B64 = makeSilentWavBase64(8, 8000);
+
 async function run() {
   const browser = await chromium.launch({
     headless: true,
@@ -238,8 +261,12 @@ async function run() {
     // 7. Sensitive skip hides evidence, suppresses excerpt, cancels delayed WAV, and disables Remind me
     await page.evaluate(() => {
       window.__callsAudioPlays = 0;
+      window.__lastAudioEl = null;
       document.addEventListener("playing", (e) => {
-        if (e.target && e.target.tagName === "AUDIO") window.__callsAudioPlays += 1;
+        if (e.target && e.target.tagName === "AUDIO") {
+          window.__callsAudioPlays += 1;
+          window.__lastAudioEl = e.target;
+        }
       }, true);
     });
     let releaseNarrate;
@@ -248,18 +275,16 @@ async function run() {
     await page.route("**/api/narrate", async (r) => {
       narrateCount += 1;
       await narrateHold;
-      // 1-sample silent PCM WAV base64
       await r.fulfill({
         status: 200,
         json: {
-          audioBase64: "UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA",
+          audioBase64: SILENT_WAV_B64,
           mimeType: "audio/wav",
         },
       });
     });
 
     await page.getByRole("button", { name: /Listen/i }).click();
-    // Wait briefly so the request is genuinely in-flight, then trigger sensitive decision
     await page.waitForTimeout(150);
     mockMode = "sensitive";
     const sResp = page.waitForResponse((res) => res.url().includes("/api/assistant/follow-up"));
@@ -267,7 +292,7 @@ async function run() {
     await sResp;
     await page.getByText(/kept quiet for privacy/i).first().waitFor({ state: "visible" });
     releaseNarrate();
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(300);
     const playsAfterSuppress = await page.evaluate(() => window.__callsAudioPlays || 0);
     assert(playsAfterSuppress === 0, `7a. Delayed WAV did NOT play after suppression (got ${playsAfterSuppress})`);
     const bodyAfterSuppress = await page.innerText("body");
@@ -275,6 +300,42 @@ async function run() {
     assert(narrateCount <= 1, `7c. At most 1 narrate request sent (got ${narrateCount})`);
     const remindDisabled = await page.getByRole("button", { name: /Remind me/i }).isDisabled();
     assert(remindDisabled, "7d. Sensitive skip disables Remind me and hides evidence");
+
+    // 7e. Active playback pauses immediately when sensitive skip commits
+    await page.unroute("**/api/narrate");
+    let releaseActiveWav;
+    const activeWavHold = new Promise((res) => { releaseActiveWav = res; });
+    await page.route("**/api/narrate", async (r) => {
+      await activeWavHold;
+      await r.fulfill({
+        status: 200,
+        json: { audioBase64: SILENT_WAV_B64, mimeType: "audio/wav" },
+      });
+    });
+    // Send a fresh note so Calls has a clean non-suppressed scope
+    await page.getByRole("button", { name: "Record a voice note" }).click();
+    await page.getByRole("button", { name: /Or type your note/i }).click();
+    await page.locator("textarea").fill("Dadi, checking in about the garden today.");
+    await page.getByRole("button", { name: /Review update/i }).click();
+    await page.locator("select").selectOption("dadi");
+    await page.getByRole("button", { name: /Send only/i }).click();
+    await page.getByRole("button", { name: /Back|Ghar/i }).first().click();
+    await page.getByRole("button", { name: "Calls" }).click();
+    await page.getByRole("button", { name: /Listen/i }).click();
+    releaseActiveWav();
+    await page.waitForFunction(() => (window.__callsAudioPlays || 0) >= 1, null, { timeout: 5000 });
+    await page.waitForTimeout(150);
+    mockMode = "sensitive";
+    const sResp2 = page.waitForResponse((res) => res.url().includes("/api/assistant/follow-up"));
+    await page.getByRole("button", { name: /Find a follow-up/i }).click();
+    await sResp2;
+    await page.getByText(/kept quiet for privacy/i).first().waitFor({ state: "visible" });
+    await page.waitForTimeout(200);
+    const pausedState = await page.evaluate(() => {
+      const el = window.__lastAudioEl;
+      return el ? { paused: el.paused, time: el.currentTime } : { paused: true, time: 0 };
+    });
+    assert(pausedState.paused === true, `7e. Active playback paused immediately on sensitive skip (paused=${pausedState.paused}, t=${pausedState.time})`);
 
     // 8. Honest Voice guide tap-fallback
     await page.getByRole("button", { name: /Voice guide/i }).click();
@@ -285,7 +346,35 @@ async function run() {
     // 9. Zero /api/family calls in public Demo
     assert(familyCalls === 0, `9. Zero /api/family calls in public Demo (got ${familyCalls})`);
 
-    console.log("\n=== ALL DAY 2.4A ASSISTANT E2E CHECKS PASSED ===");
+    // 10. Scoped reminder focus from Ghar -> Dadi card -> leave via Ghar -> regular Calls tab shows Papa
+    await page.getByRole("button", { name: "Ghar" }).click();
+    await page.getByRole("button", { name: "Calls" }).click();
+    await page.getByRole("button", { name: /Remind me/i }).click();
+    await page.getByRole("button", { name: /Tomorrow · 7 pm/i }).click();
+    await page.getByRole("button", { name: "Confirm reminder", exact: true }).click();
+    await page.getByText("Upcoming reminders").waitFor({ state: "visible" });
+
+    // Send a newer note to Papa
+    await page.getByRole("button", { name: "Record a voice note" }).click();
+    await page.getByRole("button", { name: /Or type your note/i }).click();
+    await page.locator("textarea").fill("Papa, I reached safely.");
+    await page.getByRole("button", { name: /Review update/i }).click();
+    await page.locator("select").selectOption("papa");
+    await page.getByRole("button", { name: /Send only/i }).click();
+    await page.getByRole("button", { name: /Back|Ghar/i }).first().click();
+
+    // Tap Dadi's reminder row in Ghar
+    await page.locator(".apna-person-row").first().click();
+    await page.getByRole("button", { name: /Call Dadi \(preview\)/i }).waitFor({ state: "visible" });
+    assert(true, "10a. Tapping Dadi reminder row in Ghar opens Call Dadi (preview)");
+
+    // Leave via Ghar, then open regular Calls tab -> must show Papa for latest note
+    await page.getByRole("button", { name: "Ghar" }).click();
+    await page.getByRole("button", { name: "Calls" }).click();
+    await page.getByRole("button", { name: /Call Papa \(preview\)/i }).waitFor({ state: "visible" });
+    assert(true, "10b. Regular Calls tab after leaving Ghar shows Call Papa (preview) for latest note");
+
+    console.log("\n=== ALL DAY 2.4A.2 ASSISTANT E2E CHECKS PASSED ===");
   } finally {
     await browser.close();
   }

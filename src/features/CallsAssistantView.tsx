@@ -179,6 +179,12 @@ export function CallsAssistantView({
       scopedAnalysis?.decision.nextStep === "skip"
   );
 
+  // The audio owner can change while analysis is pending. Use the
+  // current render's guarded callback for both server and local skip.
+  React.useLayoutEffect(() => {
+    if (isSuppressed) onCancelCallsAudio?.();
+  }, [isSuppressed, onCancelCallsAudio]);
+
   const { active, completed } = useMemo(
     () => selectViewerReminders(reminders, viewerId, new Date(nowTick)),
     [reminders, viewerId, nowTick]
@@ -333,9 +339,6 @@ export function CallsAssistantView({
       }
       const data = (await res.json()) as FollowUpApiResponse;
       if (reqSeqRef.current !== reqId) return;
-      if (data.decision.suppressedForSensitivity || data.decision.nextStep === "skip") {
-        onCancelCallsAudio?.();
-      }
       setAnalysis(data);
       setAnalysisScopeKey(activeScope);
     } catch (err) {

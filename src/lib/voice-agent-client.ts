@@ -11,6 +11,14 @@ import {
   speakGoodbyeOnce,
 } from "./voice-saathi-constants";
 
+// Visual gain only. Do not amplify, record or re-open the audio stream.
+// A soft knee makes quiet speech visible while keeping room noise near rest.
+export function saathiMicEnergy(rms: number): number {
+  if (!Number.isFinite(rms) || rms <= 0.003) return 0;
+  const signal = rms - 0.003;
+  return Math.min(1, 1.16 * signal / (signal + 0.04));
+}
+
 export const VOICE_RUNTIME_HEADER_NAME = "X-APNA-Voice-Request";
 export const VOICE_RUNTIME_HEADER_VALUE = "1";
 export const VOICE_IDLE_TIMEOUT_MS = SAATHI_IDLE_TIMEOUT_MS;
@@ -114,10 +122,12 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
   let maxTimer: ReturnType<typeof setTimeout> | null = null;
   let cancelGoodbye: (() => void) | null = null;
   let preAcquiredStream: MediaStream | null = null;
-  let smoothedLevel = 0;
+  let lastMeterAt = -Infinity;
+  let peakSinceFrame = 0;
   let wasSpeaking = false;
   let idleArmed = false;
   let lastUserTranscript = "";
+  let lastTranscriptAt = -Infinity;
   let sessionStartPerf = 0;
 
   const pauseIdleWindow = () => {
@@ -225,6 +235,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       if (stopped || cancelled) return;
       isMuted = muted;
       if (muted) {
+        peakSinceFrame = 0;
         lastUserTranscript = "";
         pauseIdleWindow();
         opts.onAudioLevel?.(0, "input");
@@ -375,18 +386,18 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
       audioInterface,
       audioLevelCallback: (level: { direction?: string; rms?: number }) => {
         if (stopped || cancelled || !opts.isCurrent()) return;
-        if (isMuted && level?.direction !== "output") {
-          opts.onAudioLevel?.(0, "input");
-          return;
-        }
-        const raw = Math.max(0, Math.min(1, Number(level?.rms ?? 0) * 3.2));
-        smoothedLevel = raw > smoothedLevel
-          ? smoothedLevel * 0.4 + raw * 0.6
-          : smoothedLevel * 0.85 + raw * 0.15;
-        opts.onAudioLevel?.(
-          smoothedLevel,
-          level?.direction === "output" ? "output" : "input"
-        );
+        if (isMuted) return;
+        const output = level?.direction === "output";
+        const rms = Number(level?.rms ?? 0);
+        if (!Number.isFinite(rms)) return;
+        const energy = output ? Math.min(1, Math.max(0, rms * 3.2)) : saathiMicEnergy(rms);
+        // Collapse fast SDK callbacks to the canvas cadence, retaining syllable peaks.
+        const now = performance.now();
+        peakSinceFrame = Math.max(peakSinceFrame, energy);
+        if (now - lastMeterAt < 30) return;
+        opts.onAudioLevel?.(peakSinceFrame, output ? "output" : "input");
+        lastMeterAt = now;
+        peakSinceFrame = 0;
       },
       stateCallback: (state: string) => {
         if (stopped || cancelled || !opts.isCurrent()) return;
@@ -421,10 +432,12 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         // Strictly ignore delayed USER transcripts while muted (no forward, no timer reset, no state change).
         if (msg.role === "user") {
           if (isMuted) return;
-          if (clean !== lastUserTranscript) {
-            lastUserTranscript = clean;
-            armIdleWindow(true);
-          }
+          // Ignore transport duplicates, but a deliberate repeated scroll is a new turn.
+          const now = performance.now();
+          if (clean === lastUserTranscript && now - lastTranscriptAt < 360) return;
+          lastUserTranscript = clean;
+          lastTranscriptAt = now;
+          armIdleWindow(true);
         }
         opts.onTranscript({
           role: msg.role === "user" ? "user" : "agent",

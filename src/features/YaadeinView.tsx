@@ -243,6 +243,7 @@ export function YaadeinView({
         >
           <button
             type="button"
+            data-saathi-memory={featuredSample.id}
             onClick={() => onOpenMemory(featuredSample)}
             style={{
               display: "block",
@@ -374,6 +375,7 @@ export function YaadeinView({
                   key={memory.id}
                   type="button"
                   className="apna-person-row"
+                  data-saathi-memory={memory.id}
                   onClick={() => onOpenMemory(memory)}
                 >
                   {memory.imageUrl ? (

@@ -75,7 +75,7 @@ function paintAura(
   const speaking = state === "responding";
   const still = state === "muted" || state === "ended" || state === "stopping";
   const alpha = still ? 0.44 : state === "connecting" ? 0.65 : 1;
-  const radius = (compact ? 95 : 85) + energy * (compact ? 2 : 5);
+  const radius = (compact ? 95 : 85) + energy * (compact ? 5 : 7);
   const tau = Math.PI * 2;
   const accent = speaking ? 0.65 : 0.42;
   const ring = (r: number) => {
@@ -109,8 +109,8 @@ function paintAura(
   // a pair of Bezier curves sharing the same tangent at the midpoint.
   const sweep = (color: string, offset: number, direction: number, opacity: number) => {
     const t = phase * direction + offset;
-    const lift = (37 + 36 * energy) * direction;
-    const mid = Math.sin(t * 0.83) * (10 + 8 * energy);
+    const lift = (35 + 47 * energy) * direction;
+    const mid = Math.sin(t * 0.83) * (10 + 12 * energy);
     const slope = lift * (0.85 + 0.32 * Math.cos(t));
     const pivot = 14 * Math.cos(t * 0.71);
     const base = 7 * Math.sin(t);
@@ -290,13 +290,13 @@ export function ApnaVoiceAura({
       drawCtx.clearRect(0, 0, 220, 220);
       const st = stateRef.current;
       const target = st === "listening" || st === "responding" ? volumeRef.current : 0;
-      const tauMs = target > energyRef.current ? 42 : 165;
+      const tauMs = target > energyRef.current ? 23 : 122;
       energyRef.current = shouldAnimate(st)
         ? target + (energyRef.current - target) * Math.exp(-delta / tauMs)
         : 0;
       if (shouldAnimate(st)) {
         const speed = st === "responding" ? 1.35 : st === "connecting" ? 0.42 : 0.68;
-        phaseRef.current += (speed + energyRef.current * 1.15) * delta / 1000;
+        phaseRef.current += (speed + energyRef.current * 1.65) * delta / 1000;
       }
       paintAura(drawCtx, pal, phaseRef.current, energyRef.current, st, compact);
     };

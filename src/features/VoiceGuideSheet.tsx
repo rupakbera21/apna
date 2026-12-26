@@ -81,12 +81,12 @@ export function VoiceGuideSheet({
   const handleRef = useRef<VoiceClientHandle | null>(null);
   const startingRef = useRef(false);
   const mutedRef = useRef(false);
-  const lastDispatchedUtteranceRef = useRef<string>("");
-  const lastDispatchedTurnSeqRef = useRef<number>(-1);
-  const turnSeqRef = useRef(0);
   const pendingNavTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleDeadlinePerfRef = useRef<number | null>(null);
-  const mountedInSessionRef = useRef(false);
+  // The SDK subscribes once. Later commands must use the current screen,
+  // viewer-visible notes and privacy decisions, even in the compact strip.
+  const dispatchRef = useRef(onExecuteProposal);
+  React.useLayoutEffect(() => { dispatchRef.current = onExecuteProposal; }, [onExecuteProposal]);
 
   const clearPendingNav = () => {
     if (pendingNavTimerRef.current) {
@@ -99,9 +99,6 @@ export function VoiceGuideSheet({
     sessionGenRef.current += 1;
     startingRef.current = false;
     mutedRef.current = false;
-    mountedInSessionRef.current = false;
-    lastDispatchedUtteranceRef.current = "";
-    lastDispatchedTurnSeqRef.current = -1;
     clearPendingNav();
     idleDeadlinePerfRef.current = null;
     setIdleSecondsLeft(null);
@@ -256,8 +253,6 @@ export function VoiceGuideSheet({
 
     const gen = ++sessionGenRef.current;
     mutedRef.current = false;
-    turnSeqRef.current = 0;
-    lastDispatchedTurnSeqRef.current = -1;
     clearPendingNav();
     idleDeadlinePerfRef.current = null;
     setIdleSecondsLeft(null);
@@ -312,7 +307,6 @@ export function VoiceGuideSheet({
           if (!trimmed) return;
           setLastUserCaption(trimmed);
           setLastUserCapturedAt(Date.now());
-          const seq = ++turnSeqRef.current;
           const resolved = resolveVoiceIntent({
             utterance: trimmed,
             viewerId,
@@ -323,8 +317,6 @@ export function VoiceGuideSheet({
           // Explicit STOP wins immediately — cancel any pending navigation and tear down.
           if (resolved.kind === "STOP") {
             clearPendingNav();
-            lastDispatchedUtteranceRef.current = trimmed;
-            lastDispatchedTurnSeqRef.current = seq;
             void stopAndClear(false);
             return;
           }
@@ -333,24 +325,29 @@ export function VoiceGuideSheet({
             clearPendingNav();
             return;
           }
-          // Reversible navigation buffered briefly (250ms) so late corrections cancel cleanly.
+          // Short correction window for reversible navigation only. A replacement
+          // transcript (including a clarification) invalidates the pending action.
+          clearPendingNav();
           if (
+            resolved.kind === "OPEN_FAMILY" ||
+            resolved.kind === "OPEN_CONTACT" ||
+            resolved.kind === "OPEN_MESSAGE" ||
+            resolved.kind === "OPEN_MEMORY" ||
+            resolved.kind === "OPEN_RADIO" ||
+            resolved.kind === "NEXT_TAB" ||
+            resolved.kind === "PREV_TAB" ||
+            resolved.kind === "SCROLL" ||
             resolved.kind === "OPEN_MEMORIES" ||
             resolved.kind === "GO_HOME" ||
             resolved.kind === "GO_BACK" ||
             resolved.kind === "OPEN_CONVERSATION"
           ) {
-            if (seq === lastDispatchedTurnSeqRef.current) return;
-            clearPendingNav();
             pendingNavTimerRef.current = setTimeout(() => {
               pendingNavTimerRef.current = null;
               if (sessionGenRef.current !== gen || mutedRef.current) return;
-              lastDispatchedUtteranceRef.current = trimmed;
-              lastDispatchedTurnSeqRef.current = seq;
-              mountedInSessionRef.current = true;
-              onExecuteProposal(resolved);
+              dispatchRef.current(resolved);
               onMinimizeForNavigation?.();
-            }, 250);
+            }, 180);
           }
         } else {
           setLastAgentCaption(ev.content);
@@ -390,7 +387,6 @@ export function VoiceGuideSheet({
       onEnd: () => {
         if (sessionGenRef.current === gen) {
           clearPendingNav();
-          mountedInSessionRef.current = false;
           startingRef.current = false;
           handleRef.current = null;
           idleDeadlinePerfRef.current = null;
@@ -459,8 +455,8 @@ export function VoiceGuideSheet({
 
           <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>
             {hindi
-              ? "आवाज़ और बातचीत का टेक्स्ट Sarvam AI के पास रह सकता है। सिर्फ़ डेमो की बातें बोलें। उदाहरण: “मेरी यादें खोलो”।"
-              : "APNA uses Sarvam AI for voice. Audio and transcripts may be stored by Sarvam. Use demo details only. Try: “Open my memories”."}
+              ? "आवाज़ और बातचीत का टेक्स्ट Sarvam AI के पास रह सकता है। सिर्फ़ डेमो की बातें बोलें। कहें “मेरी यादें खोलो”, “नीचे स्क्रॉल करो” या “वापस चलो”।"
+              : "APNA uses Sarvam AI for voice. Audio and transcripts may be stored by Sarvam. Use demo details only. Try “Open my memories”, “Scroll down” or “Go back”."}
           </p>
 
           {goodbyeText && (
@@ -545,7 +541,7 @@ export function VoiceGuideSheet({
           {status === "review" && proposal && (
             <div className="apna-callout" style={{ width: "100%", display: "grid", gap: "8px" }}>
               <p style={{ margin: 0, fontSize: "14px", fontWeight: 600 }}>{proposal.message}</p>
-              {proposal.kind !== "NONE" && proposal.kind !== "STOP" && proposal.kind !== "CLARIFY" && (
+              {proposal.kind !== "CANCEL_ACTION" && proposal.kind !== "NONE" && proposal.kind !== "STOP" && proposal.kind !== "CLARIFY" && (
                 <button
                   type="button"
                   className="apna-btn-primary"
@@ -567,7 +563,9 @@ export function VoiceGuideSheet({
                             ? hindi ? "घर चलें" : "Go home"
                             : proposal.kind === "GO_BACK"
                               ? hindi ? "वापस चलें" : "Go back"
-                              : hindi ? "रिमाइंडर देखें" : "Review reminder"}
+                              : proposal.kind === "DRAFT_REMINDER"
+                                ? hindi ? "रिमाइंडर देखें" : "Review reminder"
+                                : proposal.message}
                   </span>
                 </button>
               )}

@@ -144,6 +144,24 @@ export function ApnaApp() {
   } | null>(null);
   const [saathiSheetOpen, setSaathiSheetOpen] = useState(false);
   const [saathiStopSignal, setSaathiStopSignal] = useState(0);
+  const [saathiContact, setSaathiContact] = useState<{id: ActorId; showMessage: boolean} | null>(null);
+  const swipeStart = useRef<{x: number; y: number; screen: ActiveScreen} | null>(null);
+  const [voiceScroll, setVoiceScroll] = useState<{ direction: VoiceActionProposal["scroll"] } | null>(null);
+  useEffect(() => {
+    if (!voiceScroll) return;
+    // After sheet dismissal (including its focus restoration) and route commit.
+    const frame = requestAnimationFrame(() => {
+      const direction = voiceScroll.direction;
+      const step = Math.max(120, window.innerHeight * 0.62);
+      const top = direction === "down" ? window.scrollY + step
+        : direction === "up" ? window.scrollY - step
+        : direction === "bottom" ? document.documentElement.scrollHeight : 0;
+      window.scrollTo({ top, behavior: direction && !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "smooth" : "instant" });
+      setVoiceScroll(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [voiceScroll]);
   const saathiProposalSeqRef = useRef(0);
   const saathiHistoryRef = useRef<ActiveScreen[]>([]);
   const screenRef = useRef<ActiveScreen>(screen);
@@ -391,7 +409,8 @@ export function ApnaApp() {
         autoplayRef.current = null;
         setIsGeneratingAudio(false);
       }
-      if (next === "record") {
+      if (next !== "family") setSaathiContact(null);
+      if (next === "record" || next === "yaadein-create") {
         pauseSharedAudio();
         setSaathiSheetOpen(false);
         setSaathiStopSignal((n) => n + 1);
@@ -405,10 +424,11 @@ export function ApnaApp() {
         prevScreen === "calls" ||
         prevScreen === "radio" ||
         prevScreen === "family";
-      if (mode !== "back" && next !== prevScreen && isReturnable) {
+      if (mode !== "back" && next !== prevScreen && isReturnable && next !== "dadi-home" && next !== "ghar") {
         const nextHistory = [...saathiHistoryRef.current, prevScreen];
         saathiHistoryRef.current = nextHistory.slice(-10);
       }
+      if (next === "ghar" || next === "dadi-home") saathiHistoryRef.current = [];
       if (next === "ghar") {
         hasPlayedHomeEntranceRef.current = true;
       }
@@ -2282,6 +2302,80 @@ export function ApnaApp() {
     );
   };
 
+  // A family card is read-only. Opening it must never impersonate the contact,
+  // start playback, submit an action or change the Calls source.
+  const contact = !isPrivateMode && saathiContact ? SHARMA_MEMBERS[saathiContact.id] : null;
+  const contactNote = contact ? inbox
+    .filter(n => n.authorId === contact.id && n.transcript.trim())
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
+  const blockedNote = isSuppressed && resolvedSource?.sourceKind === "note" ? resolvedSource.sourceId : null;
+  const hindiVoice = activeDisplayLocale === "hi-IN";
+  const home: ActiveScreen = activeActor === "dadi" ? "dadi-home" : "ghar";
+  const browseTabs: ActiveScreen[] = [home, "yaadein", "calls", "family"];
+  const browseIndex = browseTabs.indexOf(screen === "yaadein-detail" ? "yaadein" : screen === "radio" ? home : screen);
+  const changeBrowseTab = (delta: number) => {
+    const destination = browseTabs[browseIndex + delta];
+    if (!destination || browseIndex < 0) {
+      setToastMsg(hindiVoice ? "यहाँ और पन्ने नहीं हैं।" : "No more tabs in that direction.");
+      return;
+    }
+    navigateTo(destination, "tab");
+    setVoiceScroll({ direction: undefined });
+  };
+
+  const executeSaathi = (proposal: VoiceActionProposal) => {
+    if (isPrivateMode || browseIndex < 0) return;
+    // Never navigate underneath a reminder editor or another open dialog.
+    if (!saathiSheetOpen && document.querySelector('[role="dialog"]')) return;
+    const { kind } = proposal;
+    if (kind === "NEXT_TAB" || kind === "PREV_TAB") {
+      changeBrowseTab(kind === "NEXT_TAB" ? 1 : -1);
+      return;
+    }
+    if (kind === "SCROLL") {
+      setVoiceScroll({ direction: proposal.scroll });
+      return;
+    }
+    if (kind === "OPEN_MEMORIES") {
+      navigateTo("yaadein", "tab");
+    } else if (kind === "OPEN_MEMORY") {
+      // Only address buttons in the current filtered list, then recheck visibility.
+      const index = proposal.memoryIndex ?? -1;
+      const id = document.querySelectorAll<HTMLElement>("main [data-saathi-memory]")[index]?.dataset.saathiMemory;
+      const memory = activeMemories.find(m => m.id === id);
+      if (screen !== "yaadein" || !memory || !canViewMemory(memory, activeActor)) {
+        setToastMsg(hindiVoice ? "पहले यादें खोलकर सूची में से चुनें।" : "Choose a visible item in Yaadein first.");
+        return;
+      }
+      setSelectedMemoryId(memory.id);
+      navigateTo("yaadein-detail", "forward");
+    } else if (kind === "OPEN_FAMILY" || kind === "OPEN_CONTACT" || kind === "OPEN_MESSAGE") {
+      if (kind === "OPEN_FAMILY") setSaathiContact(null);
+      else {
+        const id = proposal.contactId;
+        if (!id || id === activeActor || !SHARMA_MEMBERS[id]) return;
+        setSaathiContact({ id, showMessage: kind === "OPEN_MESSAGE" });
+      }
+      navigateTo("family", "tab");
+    } else if (kind === "OPEN_RADIO") {
+      if (!latestNote || latestNote.id === blockedNote) {
+        setToastMsg(hindiVoice ? "अभी रेडियो उपलब्ध नहीं है।" : "No radio update available right now.");
+        return;
+      }
+      navigateTo("radio", "forward");
+    } else if (kind === "GO_HOME") {
+      navigateTo(home, "tab");
+    } else if (kind === "GO_BACK") {
+      navigateTo(saathiHistoryRef.current.pop() ?? home, "back");
+    } else if (kind === "OPEN_CONVERSATION" || kind === "PLAY_UPDATE" || kind === "DRAFT_REMINDER") {
+      saathiProposalSeqRef.current += 1;
+      setPendingSaathiProposal({ id: saathiProposalSeqRef.current, proposal });
+      navigateTo("calls", "forward");
+      return; // Calls owns focus and scrolling to the requested question.
+    } else return;
+    setVoiceScroll({ direction: proposal.scroll });
+  };
+
   const renderFamily = () => (
     <div
       className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
@@ -2324,6 +2418,29 @@ export function ApnaApp() {
             <span className="apna-sandbox-note">Sample sandbox</span>
           </header>
           <h1 className="apna-heading">{SANDBOX_FAMILY_NAME}</h1>
+          {contact && (
+            <section className="apna-callout" data-saathi-contact={contact.id} aria-live="polite">
+              <div className="apna-person-row">
+                <FamilyAvatar member={contact} size={48} />
+                <div className="apna-person-body">
+                  <h2 className="apna-person-name">{hindiVoice ? contact.hindiName : contact.name}</h2>
+                  <p className="apna-person-text">{contact.role}</p>
+                </div>
+                <button className="apna-icon-btn" type="button" onClick={() => setSaathiContact(null)}
+                  aria-label={hindiVoice ? "कार्ड बंद करें" : "Close card"}><X size={20} /></button>
+              </div>
+              {!contactNote || contactNote.id === blockedNote ? (
+                <p>{hindiVoice ? "अभी कोई संदेश नहीं दिखा सकते।" : "No message available right now."}</p>
+              ) : saathiContact?.showMessage ? (
+                <p lang={contactNote.locale} style={{ overflowWrap: "anywhere" }}>{contactNote.transcript}</p>
+              ) : (
+                <button type="button" className="apna-btn-secondary"
+                  onClick={() => setSaathiContact({ id: contact.id, showMessage: true })}>
+                  {hindiVoice ? contact.hindiName + " का मैसेज दिखाओ" : "Show " + contact.name + "’s latest message"}
+                </button>
+              )}
+            </section>
+          )}
           <p className="apna-muted">
             Switch between household views inside this sandbox to hear how APNA
             feels for Rohan and for Dadi.
@@ -2429,6 +2546,25 @@ export function ApnaApp() {
 
       <div className="apna-desktop-layout">
         <main
+          data-screen={screen}
+          onTouchStart={(event) => {
+            swipeStart.current = null;
+            if (isPrivateMode || (activeActor !== "dadi" && !saathiCompact?.active) ||
+              !browseTabs.includes(screen) || event.touches.length !== 1 ||
+              (event.target as Element).closest("button, a, input, textarea, select, [role=slider], [role=dialog], [contenteditable], .apna-saathi-strip")) return;
+            const { clientX: x, clientY: y } = event.touches[0];
+            if (x > 24 && x < window.innerWidth - 24) swipeStart.current = { x, y, screen };
+          }}
+          onTouchCancel={() => { swipeStart.current = null; }}
+          onTouchEnd={(event) => {
+            const start = swipeStart.current;
+            swipeStart.current = null;
+            if (!start || start.screen !== screen || event.touches.length || !event.changedTouches.length ||
+                document.querySelector('[role="dialog"]')) return;
+            const dx = event.changedTouches[0].clientX - start.x;
+            const dy = event.changedTouches[0].clientY - start.y;
+            if (Math.abs(dx) >= 64 && Math.abs(dx) > 2 * Math.abs(dy)) changeBrowseTab(dx < 0 ? 1 : -1);
+          }}
           className={
             (isPrivateMode ? activeAvatarMember.simpleView : activeActor === "dadi") && dadiLargeText
               ? "apna-shell apna-dadi-large"
@@ -2766,25 +2902,7 @@ export function ApnaApp() {
               });
             }}
             onOpenYaadein={() => navigateTo("yaadein", "tab")}
-            onExecuteProposal={(proposal: VoiceActionProposal) => {
-              if (proposal.kind === "OPEN_MEMORIES") {
-                navigateTo("yaadein", "tab");
-              } else if (proposal.kind === "GO_HOME") {
-                navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "tab");
-              } else if (proposal.kind === "GO_BACK") {
-                const prev = saathiHistoryRef.current.pop();
-                const fallback: ActiveScreen = activeActor === "dadi" ? "dadi-home" : "ghar";
-                navigateTo(prev ?? fallback, "back");
-              } else if (
-                proposal.kind === "OPEN_CONVERSATION" ||
-                proposal.kind === "PLAY_UPDATE" ||
-                proposal.kind === "DRAFT_REMINDER"
-              ) {
-                saathiProposalSeqRef.current += 1;
-                setPendingSaathiProposal({ id: saathiProposalSeqRef.current, proposal });
-                navigateTo("calls", "forward");
-              }
-            }}
+            onExecuteProposal={executeSaathi}
           />
           {screen === "family" && renderFamily()}
 

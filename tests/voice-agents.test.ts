@@ -306,3 +306,48 @@ describe("Deterministic voice intent resolver", () => {
     expect(resolveVoiceIntent({ utterance: "stop listening", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("STOP");
   });
 });
+
+describe("Saathi phone navigation", () => {
+  const intent = (utterance: string) => resolveVoiceIntent({
+    utterance, viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN",
+  });
+
+  it.each([
+    ["Waapas chalo.", "GO_BACK"], ["Wapas chalo", "GO_BACK"],
+    ["Aaj kisse baat karoon?", "OPEN_CONVERSATION"], ["Adhoori baat", "OPEN_CONVERSATION"],
+    ["फैमिली रेडियो खोलो।", "OPEN_RADIO"], ["Open family radio", "OPEN_RADIO"],
+    ["परिवार खोलो", "OPEN_FAMILY"], ["फैमिली खोलो", "OPEN_FAMILY"],
+    ["Swipe left", "NEXT_TAB"], ["दाएँ स्वाइप करो", "PREV_TAB"],
+    ["अगला पेज", "NEXT_TAB"], ["पीछे चलो", "GO_BACK"],
+    ["मेरी यादें खोलो", "OPEN_MEMORIES"], ["पहली याद खोलो", "OPEN_MEMORY"],
+    ["नहीं खुला है।", "CANCEL_ACTION"], ["अंजलि को मत खोलो", "CANCEL_ACTION"],
+    ["don't scroll down", "CANCEL_ACTION"], ["radio mat kholo", "CANCEL_ACTION"],
+    ["अंजलि और पापा का मैसेज खोलो", "CLARIFY"], ["open messages", "NONE"],
+    ["send a message to Anjali", "NONE"], ["switch to Anjali", "NONE"],
+    ["बंद कर दो", "STOP"], ["if you can open the family radio", "CLARIFY"],
+    ["open a message to Anjali", "CLARIFY"], ["Anjali ka message", "OPEN_MESSAGE"],
+  ])("%s → %s", (utterance, kind) => expect(intent(utterance).kind).toBe(kind));
+
+  it("separates profile, visible message and reviewed playback", () => {
+    expect(intent("अंजलि को खोलो।")).toMatchObject({ kind: "OPEN_CONTACT", contactId: "anjali" });
+    expect(intent("Anjali ka profile kholo")).toMatchObject({ kind: "OPEN_CONTACT", contactId: "anjali" });
+    expect(intent("अंजलि जी का मैसेज।")).toMatchObject({ kind: "OPEN_MESSAGE", contactId: "anjali" });
+    expect(intent("अंजलि का संदेश सुनाओ")).toMatchObject({ kind: "PLAY_UPDATE", contactId: "anjali" });
+    expect(intent("open Papa's message")).toMatchObject({ kind: "OPEN_MESSAGE", contactId: "papa" });
+  });
+
+  it("supports vertical movement and a return followed by scrolling", () => {
+    expect(intent("वापस चलो, नीचे स्क्रॉल करो।")).toMatchObject({ kind: "GO_BACK", scroll: "down" });
+    expect(intent("scroll up")).toMatchObject({ kind: "SCROLL", scroll: "up" });
+    expect(intent("सबसे नीचे जाओ")).toMatchObject({ kind: "SCROLL", scroll: "bottom" });
+  });
+
+  it("makes quiet speech visible and clamps room noise, peaks and invalid inputs", async () => {
+    const { saathiMicEnergy } = await import("@/lib/voice-agent-client");
+    expect(saathiMicEnergy(0.002)).toBe(0);
+    expect(saathiMicEnergy(NaN)).toBe(0);
+    expect(saathiMicEnergy(0.02)).toBeGreaterThan(0.3);
+    expect(saathiMicEnergy(0.06)).toBeGreaterThan(saathiMicEnergy(0.02));
+    expect(saathiMicEnergy(1)).toBe(1);
+  });
+});

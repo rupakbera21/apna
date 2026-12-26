@@ -474,6 +474,52 @@ async function run() {
     assert(playPromptEnabled, "18. Lifted Play current prompt is enabled for eligible Calls source");
     await simPage.getByRole("button", { name: "Close sheet" }).click();
 
+    // Phone journey, one live SDK session with a fake socket. No paid calls.
+    await simPage.setViewportSize({ width: 360, height: 640 });
+    await simPage.getByRole("button", { name: "Family", exact: true }).click();
+    await simPage.locator("main .apna-person-row").filter({ hasText: "Dadi" }).first().click();
+    await simPage.getByRole("button", { name: "अपना साथी से बोलें" }).click();
+    await simPage.getByRole("button", { name: "बोलना शुरू करें" }).click();
+    await simPage.getByText(/आप बोलिए, दादी/).waitFor({ timeout: 8000 });
+    const sockets = await simPage.evaluate(() => window.__wsCount);
+    const say = async (content, screen) => {
+      await simPage.evaluate((words) => {
+        window.__lastFakeWs.onmessage({
+          data: JSON.stringify({ type: "server.event.transcription", role: "user", content: words }),
+        });
+      }, content);
+      if (screen) await simPage.locator('main[data-screen="' + screen + '"]').waitFor({ timeout: 4000 });
+    };
+    await say("मेरी यादें खोलो", "yaadein");
+    await say("पहली याद खोलो", "yaadein-detail");
+    await say("Waapas chalo.", "yaadein");
+    await say("Wapas chalo.", "dadi-home");
+    await say("Aaj kisse baat karoon?", "calls");
+    await say("वापस चलो, नीचे स्क्रॉल करो", "dadi-home");
+    await simPage.waitForFunction(() => window.scrollY > 30, null, { timeout: 4000 });
+    await say("Adhoori baat.", "calls");
+    await say("नीचे स्क्रॉल करो");
+    await simPage.waitForFunction(() => window.scrollY > 30, null, { timeout: 4000 });
+    await say("scroll to top");
+    await simPage.waitForFunction(() => window.scrollY === 0, null, { timeout: 4000 });
+    await say("Swipe left", "family");
+    await say("दाएँ स्वाइप करो", "calls");
+    await say("अंजलि को खोलो", "family");
+    const card = simPage.locator('[data-saathi-contact="anjali"]');
+    await card.waitFor({ timeout: 4000 });
+    assert(!(await card.innerText()).includes("ceramic"), "19. Profile leaves message hidden");
+    await say("अंजलि का मैसेज दिखाओ");
+    await card.getByText(/ceramic pickle jar/).waitFor({ timeout: 4000 });
+    assert(await simPage.locator("main .apna-person-row").filter({ hasText: "Dadi · Active" }).count() === 1,
+      "20. Exact author update, Dadi still active");
+    await say("फैमिली रेडियो खोलो", "radio");
+    await say("घर चलो", "dadi-home");
+    assert(await simPage.evaluate(() => window.__wsCount) === sockets, "21. One socket through phone navigation");
+    await say("बंद करो");
+    await simPage.locator(".apna-saathi-strip").waitFor({ state: "hidden", timeout: 4000 });
+    assert(await simPage.evaluate(() => window.__lateMicTracks.every(t => t.readyState === "ended")),
+      "22. Dadi spoken stop ends every mic track");
+
     assert(pageErrors.length === 0, `12. Zero uncaught page errors (got ${pageErrors.length}: ${pageErrors.join("; ")})`);
     await ctxSim.close();
     console.log("\n=== ALL DAY 2.4B.2 VOICE AGENTS E2E CHECKS PASSED ===");

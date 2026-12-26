@@ -2156,3 +2156,8 @@ main,
     animation: none !important;
   }
 }
+
+/* Leave the last row reachable above Saathi and the device safe area. */
+.apna-shell:has(.apna-saathi-strip) > .apna-content {
+  padding-bottom: calc(170px + var(--safe-bottom));
+}

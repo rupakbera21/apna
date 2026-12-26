@@ -3,6 +3,14 @@ import { parseRelativeTimeInIst } from "./assistant-time";
 import { hasConditionalClause, hasNegationOrCancellation, hasTentativeLanguage } from "./assistant-selectors";
 
 export type VoiceActionKind =
+  | "OPEN_FAMILY"
+  | "OPEN_CONTACT"
+  | "OPEN_MESSAGE"
+  | "OPEN_RADIO"
+  | "OPEN_MEMORY"
+  | "NEXT_TAB"
+  | "PREV_TAB"
+  | "SCROLL"
   | "OPEN_MEMORIES"
   | "PLAY_UPDATE"
   | "OPEN_CONVERSATION"
@@ -16,6 +24,8 @@ export type VoiceActionKind =
 
 export interface VoiceActionProposal {
   kind: VoiceActionKind;
+  scroll?: "up" | "down" | "top" | "bottom";
+  memoryIndex?: number;
   /** Non-self contact resolved from utterance, if unambiguous. */
   contactId?: ActorId;
   contactName?: string;
@@ -32,7 +42,7 @@ export interface VoiceActionProposal {
 const CONTACT_ALIASES: Array<{ id: ActorId; patterns: RegExp[] }> = [
   { id: "rohan", patterns: [/\brohan\b/i, /रोहन/] },
   { id: "dadi", patterns: [/\bdadi\b/i, /\bgrandma\b/i, /\bgrandmother\b/i, /दादी/] },
-  { id: "anjali", patterns: [/\banjali\b/i, /अंजलि/] },
+  { id: "anjali", patterns: [/\banjali\b/i, /अंजल[िी]/] },
   { id: "papa", patterns: [/\bpapa\b/i, /\bdad\b/i, /\bfather\b/i, /पापा/] },
 ];
 
@@ -62,7 +72,7 @@ export function resolveVoiceIntent(options: {
 }): VoiceActionProposal {
   const { utterance, viewerId, members, locale, now = new Date() } = options;
   const hi = locale === "hi-IN";
-  const raw = utterance.trim();
+  const raw = utterance.normalize("NFC").trim().replace(/\s+/g, " ");
   const lower = raw.replace(/[\u2018\u2019]/g, "'").toLowerCase();
 
   if (!raw) {
@@ -73,7 +83,7 @@ export function resolveVoiceIntent(options: {
   }
 
   // Stop / cancel always wins over every other command
-  if (/^(?:stop|stop listening|cancel|never mind|रुको|बस|बंद करो|रद्द करो|छोड़ो)[.!।?]*$/i.test(lower)) {
+  if (/^(?:stop|stop listening|stop saathi|बस करो|रुक जाओ|सुनना बंद करो|बंद कर दो|band karo|cancel|never mind|रुको|बस|बंद करो|रद्द करो|छोड़ो)[.!।?]*$/i.test(lower)) {
     return {
       kind: "STOP",
       message: hi ? "ठीक है, रुक गए।" : "Okay, stopped.",
@@ -90,10 +100,10 @@ export function resolveVoiceIntent(options: {
     };
   }
 
-  // Reject explicit negations WITHOUT killing the voice session
+  // Reject explicit negations without ending the voice session.
   if (
-    hasNegationOrCancellation(raw) ||
-    /\b(don't|do not|dont)\s+(remind|open|play|call)\b/i.test(lower) ||
+    hasNegationOrCancellation(lower) ||
+    /\b(?:no|not|don't|dont|never|mat|nahi+n?|nahin)\b|(?:^|[\s,])(?:मत|नहीं|नही|ना)(?=$|[\s,।.!?])/.test(lower) ||
     /(?:मत|नहीं)\s*(?:खोलो|सुनाओ|याद दिला|बनाओ)/.test(raw)
   ) {
     return {
@@ -102,71 +112,81 @@ export function resolveVoiceIntent(options: {
     };
   }
 
-  const wantsMemories =
-    /\b(open|show|view)\b.*\b(memories|yaadein|archive|stories|recipes)\b/i.test(lower) ||
-    /\byaadein\s+khol/i.test(lower) ||
-    /(?:मेरी\s*)?यादें\s*(?:खोल|दिखा)/.test(raw);
-
+  // Samvaad can change script in consecutive turns. Match navigation locally
+  // on user transcripts only. Never turn a name into an identity switch.
+  const text = lower.replace(/[.,!?।]+/g, " ").trim().replace(/\s+/g, " ");
+  const contacts = matchContacts(text, viewerId);
+  const open = /\b(?:open|show|view|kholo|khol|dikhao|kholna|kholiye)\b|खोल|दिखा/.test(text);
+  const memory = /\b(?:memories|yaadein|yadein|archive|stories|recipes)\b|यादें|यादे|यादों/.test(text);
+  const memoryNumber = ["first|pehli|पहली|पहला", "second|doosri|दूसरी|दूसरा", "third|teesri|तीसरी|तीसरा"]
+    .findIndex((pattern) => new RegExp('(?:' + pattern + ') (?:याद|memory|yaad)(?: |$)').test(text));
+  const wantsMemories = open && (memory || memoryNumber >= 0);
   const wantsPlayUpdate =
     /\b(play|listen|hear)\b.*\b(update|note|voice|radio|news|message)\b/i.test(lower) ||
-    /(?:ख़बर|खबर|संदेश|अपडेट|आवाज़)\s*(?:सुना|चला|बजा)/.test(raw);
-
+    /(?:ख़बर|खबर|संदेश|अपडेट|मैसेज|आवाज़)\s*(?:सुना|चला|बजा)/.test(raw);
   const wantsConversation =
-    /\b(who should i|call today|talk to today|what should i ask|open calls|adhuri baat)\b/i.test(lower) ||
-    /आज\s*किससे\s*बात|अधूरी\s*बात|किसको\s*फ़ोन|क्या\s*पूछूँ/.test(raw);
-
+    /\b(who should i|call today|talk to today|what should i ask|open calls|adhu+ri baat|adho+ri baat|(?:aaj )?kis+e baat)\b/i.test(text) ||
+    /(?:आज\s*)?किससे\s*बात|अधूरी\s*बात|किसको\s*फ़ोन|क्या\s*पूछूँ|कॉल्स\s*खोल/.test(text);
   const wantsReminder =
-    /\b(remind me|set a reminder|reminder to call)\b/i.test(lower) ||
-    /याद\s*दिला/.test(raw);
-
+    /\b(remind me|set a reminder|reminder to call|yaad dila\w*)\b/i.test(text) ||
+    /याद\s*दिला/.test(text);
   const wantsGoHome =
-    /\b(go home|open home|ghar chalo|ghar jao)\b/i.test(lower) ||
-    /घर\s*(?:चलो|जाओ|खोलो|ले चलो)/.test(raw);
-
-  const wantsGoBack =
-    /\b(go back|back|peeche|wapas chalo|vapas chalo)\b/i.test(lower) ||
-    /(?:वापस|पीछे)\s*(?:चलो|जाओ)?/.test(raw);
-
-  const matchedIntents = [
-    wantsMemories,
-    wantsPlayUpdate,
-    wantsConversation,
-    wantsReminder,
-    wantsGoHome,
-    wantsGoBack,
-  ].filter(Boolean).length;
-  if (matchedIntents > 1) {
-    return {
-      kind: "CLARIFY",
-      message: hi
-        ? "एक समय में एक काम बताइए — यादें खोलें, ख़बर सुनें, या रिमाइंडर बनाएँ।"
-        : "Please pick one action at a time — open memories, play an update, or draft a reminder.",
-    };
+    /\b(go home|open home|ghar chalo|ghar jao|ghar kholo|home screen)\b/.test(text) ||
+    /घर\s*(?:चलो|जाओ|खोलो|ले चलो)|होम\s*(?:स्क्रीन|खोलो|चलो)/.test(text);
+  const wantsGoBack = /^(?:please )?(?:go back|back|peeche|piche|[wv]a+pas|वापस|पीछे)(?: (?:chalo|jao|चलो|जाओ|जाइए|चलिए))?(?:$| (?:और |and )?(?:scroll|स्क्रॉल|नीचे|ऊपर))/.test(text);
+  const radio = /रेडियो|\bradio\b/.test(text);
+  const family = /फ़?ैमिली|परिवार|\bfamily\b|\bparivar\b/.test(text);
+  const message = /मैसेज|मेसेज|संदेश|ख़?बर|अपडेट|\b(?:message|update|note)\b/.test(text);
+  // A short possessive request may omit "open". Ignore home/location
+  // fillers from ASR but do not interpret arbitrary sentences as requests.
+  const shortMessage = /^(?:(?:घर|होम|में|पे|पर|से|वो|ज़रा|मुझे) ){0,4}(?:अंजल[िी]|रोहन|पापा|दादी)(?: जी)? (?:का|की) (?:मैसेज|मेसेज|संदेश|ख़?बर|अपडेट)$/.test(text)
+    || /^(?:anjali|papa|rohan|dadi)(?:'s| ji ka| ka| ki) (?:message|update|note)$/.test(text);
+  const wantsMessage = !wantsPlayUpdate && message && (open || shortMessage);
+  const contactTarget = text
+    .replace(/^(?:please |ज़रा |जरा )?(?:(?:show|open|view) )?(?:(?:the )?profile of )?/, "")
+    .replace(/ (?:खोलो|खोल दो|खोलिए|दिखाओ|दिखा दो|kholo|khol do|dikhao)$/, "")
+    .replace(/ (?:profile|प्रोफाइल|प्रोफ़ाइल)$/, "")
+    .replace(/(?:'s| (?:को|का|की|ko|ki|ka))$/, "")
+    .replace(/ (?:जी|ji)$/, "");
+  const wantsContact = open && /^(?:anjali|papa|rohan|dadi|अंजल[िी]|पापा|रोहन|दादी)$/.test(contactTarget);
+  const scroll = /(?:scroll|स्क्रॉल|स्क्रोल|swipe|स्वाइप)/.test(text);
+  const vertical = /(?:bottom|सबसे नीचे|अंत तक)/.test(text) ? "bottom"
+    : /(?:top|सबसे ऊपर|शुरुआत)/.test(text) ? "top"
+    : /(?:down|नीचे|neeche|niche)/.test(text) ? "down"
+    : /(?:up|ऊपर|upar)/.test(text) ? "up" : undefined;
+  const move = Boolean(vertical) && (scroll || /^(?:नीचे|ऊपर|सबसे नीचे|सबसे ऊपर) (?:चलो|जाओ|दिखाओ)$/.test(text));
+  const next = /^(?:(?:swipe|स्वाइप) (?:left|लेफ्ट|बाएं|बाएँ)|(?:लेफ्ट|बाएँ|बाएं|left) (?:swipe|स्वाइप)|next (?:tab|screen|page)|अगल[ाी] (?:पेज|टैब|स्क्रीन)|आगे चलो)(?: करो| खोलो)?$/.test(text);
+  const prev = /^(?:(?:swipe|स्वाइप) (?:right|राइट|दाएं|दाएँ)|(?:राइट|दाएँ|दाएं|right) (?:swipe|स्वाइप)|previous (?:tab|screen|page)|पिछल[ाी] (?:पेज|टैब|स्क्रीन))(?: करो| खोलो)?$/.test(text);
+  const wantsFamily = open && family && !radio && !message;
+  const wantsRadio = open && radio;
+  const count = [wantsMemories, wantsPlayUpdate, wantsConversation, wantsReminder,
+    wantsGoHome, wantsGoBack, wantsFamily, wantsRadio, wantsContact, wantsMessage,
+    next, prev, move && !wantsGoBack].filter(Boolean).length;
+  if (count > 1 || ((wantsContact || wantsMessage) && contacts.length !== 1) ||
+      (count && (hasConditionalClause(text) || /\b(?:if|unless)\b|(?:^| )(?:अगर|यदि) /.test(text))) ||
+      (wantsMessage && /\b(?:send|forward|reply|to)\b|भेज|जवाब/.test(text)) ||
+      (move && /(?:up|ऊपर|upar)/.test(text) && /(?:down|नीचे|neeche|niche)/.test(text))) {
+    return { kind: "CLARIFY", message: hi ? "एक बार में एक काम बताइए।" : "Please choose one action at a time." };
   }
-
-  if (wantsGoHome) {
-    return {
-      kind: "GO_HOME",
-      message: hi ? "घर पर जा रहे हैं।" : "Going home.",
-    };
+  if (wantsGoHome) return { kind: "GO_HOME", message: hi ? "घर चलें" : "Go home" };
+  if (wantsGoBack) return { kind: "GO_BACK", scroll: move ? vertical : undefined, message: hi ? "वापस चलें" : "Go back" };
+  if (move) return { kind: "SCROLL", scroll: vertical, message: hi ? "स्क्रॉल करें" : "Scroll" };
+  if (next || prev) return { kind: next ? "NEXT_TAB" : "PREV_TAB", message: hi ? "पन्ना बदलें" : "Change tab" };
+  if (wantsRadio) return { kind: "OPEN_RADIO", message: hi ? "रेडियो खोलें" : "Open radio" };
+  if (wantsFamily) return { kind: "OPEN_FAMILY", message: hi ? "परिवार देखें" : "Open family" };
+  if (wantsContact || wantsMessage) {
+    const m = members[contacts[0]];
+    const name = hi ? m.hindiName : m.name;
+    return { kind: wantsContact ? "OPEN_CONTACT" : "OPEN_MESSAGE", contactId: m.id,
+      message: hi ? (wantsContact ? name + " को देखें" : name + " का संदेश देखें")
+        : (wantsContact ? "View " + name : "View message from " + name) };
   }
-
-  if (wantsGoBack) {
-    return {
-      kind: "GO_BACK",
-      message: hi ? "वापस जा रहे हैं।" : "Going back.",
-    };
+  if (wantsMemories && memoryNumber >= 0) {
+    return { kind: "OPEN_MEMORY", memoryIndex: memoryNumber, message: hi ? "याद खोलें" : "Open memory" };
   }
-
-  if (wantsMemories) {
-    return {
-      kind: "OPEN_MEMORIES",
-      message: hi ? "आपकी यादें खोलने के लिए तैयार।" : "Ready to open your Yaadein archive.",
-    };
-  }
+  if (wantsMemories) return { kind: "OPEN_MEMORIES", message: hi ? "यादें खोलें" : "Open memories" };
 
   if (wantsPlayUpdate) {
-    const contacts = matchContacts(raw, viewerId);
     if (contacts.length === 1) {
       const m = members[contacts[0]];
       const name = hi ? m.hindiName : m.name;
@@ -206,7 +226,6 @@ export function resolveVoiceIntent(options: {
           : "This sounds tentative. You can still set a reminder manually if you like.",
       };
     }
-    const contacts = matchContacts(raw, viewerId);
     const parsedTime = parseRelativeTimeInIst(raw, now.toISOString(), now);
     const contact = contacts.length === 1 ? members[contacts[0]] : null;
     const contactName = contact ? (hi ? contact.hindiName : contact.name) : undefined;

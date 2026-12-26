@@ -193,14 +193,40 @@ export function parseRelativeTimeInIst(
     return { dueAtIso: null, rawPhrase: null, needsClarification: true, reason: "No explicit day." };
   }
 
-  // Extract explicit clock hour
+  // Extract explicit clock hour — handle negated/corrected times and alternatives safely
+  let timeText = lower;
+  let hiTimeText = normalized;
+
+  // Reject alternative clock times like "at 4 pm or 7 pm" / "4 या 7 बजे"
+  if (
+    /\b\d{1,2}(?::\d{2})?\s*(?:am|pm)\s*(?:or|\/)\s*\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/i.test(lower) ||
+    /\d{1,2}(?::\d{2})?\s*(?:बजे\s*)?(?:या|अथवा)\s*\d{1,2}(?::\d{2})?\s*बजे/.test(normalized)
+  ) {
+    return {
+      dueAtIso: null,
+      rawPhrase: dayPhrase,
+      needsClarification: true,
+      reason: "Multiple alternative times mentioned.",
+    };
+  }
+
+  // Strip explicitly negated clock times like "not at 4 pm but at 7 pm"
+  timeText = timeText.replace(
+    /\bnot\s+(?:at\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)\b/gi,
+    " "
+  );
+  hiTimeText = hiTimeText.replace(
+    /(?:सुबह|दोपहर|शाम|रात)?\s*\d{1,2}(?::\d{2})?\s*बजे\s*नहीं/g,
+    " "
+  );
+
   let hour: number | null = null;
   let minute = 0;
   let timePhrase = "";
 
-  const enTime = lower.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
-  const hiDigitTime = normalized.match(/(सुबह|दोपहर|शाम|रात)?\s*(\d{1,2})(?::(\d{2}))?\s*बजे/);
-  const hiWordMatch = normalized.match(
+  const enTime = timeText.match(/\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i);
+  const hiDigitTime = hiTimeText.match(/(सुबह|दोपहर|शाम|रात)?\s*(\d{1,2})(?::(\d{2}))?\s*बजे/);
+  const hiWordMatch = hiTimeText.match(
     /(सुबह|दोपहर|शाम|रात)\s*(एक|दो|तीन|चार|पाँच|पांच|छह|सात|आठ|नौ|दस|ग्यारह|बारह)\s*बजे/
   );
 

@@ -60,7 +60,10 @@ interface CallsAssistantViewProps {
   onOpenCallPreview: (name: string) => void;
   onPlaySourceText: (text: string, label: string, key: string) => void;
   onStopAudio: () => void;
+  /** Cancels any pending/active Calls-only audio without disturbing unrelated Radio/Yaadein playback. */
+  onCancelCallsAudio?: () => void;
   onOpenSource: () => void;
+  onBack?: () => void;
   onConfirmReminder: (reminder: CallReminder) => void;
   onRescheduleReminder: (reminderId: string, dueAtIso: string) => void;
   onCompleteReminder: (reminderId: string) => void;
@@ -104,7 +107,9 @@ export function CallsAssistantView({
   onOpenCallPreview,
   onPlaySourceText,
   onStopAudio,
+  onCancelCallsAudio,
   onOpenSource,
+  onBack,
   onConfirmReminder,
   onRescheduleReminder,
   onCompleteReminder,
@@ -139,6 +144,7 @@ export function CallsAssistantView({
     reqSeqRef.current += 1;
     abortRef.current?.abort();
     abortRef.current = null;
+    onCancelCallsAudio?.();
     setAnalyzing(false);
     setAnalysis(null);
     setAnalysisScopeKey(null);
@@ -147,7 +153,7 @@ export function CallsAssistantView({
     setEditingReminderId(null);
     setProposalMode(false);
     setCustomError(null);
-  }, [scopeKey, isPrivateMode]);
+  }, [scopeKey, isPrivateMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Refresh due/overdue state when returning to foreground or every 30s.
   useEffect(() => {
@@ -417,7 +423,19 @@ export function CallsAssistantView({
       </header>
 
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
-        <h1 className="apna-heading">{hindi ? "अधूरी बात" : "Adhuri baat"}</h1>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+          {onBack && (
+            <button
+              type="button"
+              className="apna-btn-secondary"
+              style={{ width: "auto", minHeight: "40px", padding: "0 12px", fontSize: "13px" }}
+              onClick={onBack}
+            >
+              {hindi ? "← वापस" : "← Back"}
+            </button>
+          )}
+          <h1 className="apna-heading">{hindi ? "अधूरी बात" : "Adhuri baat"}</h1>
+        </div>
         <button
           type="button"
           className="apna-btn-secondary"

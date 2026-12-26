@@ -280,4 +280,61 @@ describe("Prism decision safety overrides & reminder viewer scoping", () => {
     expect(afterDelete?.sourceKind).toBe("note");
     expect(afterDelete?.sourceId).toBe("n-latest");
   });
+
+  it("blocks third-party, conditional, alternative, and negated-time false promises", () => {
+    const anchor = "2026-12-26T04:30:00.000Z";
+    const now = new Date(anchor);
+
+    const thirdParty = [
+      "Dadi, Papa will call tomorrow at 4 pm.",
+      "Papa said he will call tomorrow at 7 pm.",
+      "I will call tomorrow at 7 pm if I can.",
+    ];
+    for (const text of thirdParty) {
+      expect(applyPrismPolicyOverrides(baseDecision, text, "self").proposeReminder).toBe(false);
+      expect(
+        buildLocalFollowUpFallback({
+          text,
+          speakerRole: "self",
+          speakerLabel: "Rohan",
+          listenerLabel: "Dadi",
+          locale: "en-IN",
+          sourceKind: "note",
+          sourceCreatedAt: anchor,
+          now,
+        }).proposeReminder
+      ).toBe(false);
+    }
+
+    const alt = parseRelativeTimeInIst("I will call tomorrow at 4 pm or 7 pm.", anchor, now);
+    expect(alt.dueAtIso).toBeNull();
+    expect(alt.needsClarification).toBe(true);
+
+    const corrected = parseRelativeTimeInIst("I will call tomorrow, not at 4 pm but at 7 pm.", anchor, now);
+    expect(corrected.dueAtIso).toBe("2026-12-27T13:30:00.000Z"); // 19:00 IST, never 4 pm!
+  });
+
+  it("includes full approvedText revision in scopeKey", () => {
+    const baseText = "1234567890123456789012345678901234567890-A";
+    const editedText = "1234567890123456789012345678901234567890-B";
+    const a = resolveActiveCallsSource({
+      viewerId: "rohan",
+      viewerName: "Rohan",
+      members: SHARMA_MEMBERS,
+      handoff: null,
+      memory: null,
+      latestNote: { id: "n1", authorId: "rohan", authorName: "Rohan", recipientId: "dadi", transcript: baseText, createdAt: "2026-12-26T04:30:00.000Z" },
+      locale: "en-IN",
+    });
+    const b = resolveActiveCallsSource({
+      viewerId: "rohan",
+      viewerName: "Rohan",
+      members: SHARMA_MEMBERS,
+      handoff: null,
+      memory: null,
+      latestNote: { id: "n1", authorId: "rohan", authorName: "Rohan", recipientId: "dadi", transcript: editedText, createdAt: "2026-12-26T04:30:00.000Z" },
+      locale: "en-IN",
+    });
+    expect(a?.scopeKey).not.toBe(b?.scopeKey);
+  });
 });

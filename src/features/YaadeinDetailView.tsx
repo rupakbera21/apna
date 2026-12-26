@@ -35,7 +35,9 @@ interface YaadeinDetailViewProps {
   onStopAudio: () => void;
   onTogglePause: () => void;
   onOpenCallPreview: (personName: string, question?: string) => void;
-  onTakeToCalls?: (personName: string, question: string) => void;
+  onTakeToCalls?: (personName: string, question: string, contactId?: string) => void;
+  /** Non-self demo contact options for personal call prompts when memory has no recipient. */
+  contactOptions?: Array<{ id: string; name: string; hindiName: string }>;
   onRemoveMemory: (memoryId: string) => void;
 }
 
@@ -56,6 +58,7 @@ export function YaadeinDetailView({
   onTogglePause,
   onOpenCallPreview,
   onTakeToCalls,
+  contactOptions,
   onRemoveMemory,
 }: YaadeinDetailViewProps) {
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
@@ -105,6 +108,7 @@ export function YaadeinDetailView({
         ? hindi ? "समीक्षित AI सहायता" : "Reviewed live capture"
         : hindi ? "हाथ से लिखा गया" : "Manual entry";
 
+  const [chosenContactId, setChosenContactId] = useState<string>("");
   // Never suggest calling the viewer themselves
   const questionTargetName =
     memory.storytellerId !== viewerId
@@ -112,6 +116,9 @@ export function YaadeinDetailView({
       : memory.recipientId && memory.recipientId !== viewerId
         ? memory.recipientName
         : undefined;
+  const chosenContact = contactOptions?.find((c) => c.id === chosenContactId && c.id !== viewerId) ?? null;
+  const effectiveTargetName = questionTargetName ?? (chosenContact ? (hindi ? chosenContact.hindiName : chosenContact.name) : undefined);
+  const effectiveTargetId = questionTargetName ? undefined : chosenContact?.id;
 
   const ensureTranslatedAndPlay = async () => {
     if (isThisNarrationActive && !isCompleted) {
@@ -377,23 +384,50 @@ export function YaadeinDetailView({
         )}
       </div>
 
-      {memory.groundedQuestion && questionTargetName && (
+      {memory.groundedQuestion && (questionTargetName || (contactOptions && contactOptions.length > 0)) && (
         <div
           className="apna-callout"
           style={{ display: "grid", gap: "10px" }}
         >
           <p className="apna-kicker" style={{ margin: 0 }}>
-            {hindi ? `अगली बार ${questionTargetName} से पूछें` : `Ask ${questionTargetName} next time`}
+            {effectiveTargetName
+              ? hindi
+                ? `अगली बार ${effectiveTargetName} से पूछें`
+                : `Ask ${effectiveTargetName} next time`
+              : hindi
+                ? "निजी कॉल सवाल (सदस्य चुनें)"
+                : "Personal call question (choose someone)"}
           </p>
           <p className="apna-hindi" style={{ margin: 0, fontSize: "17px", fontWeight: 600 }}>
             “{memory.groundedQuestion}”
           </p>
+          {!questionTargetName && contactOptions && (
+            <label style={{ display: "grid", gap: "4px", fontSize: "13px", fontWeight: 600 }}>
+              {hindi ? "किससे पूछना चाहते हैं?" : "Who do you want to ask?"}
+              <select
+                className="apna-textarea"
+                style={{ minHeight: "42px", resize: "none", fontSize: "13.5px" }}
+                value={chosenContactId}
+                onChange={(e) => setChosenContactId(e.target.value)}
+              >
+                <option value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
+                {contactOptions
+                  .filter((c) => c.id !== viewerId)
+                  .map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {hindi ? c.hindiName : c.name}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
             <button
               type="button"
               className="apna-btn-secondary"
+              disabled={!effectiveTargetName}
               style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
-              onClick={() => onOpenCallPreview(questionTargetName, memory.groundedQuestion)}
+              onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, memory.groundedQuestion)}
             >
               <Phone size={16} />
               {hindi ? "फ़ोन प्रीव्यू" : "Call preview"}
@@ -402,8 +436,12 @@ export function YaadeinDetailView({
               <button
                 type="button"
                 className="apna-btn-primary"
+                disabled={!effectiveTargetName}
                 style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
-                onClick={() => onTakeToCalls(questionTargetName, memory.groundedQuestion!)}
+                onClick={() =>
+                  effectiveTargetName &&
+                  onTakeToCalls(effectiveTargetName, memory.groundedQuestion!, effectiveTargetId)
+                }
               >
                 <span>{hindi ? "अगली बात में पूछें" : "Take to Calls"}</span>
               </button>

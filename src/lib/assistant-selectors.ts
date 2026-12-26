@@ -38,12 +38,44 @@ export function hasNegationOrCancellation(text: string): boolean {
 }
 
 /**
+ * Checks whether a source text explicitly contains a conditional clause
+ * (e.g. "if I can", "if possible") that prevents turning it into a firm promise.
+ */
+export function hasConditionalClause(text: string): boolean {
+  const lower = text.toLowerCase();
+  return (
+    /\b(if i can|if possible|if time permits|if i get time|if i'm free|if im free|unless)\b/i.test(lower) ||
+    /अगर हो सके|यदि संभव हो|अगर समय मिला|अगर फुर्सत मिली/.test(text)
+  );
+}
+
+/**
+ * Checks whether the current speaker explicitly committed THEMSELVES to calling.
+ * Rejects generic "will call", third-party promises ("Papa will call"), and quotes.
+ */
+export function hasExplicitFirstPersonCallCommitment(text: string): boolean {
+  if (hasQuotedThirdPartyPlan(text) || hasNegationOrCancellation(text) || hasConditionalClause(text)) {
+    return false;
+  }
+  const lower = text.toLowerCase();
+  // Exclude explicit third-person subjects immediately before "will call"
+  if (/\b(?:he|she|they|papa|mummy|dadi|dada|anjali|rohan|someone|we)\s+(?:will|'ll)\s+call\b/i.test(lower)) {
+    return false;
+  }
+  return (
+    /\b(?:i\s+will|i'll|i\s+am\s+going\s+to|i\s+promise\s+to)\s+(?:definitely\s+)?call\b/i.test(lower) ||
+    /मैं.*(?:फ़ोन|फोन|कॉल)\s*(?:करूँगा|करूँगी|करूंगा|करूंगी)/.test(text)
+  );
+}
+
+/**
  * Checks whether a source text expresses tentative / conditional plans.
  */
 export function hasTentativeLanguage(text: string): boolean {
   const lower = text.toLowerCase();
   return (
     /\b(might|maybe|not confirmed|isn't confirmed|unconfirmed|if my|depends|unsure|possibly)\b/i.test(lower) ||
+    hasConditionalClause(text) ||
     /शायद|पक्का नहीं|तय नहीं|देखते हैं|अगर/.test(text)
   );
 }
@@ -106,7 +138,8 @@ export function applyPrismPolicyOverrides(
     decision.intent === "promise" &&
     decision.nextStep === "offer" &&
     decision.intentProbability >= OFFER_PROBABILITY_THRESHOLD &&
-    decision.nextStepProbability >= OFFER_PROBABILITY_THRESHOLD;
+    decision.nextStepProbability >= OFFER_PROBABILITY_THRESHOLD &&
+    hasExplicitFirstPersonCallCommitment(text);
 
   if (decision.nextStep === "offer" && !canOfferPromise) {
     return {
@@ -227,9 +260,7 @@ export function buildLocalFollowUpFallback(options: {
   }
 
   const isExplicitPromise =
-    speakerRole === "self" &&
-    (/\b(i will call|i'll call|will call|call you tomorrow)\b/i.test(text) ||
-      /फ़ोन करूँगा|फ़ोन करूँगी|कॉल करूँगा|कॉल करूँगी/.test(text));
+    speakerRole === "self" && hasExplicitFirstPersonCallCommitment(text);
 
   if (isExplicitPromise) {
     return {
@@ -363,7 +394,7 @@ export function resolveActiveCallsSource(options: {
       listenerLabel: isSelf ? labelFor(rawContactId) : viewerName,
       contactId: rawContactId,
       contactMember,
-      scopeKey: `${viewerId}|memory|${memory.id}|${approvedText.length}|${approvedText.slice(0, 32)}|${rawContactId}`,
+      scopeKey: `${viewerId}|memory|${memory.id}|${approvedText}|${rawContactId}`,
     };
   }
 
@@ -392,7 +423,7 @@ export function resolveActiveCallsSource(options: {
       listenerLabel: isSelf ? labelFor(contactId) : viewerName,
       contactId,
       contactMember,
-      scopeKey: `${viewerId}|note|${latestNote.id}|${approvedText.length}|${approvedText.slice(0, 32)}|${contactId}`,
+      scopeKey: `${viewerId}|note|${latestNote.id}|${approvedText}|${contactId}`,
     };
   }
 

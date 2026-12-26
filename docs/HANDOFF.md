@@ -1,5 +1,33 @@
 # APNA — Session Handoff
 
+## Day 2.4A.1 · False-promise hardening, Calls audio cancellation, Ghar reminder binding & Dadi entry · 26 December 2026 IST · feature/day2-4-family-assistant
+
+Focused finishing pass on draft PR #6 (`3dddc11`). Zero paid credits spent; production, Vercel settings, hosted Supabase, private flags, and Voice Agents remain untouched (**OFF**).
+
+### Fixes completed
+- **Strict first-person promise & time parsing (`src/lib/assistant-selectors.ts`, `src/lib/assistant-time.ts`):**
+  - Added `hasConditionalClause` and `hasExplicitFirstPersonCallCommitment` shared across both Prism policy overrides and local fallback. Rejects third-party statements (`"Dadi, Papa will call..."`, `"Papa said he will call..."`), generic `"will call"`, and conditional clauses (`"if I can"`).
+  - Updated `parseRelativeTimeInIst` to require clarification on alternative clock times (`"4 pm or 7 pm"`) and strip negated clock phrases (`"not at 4 pm but at 7 pm"` -> `19:00 IST`, never `4 pm`).
+  - Included the full `approvedText` string in `scopeKey` (never just length + 32 chars).
+- **Calls narration lifecycle & Hindi TTS (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Added `pendingCallsAudioRef` and `onCancelCallsAudio` so clearing source, deleting, suppressing, editing, or switching viewer immediately bumps `narrationReqSeqRef`, clears `isGeneratingAudio`, and stops any `calls:*` audio without disturbing unrelated Radio/Yaadein playback.
+  - Detects Devanagari script in Calls narration text (`hi-IN` + `family-radio` voice) so Hindi questions are never sent with `en-IN` or presented as Dadi's own speech.
+- **Ghar bound to earliest active reminder (`src/features/ApnaApp.tsx`):**
+  - When active reminders exist, Ghar's `Adhuri baat` row displays `vr.active[0]`'s own `contactName`, avatar, `purpose`, and IST due time (independent of `latestNote`).
+- **User-created Yaadein contact picker (`src/features/YaadeinDetailView.tsx`, `src/features/ApnaApp.tsx`):**
+  - When `recipientId` is null on a user-created memory with a saved question, shows an explicit non-self contact `<select>` for a personal call prompt without altering the memory's audience. Rechecks `canViewMemory` in detail and Calls; clears `callsHandoff` on persona switch.
+- **Direct Dadi entry into Calls (`src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Kept the large accessible **`अधूरी बात देखें`** button visible on Dadi Simple View whenever an incoming note or active reminder exists, with a safe `← वापस` return button in Calls.
+
+### Verification
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **15/15 files, 193/193 tests PASS** (added third-party, conditional, alternative-time, negated-time, and full-revision `scopeKey` tests)
+- Offline flag-OFF (`246 kB`) & isolated offline flag-ON builds: **PASS**
+- `day2-4-assistant.mjs` (flag-OFF `127.0.0.1:3382`): **Checks 1a–9 ALL PASS**
+- `day2-3-yaadein.mjs` & `day2-3b-regressions.mjs` (flag-OFF): **ALL PASS**
+- `day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified in current session
+- No live provider calls made in 2.4A.1 (zero credit spend); 2.4A live Prism evidence remains recorded below.
+
 ## Day 2.4A · Calls journey repair, local WOFF2 fonts & IST rollover · 26 December 2026 IST · feature/day2-4-family-assistant
 
 Follow-up repair pass on draft PR #6 (`4faa8f1`). Production, Vercel settings, hosted Supabase SQL, and both private flags + Voice Agents remain untouched (**OFF**).

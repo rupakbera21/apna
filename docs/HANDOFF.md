@@ -1,5 +1,143 @@
 # APNA — Session Handoff
 
+## Day 2.3D · Mid-story Retry & one-tap single-part replay · 26 December 2026 IST · feature/day2-3-yaadein
+
+Tiny follow-up on draft PR #5 (`99926e8`). Production, Vercel settings, hosted SQL, and private mode remain untouched (OFF).
+
+### Fixes completed
+- **Mid-story retry (`src/features/ApnaApp.tsx`):** Removed default `= 0` from `chunkIndex` destructuring in `requestNarration` so `chunkIndex === undefined` matches `failedNarrationChunkRef` (scoped strictly to `assetKey`, `sourceKey`, and `languageCode`). Also cleared stale queue/retry state on `onPlayOriginal`.
+- **One-tap single-part cached replay (`src/features/ApnaApp.tsx`):** Inside the `cachedUrl` branch of `requestNarration`, if the shared `<audio>` element already has `cachedUrl` loaded, reset `currentTime = 0` and call `el.play()` directly instead of relying on the URL-change effect.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 175/175 tests**)
+- `git diff --check`: PASS
+- Clean flag-OFF (`236 kB` first load JS) and flag-ON builds both PASS
+- `node tests/e2e/day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`, real `<audio>` `playing`/`ended` listeners): **ALL PASS** (`single-part-replay` fired 2nd `ended` on same cached clip with 0 extra `/api/narrate` calls; `mid-story-retry` fired exactly 1 `playing` event after retry — chunk 2 only, zero cached chunk 1 replay; `1501-chars`, `4000-chars`, `retry-after-503`, `replace-and-clear`, `hindi-on-english-ui`, `reset-clears-yaadein`)
+- `node tests/e2e/day2-3-yaadein.mjs`: **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified after flag-ON build
+
+## Day 2.3C · Sample reset, 4,000-char multi-line recipe packing, replay/mid-story retry & source language detection · 26 December 2026 IST · feature/day2-3-yaadein
+
+Follow-up fixes for draft PR #5 (`96ab724`). Production, Vercel settings, hosted SQL, and private mode remain untouched (OFF).
+
+### Fixes completed
+- **Reset sample data (`src/features/ApnaApp.tsx`):** `confirmResetSampleData()` now bumps `sessionScopeEpochRef`, clears `narrationQueueRef` and `failedNarrationChunkRef`, revokes deduplicated blob URLs owned by `demoMemories`, `clips`, `narrationCacheRef`, and active `draft`, and resets `demoMemories` to `[createSamplePickleMemory()]`, `selectedMemoryId`, `yaadeinPreset`, `draft`, `replyParentNoteId`, and `callSheetTarget`.
+- **4,000-char multi-line recipe translation (`src/lib/server/sarvam/translate.ts`):** When Yaadein's `maxChunks` (6) is exceeded by line-by-line splits (such as 8 × 499-char lines + newline), added a bounded word-packing fallback up to 990 chars per chunk (≤ 5 chunks for any 4,000-char input). Radio's default 4-chunk limit and Zod's 4,001 rejection remain intact.
+- **Full replay & mid-story chunk retry (`src/features/ApnaApp.tsx`, `src/features/YaadeinDetailView.tsx`):** Passed `isCompleted` into `YaadeinDetailView` so replaying after natural end starts back at index 0. Added `failedNarrationChunkRef` so retrying after a mid-story 503 resumes directly at the failed segment without re-requesting/replaying earlier segments.
+- **Composer source language detection (`src/features/YaadeinComposer.tsx`):** Non-document stories now detect clearly Hindi (`hi-IN`) or clearly English (`en-IN`) approved text instead of blindly inheriting the UI locale, so Hindi typed on an English screen translates via Mayura before English Bulbul narration.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 175/175 tests**, including exact 8-line 4,000-char newline & period fixtures + 4,001 rejection)
+- `git diff --check`: PASS
+- Clean flag-OFF (`236 kB` first load JS) and flag-ON builds both PASS
+- `node tests/e2e/day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS** (`1501-chars`, exact `4000-chars`, `mid-story-retry`, `retry-after-503`, `replace-and-clear`, `hindi-on-english-ui`, `reset-clears-yaadein`)
+- `node tests/e2e/day2-3-yaadein.mjs` (**2/2 back-to-back runs**): **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified after flag-ON build
+
+### Remaining / Deferred
+- Private durable Yaadein persistence (`20261226000005_yaadein.sql`, `APNA_PRIVATE_YAADEIN_ENABLED`) remains intentionally deferred / disabled in PR #5.
+- Local browser suites use deterministic mocks + playable PCM WAV; live Preview re-verification and merge decision remain with Rupak and Codex.
+
+## Day 2.3B · Ordered long-text narration, 4,000-char Mayura, retry ownership, replace-clear & Demo reply consent · 26 December 2026 IST · feature/day2-3-yaadein
+
+Follow-up fixes for real-Preview findings on draft PR #5 (`398377b`). Production (`https://apna-home-radio.vercel.app/`), both private flags, and hosted Supabase remain untouched (OFF).
+
+### Fixes completed
+- **4,000-char translation (`src/lib/server/sarvam/translate.ts`, `POST /api/yaadein/translate`):** Added optional `maxChunks` to `TranslateInput` (default `4` preserved for Radio; Yaadein passes `6` so 4,000-char recipes no longer return HTTP `413`).
+- **Ordered multi-chunk narration (`src/features/ApnaApp.tsx`, `src/lib/yaadein-selectors.ts`):** Added `narrationQueueRef` so `<audio onEnded>` automatically fetches and plays every segment in order through the single shared audio element; fixed `cut + 1` boundary in `chunkTextForNarration`. Clears queue on `clearPlayer`, navigation, removal, and logout.
+- **Pending vs playable retry ownership (`src/features/ApnaApp.tsx`):** `activeAudioKey` is no longer set until a narration response succeeds (or hits cache). On 503/timeout/malformed audio, `activeAudioKey` and `narrationAudioUrl` clear so tapping Listen again retries the exact same approved memory instead of falling back to `edition.spokenScript` (`"Namaste from Ghar ki khabar."`).
+- **Complete photo replacement (`src/features/YaadeinComposer.tsx`):** `hasMeaningfulEdits` now covers recorded audio, active recording, title, date, and place. Validates & decodes the new image **first** (preserving the draft on invalid file), then detaches `recorder.onstop`, stops tracks, revokes old URLs, discards recording, and clears title/date/place/question/story/OCR/provenance.
+- **Demo reply consent (`src/features/ReviewView.tsx`, `src/features/ApnaApp.tsx`):** Public Demo reply review now shows **`Send only` / `सिर्फ़ जवाब भेजें`** as default and **`Send & save to Yaadein` / `भेजें और यादों में सहेजें`** as explicit opt-in, linking one memory to the exact note/parent and protecting shared audio blob revocation on memory removal. Private `Send & save` stays disabled/hidden while durable private Yaadein persistence is deferred.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 174/174 tests**, including new 4,000-char translate route test)
+- `git diff --check`: PASS
+- Clean builds: flag-OFF (`236 kB` first load JS) and flag-ON both PASS
+- `node tests/e2e/day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS** (`1501-chars` 2 chunks, `4000-chars` 4 chunks with `"Add the spices last."`, `retry-after-503` exact memory retry, `replace-and-clear`)
+- `node tests/e2e/day2-3-yaadein.mjs` (**2/2 back-to-back runs**): **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified after flag-ON build
+
+### Remaining / Deferred
+- Private durable Yaadein persistence (`20261226000005_yaadein.sql`, `APNA_PRIVATE_YAADEIN_ENABLED`) remains **deferred / disabled** in this public PR.
+- Hosted `20261226000004`, migration-history reconciliation, real Email OTP, WebSocket, and physical handset QA remain separate activation items.
+
+## Day 2.3A · Bilingual narration, Voice story, safe replace & fail-closed private Yaadein · 26 December 2026 IST · feature/day2-3-yaadein
+
+Follow-up fixes for draft PR #5 (`899574e`). Production (`https://apna-home-radio.vercel.app/`), `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED`, and hosted Supabase remain untouched (OFF).
+
+### Fixes completed
+- **Real bilingual narration & asset-keyed shared player:**
+  - Added `POST /api/yaadein/translate` reusing `translateWithMayura` (verbatim translation preserving quantities/negation/dates, same-language bypass, never summarizes).
+  - `YaadeinDetailView` now translates approved text via `/api/yaadein/translate` **before** passing the translated text to Bulbul (`/api/narrate`), shows `"Show original"` alongside translated text, and cancels stale fetches on language switch/back/remove.
+  - `ApnaApp` keys playable assets strictly (`yaadein:<id>:narration:<lang>:<len>` / `yaadein:<id>:original`) and uses `overrideAudioUrl` on the single shared `<audio>` element so switching memories never reuses another memory's clip.
+  - `requestNarration` chunks text safely via `chunkTextForNarration` (avoiding silent truncation above 1,500 chars).
+- **Voice story & Photo voice recording:**
+  - Added real Record / Stop / Play clip / Re-record / Discard / Saaras transcription review controls inside `YaadeinComposer` for both `voice` and `photo` modes (never auto-requests mic permission; typed fallback stays available).
+  - Grounded `"Ask ... next time"` never targets the viewer themselves.
+- **Safe file replacement & server hardening:**
+  - Replacing an edited/analysed image now shows an explicit confirmation banner before clearing prior draft text, observation, OCR, checkbox, provenance, and generating a fresh operation ID.
+  - `vision.ts`: `maxRetries: 0` (no automatic paid retries) and rejects truncated `finish_reason === "length"` output.
+  - `document-ai.ts`: refuses hardcoded fallback secret outside test env; `secure` flag set on scope cookie for HTTPS requests.
+- **Fail-closed private Yaadein:**
+  - When `isPrivateMode` is true and server-side `APNA_PRIVATE_YAADEIN_ENABLED` is not enabled, `YaadeinView` hides creation/saving with an honest unavailable notice and `ApnaApp` refuses in-memory private saves.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 173/173 tests**; 6 new route/adapter tests in `tests/yaadein-routes.test.ts`)
+- `git diff --check`: PASS
+- Clean builds: flag-OFF (`235 kB` first load JS) and flag-ON (`238 kB` first load JS) both PASS; all 4 `/api/yaadein/*` routes compiled.
+- `node tests/e2e/day2-3-yaadein.mjs` (observable waits, run **2/2 back-to-back** on flag-OFF `127.0.0.1:3382`, mocked APIs + real PCM WAV): **ALL PASS** (including replace-draft confirmation, Voice story Record button, Mayura translate → Bulbul Hindi text, fresh narration per memory, grounded question, search/reset, remove, cold reload).
+- `node tests/e2e/day2-2g-receiver.mjs` (flag-ON `127.0.0.1:3381`): **Checks 1–7 ALL PASS** (`currentTime=0.47s`).
+- `node tests/e2e/day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): **`expiry`, `withdraw`, `withdraw-207`, `page-limit-49`, `page-limit-50` ALL PASS**.
+
+### Remaining / Unverified
+- Preview `/api/health` reported `sarvamConfigured=false` on PR #5 during independent review — live unmocked Gemma 4 + Document AI + Mayura + Bulbul smoke remains **BLOCKED** until tested against an environment with `SARVAM_API_KEY` configured.
+- Hosted `20261226000004` + `20261226000005` migrations, real Email OTP, WebSocket, and physical handset QA remain open.
+
+## Day 2.3 · Yaadein + Virasat · 26 December 2026 IST · feature/day2-3-yaadein
+
+Built from `origin/main` (`8c5a88f7c0014524bf3fa059e0201b9adb004114`, PR #4 merged). Production `https://apna-home-radio.vercel.app/` and `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED` remain untouched (OFF). No hosted SQL applied and migrations 1–4 untouched.
+
+### What was added
+- **Contracts, selectors & image normalization:**
+  - `src/lib/yaadein-contracts.ts` — typed `YaadeinMemory`, `PhotoAnalysisResponse`, `DocumentJobStartResponse`, `DocumentJobStatusResponse`, server-only `isPrivateYaadeinEnabled()` gate (default OFF).
+  - `src/lib/yaadein-selectors.ts` — strict `Asia/Kolkata` date-only `isOnThisDay` (earlier year only, leap-day safe), `getOnThisDayCandidate` (respects `hide-for-today`, `resurfaceEnabled`, revocation), audience-scoped `filterYaadeinMemories`, `canViewMemory` / `canRemoveMemory`, magic-byte `validateImageSignature`, `validateIncomingImageFile`, `chunkTextForNarration`, `sanitizePlainText`, and `createSamplePickleMemory()`.
+  - `src/lib/image-normalize.ts` — client-side orientation/downscale (`1600px` max edge, JPEG ≤ 3 MiB, EXIF/GPS stripped, clear HEIC/empty/oversized recovery errors).
+- **New Sarvam integrations (server-side only):**
+  - `src/lib/server/sarvam/vision.ts` + `POST /api/yaadein/photo` — **Sarvam Token Factory Gemma 4 vision** (`POST /v2/chat/completions`, `model: "gemma4"`). One short, editable observation about visible objects only.
+  - `src/lib/server/sarvam/document-ai.ts` + `POST /api/yaadein/document` + `POST /api/yaadein/document/status` — **Sarvam Document AI Parse** (`POST /doc-ai/v1/job/parse` using `language`, polling `status` and `results`, HMAC-signed expiring opaque job handles bound to an HttpOnly session scope cookie, default 45-day retention disclosure).
+- **UI (preserving APNA V4 design system):**
+  - `src/features/YaadeinView.tsx` — archive list, labelled fictional *"Dadi's mango pickle"* sample with `"Try this photo"` / `"Try this recipe"`, `"Add a memory"` bottom sheet, local search with no-match reset, single `"On this day"` card (`Hide for today` / `Don't show this again`).
+  - `src/features/YaadeinComposer.tsx` — Photo & Virasat composers with pre-upload disclosure, cancel/abort, zoomable original comparison, editable text, and mandatory *"I've checked the text"* / *"मैंने लिखावट से मिला लिया है"* checkbox for Virasat before save.
+  - `src/features/YaadeinDetailView.tsx` — full uncropped photo + recipe page toggle, provenance pill, English / हिन्दी toggle, shared-player narration, genuine original recording control (when present), grounded `"Ask Dadi next time"` question → safe Calls preview, author-only Remove confirmation.
+- **Fixtures (local, rights-cleared):**
+  - `public/samples/mango-pickle-jar.jpg` (still-life glass jar + spices, zero text/logos/faces).
+  - `public/samples/handwritten-pickle-recipe.jpg` (clean blue-ink Devanagari Hindi notebook page fixture — visually verified; real messy handwriting QA remains separate).
+- **Private persistence candidate (NOT applied):**
+  - `supabase/migrations/20261226000005_yaadein.sql` (strict RLS, author-only updates/revocation, idempotent `client_op_id`, `check (kind <> 'document' or text_checked = true)`). Gated behind `APNA_PRIVATE_YAADEIN_ENABLED=true`.
+
+### Verification (`feature/day2-3-yaadein`)
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**12 files, 167/167 tests**; 13 new tests in `tests/yaadein.test.ts`)
+- `git diff --check`: PASS
+- Clean builds: flag-OFF (`232 kB` first load JS) and flag-ON (`235 kB` first load JS) both PASS; all 3 `/api/yaadein/*` routes compiled.
+- `node tests/e2e/day2-3-yaadein.mjs` (flag-OFF `127.0.0.1:3382`, mocked APIs): **ALL PASS** (no auto-upload, Gemma 4 observation, Document AI polling + OCR `७`→`२` correction + checkbox gate, grounded Hindi question → Call preview, search/reset, remove, cold reload clears demo state).
+- `node tests/e2e/day2-2g-receiver.mjs` (flag-ON `127.0.0.1:3381`): **Checks 1–7 ALL PASS** (`currentTime=0.62s`).
+- `node tests/e2e/day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): **`expiry`, `withdraw`, `withdraw-207`, `page-limit-49`, `page-limit-50` ALL PASS**.
+
+### Pending / Not Verified in This Session
+- Live unmocked Gemma 4 vision & Document AI Parse smoke calls against Sarvam API (requires live provider check on authorized dev/preview).
+- Real messy handwritten-page Document AI QA (fixture is clean blue-ink Devanagari).
+- Applying `20261226000004` + `20261226000005` in an isolated DB sandbox, migration-history reconciliation, real Email OTP, WebSocket, and physical handset QA.
+
 ## Day 2.2I · Full 50-note page eviction & deterministic expiry test · 26 December 2026 IST · feature/day2-family-sync
 
 Fixes the 50-note boundary edge case found on `c3c08ba`. Demo mode, V4 layout, sender UUID routing, and all five Sarvam integrations remain unchanged. No merge, hosted SQL, or production flag change performed.

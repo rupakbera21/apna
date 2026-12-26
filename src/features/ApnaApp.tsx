@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  BookHeart,
   ChevronRight,
   Mic,
   Phone,
@@ -58,6 +57,12 @@ import { ToastNotice } from "@/components/MotionPrimitives";
 import { RecordView, type DraftCapture } from "./RecordView";
 import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
+import { YaadeinView } from "./YaadeinView";
+import { YaadeinComposer } from "./YaadeinComposer";
+import { YaadeinDetailView } from "./YaadeinDetailView";
+import type { MemoryKind, YaadeinMemory } from "@/lib/yaadein-contracts";
+import { createSamplePickleMemory } from "@/lib/yaadein-selectors";
+import { chunkTextForNarration } from "@/lib/yaadein-selectors";
 
 type ActiveScreen =
   | "ghar"
@@ -65,6 +70,8 @@ type ActiveScreen =
   | "review"
   | "radio"
   | "yaadein"
+  | "yaadein-create"
+  | "yaadein-detail"
   | "calls"
   | "family"
   | "dadi-home";
@@ -109,9 +116,20 @@ export function ApnaApp() {
     recipientAvatar: ActorId;
   } | null>(null);
   const [privateAudioError, setPrivateAudioError] = useState<string | null>(null);
+  const [demoMemories, setDemoMemories] = useState<YaadeinMemory[]>(() => [
+    createSamplePickleMemory(),
+  ]);
+  const [privateMemories, setPrivateMemories] = useState<YaadeinMemory[]>([]);
+  const [selectedMemoryId, setSelectedMemoryId] = useState<string | null>(null);
+  const [yaadeinCreateKind, setYaadeinCreateKind] = useState<MemoryKind>("photo");
+  const [yaadeinPreset, setYaadeinPreset] = useState<
+    { imageUrl: string; title?: string; locale?: SupportedLocale } | undefined
+  >(undefined);
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
+  const [overrideAudioUrl, setOverrideAudioUrl] = useState<string | null>(null);
+  const [activeAudioKey, setActiveAudioKey] = useState<string | null>(null);
 
   // Stale-request & tab-local edition/audio cache guards
   const sessionScopeEpochRef = useRef(0);
@@ -121,6 +139,26 @@ export function ApnaApp() {
   const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
   const narrationReqSeqRef = useRef(0);
   const narrationCacheRef = useRef<Map<string, string>>(new Map());
+  const narrationQueueRef = useRef<{
+    chunks: string[];
+    index: number;
+    languageCode: "en-IN" | "hi-IN";
+    actorId?: VoiceActorId;
+    deliveryTone?: DeliveryTone;
+    isMixedSource?: boolean;
+    sourceKey: string;
+    assetKey: string;
+  } | null>(null);
+  const failedNarrationChunkRef = useRef<{
+    chunks: string[];
+    index: number;
+    languageCode: "en-IN" | "hi-IN";
+    actorId?: VoiceActorId;
+    deliveryTone?: DeliveryTone;
+    isMixedSource?: boolean;
+    sourceKey: string;
+    assetKey: string;
+  } | null>(null);
 
   // Single shared audio state across the entire app (zero duplicate <audio> instances)
   const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -242,6 +280,8 @@ export function ApnaApp() {
     setRetryLanguage(null);
     setNarrationError(null);
     setNarrationAudioUrl(null);
+    setOverrideAudioUrl(null);
+    setActiveAudioKey(null);
     setActiveAudioSource("narration");
     setCurrentTime(0);
     setDuration(0);
@@ -260,6 +300,9 @@ export function ApnaApp() {
     setSelectedPrivateNoteId(null);
     setReplyTargetPrivate(null);
     setPrivateAudioError(null);
+    setPrivateMemories([]);
+    setSelectedMemoryId(null);
+    setYaadeinPreset(undefined);
     setDraft(null);
     setReplyParentNoteId(null);
     setCallSheetTarget(null);
@@ -306,20 +349,58 @@ export function ApnaApp() {
       deliveryTone?: DeliveryTone;
       isMixedSource?: boolean;
       sourceKey: string;
+      assetKey?: string;
+      chunkIndex?: number;
+      chunksOverride?: string[];
     }) => {
-      const { text, languageCode, actorId, deliveryTone, isMixedSource, sourceKey } = options;
+      const {
+        text,
+        languageCode,
+        actorId,
+        deliveryTone,
+        isMixedSource,
+        sourceKey,
+        assetKey,
+        chunkIndex,
+        chunksOverride,
+      } = options;
+      const targetKey = assetKey ?? sourceKey;
+      const pendingRetry =
+        chunkIndex === undefined &&
+        failedNarrationChunkRef.current?.assetKey === targetKey &&
+        failedNarrationChunkRef.current.sourceKey === sourceKey &&
+        failedNarrationChunkRef.current.languageCode === languageCode
+          ? failedNarrationChunkRef.current
+          : null;
+      const resolvedChunks = pendingRetry?.chunks ?? chunksOverride ?? chunkTextForNarration(text, 1200);
+      const resolvedIndex = pendingRetry?.index ?? chunkIndex ?? 0;
+      const activeChunkText = resolvedChunks[resolvedIndex] ?? text.slice(0, 1200);
       const cacheKey = [
         sourceKey,
-        text,
+        `c${resolvedIndex}`,
+        activeChunkText,
         languageCode,
         isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
         deliveryTone ?? "everyday",
         VOICE_PROFILE_VERSION,
       ].join("|");
 
+      narrationQueueRef.current = {
+        chunks: resolvedChunks,
+        index: resolvedIndex,
+        languageCode,
+        actorId,
+        deliveryTone,
+        isMixedSource,
+        sourceKey,
+        assetKey: targetKey,
+      };
+
       const cachedUrl = narrationCacheRef.current.get(cacheKey);
       if (cachedUrl) {
-        autoplayRef.current = cachedUrl;
+        failedNarrationChunkRef.current = null;
+        setOverrideAudioUrl(null);
+        setActiveAudioKey(targetKey);
         setNarrationAudioUrl(cachedUrl);
         setActiveAudioSource("narration");
         setMiniDismissed(false);
@@ -327,11 +408,24 @@ export function ApnaApp() {
         setCurrentTime(0);
         setNarrationError(null);
         setAnnouncement("Radio audio ready to play.");
+        const el = sharedAudioRef.current;
+        if (el && (el.src === cachedUrl || el.currentSrc === cachedUrl)) {
+          autoplayRef.current = null;
+          el.currentTime = 0;
+          void el.play().then(() => setIsPlaying(true)).catch(() => setIsPlaying(false));
+        } else {
+          autoplayRef.current = cachedUrl;
+        }
         return;
       }
 
       const reqId = ++narrationReqSeqRef.current;
       const scopeEpoch = sessionScopeEpochRef.current;
+      // Separate pending from playable ownership: never mark activeAudioKey until
+      // a valid playable WAV arrives, so retries after 503 stay tied to this memory.
+      setOverrideAudioUrl(null);
+      setActiveAudioKey(null);
+      setNarrationAudioUrl(null);
       setIsGeneratingAudio(true);
       setNarrationError(null);
       setAnnouncement("Getting your family update ready.");
@@ -340,7 +434,7 @@ export function ApnaApp() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text,
+            text: activeChunkText,
             languageCode,
             actorId: isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
             deliveryTone: deliveryTone ?? "everyday",
@@ -355,6 +449,19 @@ export function ApnaApp() {
         };
         if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
         if (!res.ok || !payload.audioBase64) {
+          failedNarrationChunkRef.current = {
+            chunks: resolvedChunks,
+            index: resolvedIndex,
+            languageCode,
+            actorId,
+            deliveryTone,
+            isMixedSource,
+            sourceKey,
+            assetKey: targetKey,
+          };
+          narrationQueueRef.current = null;
+          setActiveAudioKey(null);
+          setNarrationAudioUrl(null);
           setNarrationError(
             languageCode === "hi-IN"
               ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
@@ -362,6 +469,7 @@ export function ApnaApp() {
           );
           return;
         }
+        failedNarrationChunkRef.current = null;
         const nextUrl = base64ToBlobUrl(
           payload.audioBase64,
           payload.mimeType ?? "audio/wav"
@@ -377,6 +485,7 @@ export function ApnaApp() {
         }
         narrationCacheRef.current.set(cacheKey, nextUrl);
         autoplayRef.current = nextUrl;
+        setActiveAudioKey(targetKey);
         setNarrationAudioUrl(nextUrl);
         setActiveAudioSource("narration");
         setMiniDismissed(false);
@@ -385,6 +494,19 @@ export function ApnaApp() {
         setAnnouncement("Radio audio ready to play.");
       } catch {
         if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
+        failedNarrationChunkRef.current = {
+          chunks: resolvedChunks,
+          index: resolvedIndex,
+          languageCode,
+          actorId,
+          deliveryTone,
+          isMixedSource,
+          sourceKey,
+          assetKey: targetKey,
+        };
+        narrationQueueRef.current = null;
+        setActiveAudioKey(null);
+        setNarrationAudioUrl(null);
         setNarrationError(
           languageCode === "hi-IN"
             ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
@@ -420,7 +542,8 @@ export function ApnaApp() {
     : edition.sourceIds[0];
   const latestOriginalUrl = resolvedClipNoteId ? clips.current.get(resolvedClipNoteId) : undefined;
   const activeAudioUrl =
-    activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl;
+    overrideAudioUrl ??
+    (activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl);
 
   const toggleSharedPlay = useCallback(() => {
     if (pendingLanguage || isGeneratingAudio) return;
@@ -571,6 +694,8 @@ export function ApnaApp() {
   const clearPlayer = () => {
     editionController.current?.abort();
     narrationReqSeqRef.current += 1;
+    narrationQueueRef.current = null;
+    failedNarrationChunkRef.current = null;
     autoplayRef.current = null;
     pauseSharedAudio();
     setIsGeneratingAudio(false);
@@ -579,6 +704,8 @@ export function ApnaApp() {
     setRetryLanguage(null);
     setNarrationError(null);
     setNarrationAudioUrl(null);
+    setOverrideAudioUrl(null);
+    setActiveAudioKey(null);
     setActiveAudioSource("narration");
   };
 
@@ -860,7 +987,11 @@ export function ApnaApp() {
     }
   };
 
-  const handleShareNote = (editedTranscript: string, recipientId: ActorId) => {
+  const handleShareNote = (
+    editedTranscript: string,
+    recipientId: ActorId,
+    saveToYaadein: boolean = false
+  ) => {
     if (!draft || sending.current || retryRef.current || activeActor === recipientId) return;
     sending.current = true;
     const reqId = crypto.randomUUID();
@@ -871,6 +1002,7 @@ export function ApnaApp() {
           ? "en-IN"
           : draft.languageCode;
 
+    const nowIso = new Date().toISOString();
     const newNote: FamilyNote = {
       id: crypto.randomUUID(),
       familyId: SANDBOX_FAMILY_ID,
@@ -882,7 +1014,7 @@ export function ApnaApp() {
       originalTranscript: draft.originalTranscript || editedTranscript,
       edited: Boolean(draft.originalTranscript) && editedTranscript !== draft.originalTranscript,
       durationSec: draft.durationSec,
-      createdAt: new Date().toISOString(),
+      createdAt: nowIso,
       parentNoteId: replyParentNoteId ?? undefined,
       isSample: draft.source === "sample",
       source: draft.source,
@@ -898,10 +1030,51 @@ export function ApnaApp() {
       clips.current.delete(expired.id);
     }
     setNotes([newNote, ...retained]);
+    if (saveToYaadein && !isPrivateMode) {
+      const targetName = SHARMA_MEMBERS[recipientId]?.name ?? "Family";
+      const linkedMemory: YaadeinMemory = {
+        id: `mem-${newNote.id}`,
+        familyId: SANDBOX_FAMILY_ID,
+        kind: draft.audioUrl ? "voice" : "document",
+        provenance: draft.source === "live-mic" ? "live-provider" : "manual",
+        title: `${currentMember.name}’s reply`,
+        approvedText: editedTranscript,
+        originalText: draft.originalTranscript || undefined,
+        textChecked: true,
+        pageLocale: resolvedLocale,
+        locale: resolvedLocale,
+        confirmedDate: null,
+        storytellerId: activeActor,
+        storytellerName: currentMember.name,
+        storytellerAvatar: activeActor,
+        recipientId,
+        recipientName: targetName,
+        originalAudioUrl: draft.audioUrl ?? undefined,
+        originalAudioDurationSec: draft.audioUrl ? draft.durationSec : undefined,
+        sourceNoteId: newNote.id,
+        parentNoteId: newNote.parentNoteId,
+        resurfaceEnabled: false,
+        hiddenForDate: null,
+        savedAt: nowIso,
+        isSample: false,
+        clientOpId: `op-${reqId}`,
+        consentOwnerId: activeActor,
+        consentAt: nowIso,
+      };
+      setDemoMemories((prev) =>
+        prev.some((m) => m.clientOpId === linkedMemory.clientOpId)
+          ? prev
+          : [linkedMemory, ...prev]
+      );
+    }
     setDraft(null);
     setReplyParentNoteId(null);
     editionCacheRef.current.clear();
-    setAnnouncement(activeActor === "dadi" ? "जवाब इस टैब में है" : "Added to this demo tab");
+    setAnnouncement(
+      activeActor === "dadi"
+        ? saveToYaadein ? "जवाब भेजा और यादों में सहेजा गया" : "जवाब इस टैब में है"
+        : saveToYaadein ? "Sent and saved to Yaadein" : "Added to this demo tab"
+    );
     navigateTo("radio", "forward");
     void showEdition(newNote, currentMember.locale);
   };
@@ -1174,15 +1347,34 @@ export function ApnaApp() {
   };
 
   const confirmResetSampleData = () => {
+    sessionScopeEpochRef.current += 1;
     clearPlayer();
-    for (const url of clips.current.values()) URL.revokeObjectURL(url);
+    const toRevoke = new Set<string>();
+    for (const url of clips.current.values()) {
+      if (url.startsWith("blob:")) toRevoke.add(url);
+    }
     clips.current.clear();
-    for (const url of narrationCacheRef.current.values()) URL.revokeObjectURL(url);
+    setClipVersion((v) => v + 1);
+    for (const url of narrationCacheRef.current.values()) {
+      if (url.startsWith("blob:")) toRevoke.add(url);
+    }
     narrationCacheRef.current.clear();
+    for (const mem of demoMemories) {
+      if (mem.imageUrl?.startsWith("blob:")) toRevoke.add(mem.imageUrl);
+      if (mem.originalAudioUrl?.startsWith("blob:")) toRevoke.add(mem.originalAudioUrl);
+    }
+    if (draft?.audioUrl?.startsWith("blob:")) toRevoke.add(draft.audioUrl);
+    for (const url of toRevoke) URL.revokeObjectURL(url);
+
     editionCacheRef.current.clear();
+    setDemoMemories([createSamplePickleMemory()]);
+    setSelectedMemoryId(null);
+    setYaadeinPreset(undefined);
+    setDraft(null);
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());
     setReplyParentNoteId(null);
+    setCallSheetTarget(null);
     setActiveActor("rohan");
     setResetSheetOpen(false);
     setToastMsg("Sample family reset");
@@ -1645,44 +1837,54 @@ export function ApnaApp() {
     </div>
   );
 
+  const activeMemories = isPrivateMode ? privateMemories : demoMemories;
+  const selectedMemory =
+    activeMemories.find((m) => m.id === selectedMemoryId) ?? null;
+
   const renderYaadein = () => (
-    <div
-      className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
-    >
-      <header className="apna-header">
-        <BrandLogo variant="dark" height={28} />
-        <span className="apna-sandbox-note">
-          {isPrivateMode && privateFamily.family ? privateFamily.family.name : SANDBOX_FAMILY_NAME}
-        </span>
-      </header>
-
-      <h1 className="apna-heading">Yaadein</h1>
-
-      <div className="apna-empty-card">
-        <div className="apna-empty-icon-wrap" aria-hidden="true">
-          <BookHeart size={36} strokeWidth={1.65} />
-        </div>
-        <h2 className="apna-empty-title">
-          Some voices deserve to stay forever.
-        </h2>
-        <p className="apna-empty-body">
-          Save a family story and find it here whenever you miss home.
-        </p>
-        <button
-          type="button"
-          className="apna-btn-primary"
-          style={{ marginTop: "8px", maxWidth: "240px" }}
-          onClick={() => {
-            setReplyParentNoteId(null);
-            setReplyTargetPrivate(null);
-            navigateTo("record", "forward");
-          }}
-        >
-          <Mic size={18} />
-          Record a story
-        </button>
-      </div>
-    </div>
+    <YaadeinView
+      familyName={
+        isPrivateMode && privateFamily.family
+          ? privateFamily.family.name
+          : SANDBOX_FAMILY_NAME
+      }
+      isPrivateMode={isPrivateMode}
+      viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
+      locale={activeDisplayLocale}
+      memories={activeMemories}
+      showMiniPlayer={showMiniPlayer}
+      onOpenMemory={(memory) => {
+        setSelectedMemoryId(memory.id);
+        navigateTo("yaadein-detail", "forward");
+      }}
+      onStartCreate={(kind, preset) => {
+        setYaadeinCreateKind(kind);
+        setYaadeinPreset(preset);
+        navigateTo("yaadein-create", "forward");
+      }}
+      onHideForToday={(memoryId, todayKey) => {
+        const updater = (prev: YaadeinMemory[]) =>
+          prev.map((m) =>
+            m.id === memoryId ? { ...m, hiddenForDate: todayKey } : m
+          );
+        if (isPrivateMode) setPrivateMemories(updater);
+        else setDemoMemories(updater);
+        setToastMsg(activeDisplayLocale === "hi-IN" ? "आज के लिए छुपाया गया" : "Hidden for today");
+      }}
+      onOptOutResurface={(memoryId) => {
+        const updater = (prev: YaadeinMemory[]) =>
+          prev.map((m) =>
+            m.id === memoryId ? { ...m, resurfaceEnabled: false } : m
+          );
+        if (isPrivateMode) setPrivateMemories(updater);
+        else setDemoMemories(updater);
+        setToastMsg(
+          activeDisplayLocale === "hi-IN"
+            ? "अब यह याद दोबारा नहीं दिखेगी"
+            : "Won’t resurface automatically"
+        );
+      }}
+    />
   );
 
   const renderCalls = () => (
@@ -1874,6 +2076,23 @@ export function ApnaApp() {
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onEnded={() => {
+            const q = narrationQueueRef.current;
+            if (activeAudioSource === "narration" && q && q.index + 1 < q.chunks.length) {
+              const nextIndex = q.index + 1;
+              void requestNarration({
+                text: q.chunks[nextIndex],
+                languageCode: q.languageCode,
+                actorId: q.actorId,
+                deliveryTone: q.deliveryTone,
+                isMixedSource: q.isMixedSource,
+                sourceKey: q.sourceKey,
+                assetKey: q.assetKey,
+                chunkIndex: nextIndex,
+                chunksOverride: q.chunks,
+              });
+              return;
+            }
+            narrationQueueRef.current = null;
             setIsPlaying(false);
             setIsCompleted(true);
             setAnnouncement("Finished playing family radio.");
@@ -2001,6 +2220,123 @@ export function ApnaApp() {
             />
           )}
           {screen === "yaadein" && renderYaadein()}
+          {screen === "yaadein-create" && (
+            <YaadeinComposer
+              kind={yaadeinCreateKind}
+              familyId={
+                isPrivateMode && privateFamily.family
+                  ? privateFamily.family.id
+                  : SANDBOX_FAMILY_ID
+              }
+              storytellerId={
+                isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor
+              }
+              storytellerName={activeDisplayName}
+              storytellerAvatar={activeAvatarMember.id}
+              locale={activeDisplayLocale}
+              isPrivateMode={isPrivateMode}
+              preset={yaadeinPreset}
+              onBack={() => {
+                setYaadeinPreset(undefined);
+                navigateTo("yaadein", "back");
+              }}
+              onSave={(newMemory) => {
+                if (isPrivateMode) {
+                  setToastMsg(
+                    activeDisplayLocale === "hi-IN"
+                      ? "निजी Yaadein संग्रह अभी चालू नहीं है।"
+                      : "Private Yaadein storage isn’t enabled on this server yet."
+                  );
+                  return;
+                }
+                setDemoMemories((prev) =>
+                  prev.some((m) => m.clientOpId && m.clientOpId === newMemory.clientOpId)
+                    ? prev
+                    : [newMemory, ...prev]
+                );
+                setYaadeinPreset(undefined);
+                setSelectedMemoryId(newMemory.id);
+                setToastMsg(
+                  activeDisplayLocale === "hi-IN"
+                    ? "यादों में सहेजा गया"
+                    : "Saved to Yaadein"
+                );
+                navigateTo("yaadein-detail", "forward");
+              }}
+            />
+          )}
+          {screen === "yaadein-detail" && selectedMemory && (
+            <YaadeinDetailView
+              memory={selectedMemory}
+              viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
+              locale={activeDisplayLocale}
+              isPlaying={isPlaying}
+              isCompleted={isCompleted}
+              isGeneratingAudio={isGeneratingAudio}
+              narrationError={narrationError}
+              activeAudioKey={activeAudioKey}
+              activeSource={activeAudioSource}
+              onBack={() => {
+                clearPlayer();
+                navigateTo("yaadein", "back");
+              }}
+              onPlayNarration={(text, lang, assetKey) => {
+                void requestNarration({
+                  text,
+                  languageCode: lang,
+                  actorId: selectedMemory.storytellerAvatar,
+                  deliveryTone: "everyday",
+                  sourceKey: assetKey,
+                  assetKey,
+                });
+              }}
+              onPlayOriginal={(origUrl, assetKey) => {
+                narrationReqSeqRef.current += 1;
+                narrationQueueRef.current = null;
+                failedNarrationChunkRef.current = null;
+                setIsGeneratingAudio(false);
+                setNarrationError(null);
+                setIsCompleted(false);
+                setCurrentTime(0);
+                setDuration(0);
+                pauseSharedAudio();
+                autoplayRef.current = origUrl;
+                setActiveAudioKey(assetKey);
+                setOverrideAudioUrl(origUrl);
+                setActiveAudioSource("original");
+              }}
+              onStopAudio={() => {
+                clearPlayer();
+              }}
+              onTogglePause={toggleSharedPlay}
+              onOpenCallPreview={(personName) => {
+                setCallSheetTarget(personName);
+              }}
+              onRemoveMemory={(memoryId) => {
+                clearPlayer();
+                const remover = (prev: YaadeinMemory[]) =>
+                  prev.filter((m) => m.id !== memoryId);
+                if (isPrivateMode) setPrivateMemories(remover);
+                else setDemoMemories(remover);
+                if (selectedMemory.imageUrl?.startsWith("blob:")) {
+                  URL.revokeObjectURL(selectedMemory.imageUrl);
+                }
+                if (
+                  selectedMemory.originalAudioUrl?.startsWith("blob:") &&
+                  !Array.from(clips.current.values()).includes(selectedMemory.originalAudioUrl)
+                ) {
+                  URL.revokeObjectURL(selectedMemory.originalAudioUrl);
+                }
+                setSelectedMemoryId(null);
+                setToastMsg(
+                  activeDisplayLocale === "hi-IN"
+                    ? "याद हटाई गई"
+                    : "Memory removed from Yaadein"
+                );
+                navigateTo("yaadein", "back");
+              }}
+            />
+          )}
           {screen === "calls" && renderCalls()}
           {screen === "family" && renderFamily()}
 

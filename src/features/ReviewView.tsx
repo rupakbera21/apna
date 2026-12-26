@@ -1,13 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Pause, Play, RefreshCw, Send, Users } from "lucide-react";
+import { ArrowLeft, Pause, Play, RefreshCw, Send, Sparkles, Users } from "lucide-react";
 import type { ActorId, FamilyMember } from "@/lib/contracts";
 import { SHARMA_MEMBERS, formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { ProcessingWave } from "@/components/MotionPrimitives";
 import { WaveformBars } from "@/components/WaveformBars";
 import { hasUncertainty, reviewableEnding } from "@/lib/transcript-review";
+import { refineClipWithDictate } from "@/lib/transcription";
 import { suggestedRecipient } from "@/lib/selection";
 import type { DraftCapture } from "./RecordView";
 
@@ -40,7 +41,12 @@ export function ReviewView({
   const locked = retrying;
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-
+  const dictateAbortRef = useRef<AbortController | null>(null);
+  const [refining, setRefining] = useState(false);
+  const [refinedText, setRefinedText] = useState<string | null>(null);
+  const [refineError, setRefineError] = useState<string | null>(null);
+  const [appliedRefined, setAppliedRefined] = useState(false);
+  const [beforeRefineSnapshot, setBeforeRefineSnapshot] = useState<string | null>(null);
 
   useEffect(() => {
     const audioEl = audioRef.current;
@@ -48,8 +54,40 @@ export function ReviewView({
       if (audioEl) {
         audioEl.pause();
       }
+      dictateAbortRef.current?.abort();
     };
   }, []);
+
+  const handleRefineTranscript = async () => {
+    if (!draft.blob || refining || locked) return;
+    // Reuse cached refined text without repeating the API call.
+    if (refinedText) {
+      setRefineError(null);
+      return;
+    }
+    dictateAbortRef.current?.abort();
+    const controller = new AbortController();
+    dictateAbortRef.current = controller;
+    setRefining(true);
+    setRefineError(null);
+    const names = Object.values(SHARMA_MEMBERS).flatMap((m) => [m.name, m.hindiName]);
+    const result = await refineClipWithDictate(
+      draft.blob,
+      draft.languageCode,
+      controller.signal,
+      names
+    );
+    if (controller.signal.aborted) return;
+    setRefining(false);
+    if (result.error || !result.text) {
+      setRefineError(
+        result.error ??
+          (hindi ? "पाठ साफ़ नहीं हो पाया। फिर कोशिश करें।" : "Couldn’t refine the transcript. Try again.")
+      );
+      return;
+    }
+    setRefinedText(result.text);
+  };
 
   const isEdited =
     Boolean(draft.originalTranscript) &&
@@ -195,6 +233,106 @@ export function ReviewView({
           onChange={(e) => { setTrimmed(false); setEdited(e.target.value); }}
         />
       </div>
+
+      {draft.blob && draft.source === "live-mic" && (
+        <div style={{ display: "grid", gap: "10px" }}>
+          {!refinedText && !appliedRefined && (
+            <button
+              type="button"
+              className="apna-btn-secondary"
+              disabled={locked || refining}
+              onClick={() => void handleRefineTranscript()}
+            >
+              <Sparkles size={16} />
+              {refining
+                ? hindi
+                  ? "पाठ साफ़ हो रहा है…"
+                  : "Refining transcript…"
+                : hindi
+                  ? "पाठ साफ़ करें"
+                  : "Refine transcript"}
+            </button>
+          )}
+
+          {refineError && (
+            <div className="apna-error-callout" role="alert">
+              <p style={{ margin: "0 0 8px" }}>{refineError}</p>
+              <button
+                type="button"
+                className="apna-text-link"
+                onClick={() => void handleRefineTranscript()}
+              >
+                {hindi ? "फिर से कोशिश करें" : "Retry refinement"}
+              </button>
+            </div>
+          )}
+
+          {refinedText && !appliedRefined && (
+            <div className="apna-callout" style={{ display: "grid", gap: "8px" }} role="status">
+              <strong style={{ fontSize: "13px" }}>
+                {refinedText.trim() === text.trim()
+                  ? hindi
+                    ? "आपका पाठ पहले से साफ़ है।"
+                    : "Your transcript already looks clean."
+                  : hindi
+                    ? "सुधरा हुआ पाठ देखें"
+                    : "Compare original and refined text"}
+              </strong>
+              {refinedText.trim() !== text.trim() && (
+                <>
+                  <div style={{ fontSize: "13px", color: "var(--ink-muted)" }}>
+                    <strong>{hindi ? "मूल:" : "Original:"}</strong> {text}
+                  </div>
+                  <div style={{ fontSize: "14px", color: "var(--ink)" }}>
+                    <strong>{hindi ? "सुधरा हुआ:" : "Refined:"}</strong> {refinedText}
+                  </div>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
+                    <button
+                      type="button"
+                      className="apna-btn-primary"
+                      style={{ minHeight: "40px", fontSize: "14px", width: "auto", padding: "0 16px" }}
+                      onClick={() => {
+                        setBeforeRefineSnapshot(text);
+                        setEdited(refinedText);
+                        setTrimmed(false);
+                        setAppliedRefined(true);
+                      }}
+                    >
+                      {hindi ? "यह पाठ अपनाएँ" : "Use refined text"}
+                    </button>
+                    <button
+                      type="button"
+                      className="apna-text-link"
+                      onClick={() => setRefinedText(null)}
+                    >
+                      {hindi ? "मूल पाठ रखें" : "Keep original"}
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {appliedRefined && beforeRefineSnapshot !== null && (
+            <div className="apna-callout" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }} role="status">
+              <span style={{ fontSize: "13px" }}>
+                {hindi ? "सुधरा हुआ पाठ लागू है। मूल आवाज़ सुरक्षित है।" : "Refined text applied. Original audio unchanged."}
+              </span>
+              <button
+                type="button"
+                className="apna-btn-danger-link"
+                onClick={() => {
+                  setEdited(beforeRefineSnapshot);
+                  setAppliedRefined(false);
+                  setBeforeRefineSnapshot(null);
+                }}
+              >
+                {hindi ? "मूल पाठ वापस लाएँ" : "Restore original"}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
 
       {suggestion && (canTrim || trimmed) ? (
         <div className="apna-callout">

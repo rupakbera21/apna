@@ -594,6 +594,15 @@ export function YaadeinComposer({
     if (!canSave) return;
     setIsSaving(true);
     savedOwnedRef.current = true;
+    const trimmedStory = storyText.trim();
+    const hasDevanagari = /[\u0900-\u097F]/.test(trimmedStory);
+    const hasLatin = /[A-Za-z]/.test(trimmedStory);
+    const detectedStoryLocale: SupportedLocale =
+      hasDevanagari && !hasLatin
+        ? "hi-IN"
+        : hasLatin && !hasDevanagari
+          ? "en-IN"
+          : locale;
     const nowIso = new Date().toISOString();
     const memory: YaadeinMemory = {
       id: opIdRef.current,
@@ -601,12 +610,12 @@ export function YaadeinComposer({
       kind,
       provenance,
       title: title.trim(),
-      approvedText: storyText.trim(),
+      approvedText: trimmedStory,
       originalText: originalText || undefined,
       modelObservation: modelObservation || undefined,
       textChecked: kind === "document" ? textChecked : true,
       pageLocale,
-      locale: kind === "document" ? pageLocale : locale,
+      locale: kind === "document" ? pageLocale : detectedStoryLocale,
       confirmedDate: confirmedDate.trim() || null,
       confirmedPlace: confirmedPlace.trim() || undefined,
       storytellerId,

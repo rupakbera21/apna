@@ -216,4 +216,69 @@ describe("Yaadein provider adapters & route tests (mocked upstream fetch)", () =
     expect(json.chunkCount).toBeLessThanOrEqual(6);
     expect(fetchMock.mock.calls.length).toBe(json.chunkCount);
   });
+
+  it("POST /api/yaadein/translate packs the exact 8-line 4,000-char recipe fixture within 6 chunks and rejects 4,001", async () => {
+    const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      new Response(JSON.stringify({ translated_text: "आम धोकर सुखा लें।" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    const eightLines = Array.from(
+      { length: 8 },
+      (_, i) =>
+        ("Step " + (i + 1) + " " + "wash the mangoes and let them dry before adding the spices ".repeat(10)).slice(
+          0,
+          499
+        ) + "\n"
+    ).join("");
+    expect(eightLines.length).toBe(4000);
+
+    const resNewline = await translatePost(
+      new Request("http://127.0.0.1/api/yaadein/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: eightLines,
+          sourceLanguage: "en-IN",
+          targetLanguage: "hi-IN",
+        }),
+      })
+    );
+    const jsonNewline = await resNewline.json();
+    expect(resNewline.status).toBe(200);
+    expect(jsonNewline.chunkCount).toBeLessThanOrEqual(6);
+
+    const exact4000 = eightLines.slice(0, -1) + ".";
+    expect(exact4000.trim().length).toBe(4000);
+    fetchMock.mockClear();
+    const resPeriod = await translatePost(
+      new Request("http://127.0.0.1/api/yaadein/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: exact4000,
+          sourceLanguage: "en-IN",
+          targetLanguage: "hi-IN",
+        }),
+      })
+    );
+    const jsonPeriod = await resPeriod.json();
+    expect(resPeriod.status).toBe(200);
+    expect(jsonPeriod.chunkCount).toBeLessThanOrEqual(6);
+
+    const res4001 = await translatePost(
+      new Request("http://127.0.0.1/api/yaadein/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: exact4000 + "x",
+          sourceLanguage: "en-IN",
+          targetLanguage: "hi-IN",
+        }),
+      })
+    );
+    expect(res4001.status).toBe(400);
+  });
 });

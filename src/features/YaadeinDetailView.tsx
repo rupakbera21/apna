@@ -24,6 +24,7 @@ interface YaadeinDetailViewProps {
   viewerId: string;
   locale: SupportedLocale;
   isPlaying: boolean;
+  isCompleted: boolean;
   isGeneratingAudio: boolean;
   narrationError: string | null;
   activeAudioKey: string | null;
@@ -42,6 +43,7 @@ export function YaadeinDetailView({
   viewerId,
   locale,
   isPlaying,
+  isCompleted,
   isGeneratingAudio,
   narrationError,
   activeAudioKey,
@@ -110,7 +112,7 @@ export function YaadeinDetailView({
         : undefined;
 
   const ensureTranslatedAndPlay = async () => {
-    if (isThisNarrationActive) {
+    if (isThisNarrationActive && !isCompleted) {
       onTogglePause();
       return;
     }

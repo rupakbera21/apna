@@ -1,15 +1,21 @@
 /**
- * APNA Day 2.3B — Permanent Playwright Regression Suite
+ * APNA Day 2.3B / 2.3C — Permanent Playwright Regression Suite
  *
- * Tests the exact real-Preview bugs discovered on 398377b:
- *   1. long-narration: 1,501+ and ~3,900 char pages narrate ALL chunks in order
+ * Covers:
+ *   1. long-narration: exact 1,501 and 4,000 char pages narrate ALL chunks in order
  *      through natural audio ends, and the final sentence ("Add the spices last.")
  *      actually reaches /api/narrate.
  *   2. retry-after-503: after a 503 on Listen, tapping Listen again retries the
  *      EXACT same memory ("The yellow envelope should be in the desk."), NEVER
  *      falling back to Radio ("Namaste from Ghar ki khabar.").
- *   3. replace-and-clear: replacing an edited photo and choosing "Replace & clear"
+ *   3. mid-story-retry: 1,501-char story where chunk 2 returns 503 once; retry
+ *      resumes ONLY at chunk 2 (no duplicate chunk 1).
+ *   4. replace-and-clear: replacing an edited photo and choosing "Replace & clear"
  *      completely wipes the old title, story, and derived fields.
+ *   5. reset-clears-yaadein: Demo Family → Reset sample data removes saved user
+ *      memories from Yaadein.
+ *   6. hindi-on-english-ui: typing Hindi on English UI saves locale hi-IN and
+ *      translates via Mayura before calling Bulbul for English narration.
  *
  * Usage:
  *   node tests/e2e/day2-3b-regressions.mjs
@@ -25,7 +31,7 @@ const { chromium } = require(pwPath);
 const BASE_URL = process.env.APNA_BASE_URL || "http://127.0.0.1:3382";
 const CHROME_PATH = process.env.CHROME_PATH || undefined;
 
-function createWavBase64(durationSec = 0.35, freq = 440) {
+function createWavBase64(durationSec = 0.25, freq = 440) {
   const sampleRate = 16000;
   const numSamples = Math.floor(sampleRate * durationSec);
   const dataSize = numSamples * 2;
@@ -50,7 +56,7 @@ function createWavBase64(durationSec = 0.35, freq = 440) {
   return buf.toString("base64");
 }
 
-const SHORT_WAV_B64 = createWavBase64(0.3, 440);
+const SHORT_WAV_B64 = createWavBase64(0.25, 440);
 
 function assert(cond, msg) {
   if (!cond) throw new Error(`FAIL: ${msg}`);
@@ -74,7 +80,8 @@ async function testLongNarration(browser, targetLen, label) {
   const baseSentence = "Wash the mangoes and dry them well in the warm morning sun. ";
   const ending = "Add the spices last.";
   const repeated = baseSentence.repeat(Math.ceil((targetLen - ending.length) / baseSentence.length));
-  const fullText = (repeated.slice(0, targetLen - ending.length - 1) + " " + ending).slice(0, targetLen);
+  const fullText = repeated.slice(0, targetLen - ending.length - 1) + " " + ending;
+  assert(fullText.length === targetLen, `${label}: fixture length is exact (${fullText.length})`);
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
@@ -87,18 +94,11 @@ async function testLongNarration(browser, targetLen, label) {
   await page.getByRole("heading", { name: `Recipe ${label}` }).waitFor({ state: "visible" });
 
   await page.getByRole("button", { name: /Listen in English/i }).click();
-  await page.waitForFunction(
-    (expectedChunks) => {
-      return window.__apna_seen_chunks__ >= expectedChunks;
-    },
-    0
-  ).catch(() => {});
 
-  // Wait for ALL chunks to play through natural audio `onEnded`
   const deadline = Date.now() + 12000;
   while (Date.now() < deadline) {
     if (narrateCalls.some((t) => t.includes(ending))) break;
-    await page.waitForTimeout(250);
+    await page.waitForTimeout(200);
   }
 
   assert(
@@ -108,6 +108,55 @@ async function testLongNarration(browser, targetLen, label) {
   assert(
     narrateCalls.some((t) => t.includes(ending)),
     `${label}: final sentence "${ending}" reached /api/narrate`
+  );
+  await context.close();
+}
+
+async function testMidStoryRetry(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+
+  const narrateCalls = [];
+  let failedChunk2Once = false;
+
+  await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
+  await page.route("**/api/narrate", async (r) => {
+    const body = JSON.parse(r.request().postData() || "{}");
+    narrateCalls.push(body.text);
+    if (body.text.includes("FINAL-PART") && !failedChunk2Once) {
+      failedChunk2Once = true;
+      return r.fulfill({ status: 503, json: { error: "temp", code: "UPSTREAM_ERROR", retryable: true } });
+    }
+    return r.fulfill({
+      json: { audioBase64: SHORT_WAV_B64, mimeType: "audio/wav", modelId: "bulbul:v4-flash" },
+    });
+  });
+
+  const filler = "Wash the mangoes and dry them well in the warm morning sun. ".repeat(23);
+  const fullText = `${filler}FINAL-PART of the recipe.`;
+
+  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
+  await page.getByRole("button", { name: "Yaadein" }).click();
+  await page.getByRole("button", { name: "Add a memory" }).click();
+  await page.getByRole("button", { name: /Voice story/i }).click();
+  await page.getByLabel("Title").fill("Mid retry test");
+  await page.locator("textarea").fill(fullText);
+  await page.getByRole("button", { name: "Save to Yaadein" }).click();
+  await page.getByRole("heading", { name: "Mid retry test" }).waitFor({ state: "visible" });
+
+  await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.getByText(/couldn't prepare the audio/i).waitFor({ state: "visible", timeout: 8000 });
+  const beforeRetryCount = narrateCalls.length;
+  assert(failedChunk2Once, "mid-story-retry: chunk 2 failed once with 503");
+
+  const retryResp = page.waitForResponse((res) => res.url().includes("/api/narrate"));
+  await page.getByRole("button", { name: /Listen in English/i }).click();
+  await retryResp;
+
+  assert(
+    narrateCalls.length === beforeRetryCount + 1 && narrateCalls[narrateCalls.length - 1].includes("FINAL-PART"),
+    "mid-story-retry: resumed directly at failed chunk 2 without re-requesting chunk 1"
   );
   await context.close();
 }
@@ -142,11 +191,9 @@ async function testRetryAfter503(browser) {
   await page.getByRole("button", { name: "Save to Yaadein" }).click();
   await page.getByRole("heading", { name: "Yellow envelope" }).waitFor({ state: "visible" });
 
-  // First tap fails with 503
   await page.getByRole("button", { name: /Listen in English/i }).click();
   await page.getByText(/couldn't prepare the audio/i).waitFor({ state: "visible", timeout: 5000 });
 
-  // Second tap MUST retry the exact same memory, NOT Radio!
   const retryResp = page.waitForResponse((res) => res.url().includes("/api/narrate"));
   await page.getByRole("button", { name: /Listen in English/i }).click();
   await retryResp;
@@ -154,12 +201,9 @@ async function testRetryAfter503(browser) {
   assert(narrateTexts.length === 2, `retry-after-503: expected 2 narrate attempts, got ${narrateTexts.length}`);
   assert(
     narrateTexts[1].includes("yellow envelope"),
-    `retry-after-503: retry sent the exact same memory (got: "${narrateTexts[1]}")`
+    `retry-after-503: retry sent exact same memory (got: "${narrateTexts[1]}")`
   );
-  assert(
-    !narrateTexts[1].includes("Ghar ki khabar"),
-    "retry-after-503: did NOT fall back to Radio edition"
-  );
+  assert(!narrateTexts[1].includes("Ghar ki khabar"), "retry-after-503: did NOT fall back to Radio");
   await context.close();
 }
 
@@ -188,14 +232,83 @@ async function testReplaceAndClear(browser) {
     return (!ta || ta.value === "") && inputs.every((i) => !i.value.includes("Old pickle"));
   }, { timeout: 5000 });
 
-  const finalTitle = await page.getByLabel("Title").inputValue();
-  const finalStory = await page.locator("textarea").inputValue();
-  assert(finalTitle === "", `replace-and-clear: title cleared (got "${finalTitle}")`);
-  assert(finalStory === "", `replace-and-clear: story cleared (got "${finalStory}")`);
+  assert((await page.getByLabel("Title").inputValue()) === "", "replace-and-clear: title cleared");
+  assert((await page.locator("textarea").inputValue()) === "", "replace-and-clear: story cleared");
   assert(
     await page.getByRole("button", { name: "Save to Yaadein" }).isDisabled(),
     "replace-and-clear: Save button disabled after clearing draft"
   );
+  await context.close();
+}
+
+async function testResetAndHindiDetection(browser) {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+
+  const translateBodies = [];
+  const narrateBodies = [];
+
+  await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
+  await page.route("**/api/yaadein/translate", async (r) => {
+    const body = JSON.parse(r.request().postData() || "{}");
+    translateBodies.push(body);
+    await r.fulfill({
+      json: {
+        translatedText: "Wash the mangoes and dry them in the sun.",
+        sourceLanguage: body.sourceLanguage,
+        targetLanguage: body.targetLanguage,
+        modelId: "mayura:v1",
+        skipped: false,
+        chunkCount: 1,
+      },
+    });
+  });
+  await page.route("**/api/narrate", async (r) => {
+    const body = JSON.parse(r.request().postData() || "{}");
+    narrateBodies.push(body);
+    await r.fulfill({
+      json: { audioBase64: SHORT_WAV_B64, mimeType: "audio/wav", modelId: "bulbul:v4-flash" },
+    });
+  });
+
+  await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
+  await page.getByRole("button", { name: "Yaadein" }).click();
+  await page.getByRole("button", { name: "Add a memory" }).click();
+  await page.getByRole("button", { name: /Voice story/i }).click();
+  await page.getByLabel("Title").fill("Bike test");
+  // Type HINDI on ENGLISH UI → must detect hi-IN and translate before English narration!
+  await page.locator("textarea").fill("आम धोकर धूप में सुखा लो।");
+  await page.getByRole("button", { name: "Save to Yaadein" }).click();
+  await page.getByRole("heading", { name: "Bike test" }).waitFor({ state: "visible" });
+
+  const trPromise = page.waitForResponse((r) => r.url().includes("/api/yaadein/translate"));
+  const narPromise = page.waitForResponse((r) => r.url().includes("/api/narrate"));
+  await page.getByRole("button", { name: /Listen in English/i }).click();
+  await trPromise;
+  await narPromise;
+
+  assert(
+    translateBodies.length === 1 && translateBodies[0].sourceLanguage === "hi-IN",
+    "hindi-on-english-ui: detected hi-IN and called Mayura translate before English TTS"
+  );
+  assert(
+    narrateBodies[0].text.includes("Wash the mangoes"),
+    "hindi-on-english-ui: Bulbul received translated English text"
+  );
+
+  // Now test Family → Reset sample data clears saved Demo memory!
+  await page.getByRole("button", { name: /Back to Yaadein|वापस जाएँ/i }).click();
+  await page.getByText("Bike test").waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Family" }).click();
+  await page.getByRole("button", { name: /Reset sample data/i }).click();
+  await page.getByRole("button", { name: "Reset sample data" }).last().click();
+  await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible" });
+  await page.getByRole("button", { name: "Yaadein" }).click();
+  const afterReset = await page.innerText("body");
+  assert(!afterReset.includes("Bike test"), "reset-clears-yaadein: Bike test removed after sample reset");
+  assert(afterReset.includes("Dadi’s mango pickle"), "reset-clears-yaadein: starter sample restored");
+
   await context.close();
 }
 
@@ -206,10 +319,12 @@ async function run() {
   });
   try {
     await testLongNarration(browser, 1501, "1501-chars");
-    await testLongNarration(browser, 3980, "4000-chars");
+    await testLongNarration(browser, 4000, "4000-chars");
+    await testMidStoryRetry(browser);
     await testRetryAfter503(browser);
     await testReplaceAndClear(browser);
-    console.log("\n=== ALL DAY 2.3B PLAYWRIGHT REGRESSIONS PASSED ===");
+    await testResetAndHindiDetection(browser);
+    console.log("\n=== ALL DAY 2.3B/2.3C PLAYWRIGHT REGRESSIONS PASSED ===");
   } finally {
     await browser.close();
   }

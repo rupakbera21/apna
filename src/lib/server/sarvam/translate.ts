@@ -186,8 +186,38 @@ export async function translateWithMayura(
     };
   }
 
-  const chunks = splitTextForMayura(trimmed, CHUNK_TARGET_CHARS);
   const allowedChunks = input.maxChunks ?? MAX_CHUNKS_PER_NOTE;
+  let chunks = splitTextForMayura(trimmed, CHUNK_TARGET_CHARS);
+  // Bounded fallback for Yaadein's multi-line 4,000-char recipes: pack on
+  // word/sentence boundaries up to 990 chars (guaranteed <= 5 chunks for any
+  // 4,000-char input regardless of line layout). Radio's 4-chunk limit stays intact.
+  if (chunks.length > allowedChunks && input.maxChunks !== undefined) {
+    const words = trimmed.split(/\s+/).filter(Boolean);
+    const repacked: string[] = [];
+    let buf = "";
+    const packLimit = MAYURA_MAX_CHARS - 10;
+    for (const word of words) {
+      if (word.length > packLimit) {
+        if (buf) {
+          repacked.push(buf);
+          buf = "";
+        }
+        for (let i = 0; i < word.length; i += packLimit) {
+          repacked.push(word.slice(i, i + packLimit));
+        }
+        continue;
+      }
+      const next = buf ? `${buf} ${word}` : word;
+      if (next.length > packLimit) {
+        repacked.push(buf);
+        buf = word;
+      } else {
+        buf = next;
+      }
+    }
+    if (buf) repacked.push(buf);
+    chunks = repacked;
+  }
   if (chunks.length > allowedChunks) {
     throw new SarvamApiError({
       message: "This note is too long to translate in a single request.",

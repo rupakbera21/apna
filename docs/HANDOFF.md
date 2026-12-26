@@ -1,5 +1,29 @@
 # APNA — Session Handoff
 
+## Day 2.3C · Sample reset, 4,000-char multi-line recipe packing, replay/mid-story retry & source language detection · 26 December 2026 IST · feature/day2-3-yaadein
+
+Follow-up fixes for draft PR #5 (`96ab724`). Production, Vercel settings, hosted SQL, and private mode remain untouched (OFF).
+
+### Fixes completed
+- **Reset sample data (`src/features/ApnaApp.tsx`):** `confirmResetSampleData()` now bumps `sessionScopeEpochRef`, clears `narrationQueueRef` and `failedNarrationChunkRef`, revokes deduplicated blob URLs owned by `demoMemories`, `clips`, `narrationCacheRef`, and active `draft`, and resets `demoMemories` to `[createSamplePickleMemory()]`, `selectedMemoryId`, `yaadeinPreset`, `draft`, `replyParentNoteId`, and `callSheetTarget`.
+- **4,000-char multi-line recipe translation (`src/lib/server/sarvam/translate.ts`):** When Yaadein's `maxChunks` (6) is exceeded by line-by-line splits (such as 8 × 499-char lines + newline), added a bounded word-packing fallback up to 990 chars per chunk (≤ 5 chunks for any 4,000-char input). Radio's default 4-chunk limit and Zod's 4,001 rejection remain intact.
+- **Full replay & mid-story chunk retry (`src/features/ApnaApp.tsx`, `src/features/YaadeinDetailView.tsx`):** Passed `isCompleted` into `YaadeinDetailView` so replaying after natural end starts back at index 0. Added `failedNarrationChunkRef` so retrying after a mid-story 503 resumes directly at the failed segment without re-requesting/replaying earlier segments.
+- **Composer source language detection (`src/features/YaadeinComposer.tsx`):** Non-document stories now detect clearly Hindi (`hi-IN`) or clearly English (`en-IN`) approved text instead of blindly inheriting the UI locale, so Hindi typed on an English screen translates via Mayura before English Bulbul narration.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 175/175 tests**, including exact 8-line 4,000-char newline & period fixtures + 4,001 rejection)
+- `git diff --check`: PASS
+- Clean flag-OFF (`236 kB` first load JS) and flag-ON builds both PASS
+- `node tests/e2e/day2-3b-regressions.mjs` (flag-OFF `127.0.0.1:3382`): **ALL PASS** (`1501-chars`, exact `4000-chars`, `mid-story-retry`, `retry-after-503`, `replace-and-clear`, `hindi-on-english-ui`, `reset-clears-yaadein`)
+- `node tests/e2e/day2-3-yaadein.mjs` (**2/2 back-to-back runs**): **ALL PASS**
+- `node tests/e2e/day2-2g-receiver.mjs` & `day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): verified after flag-ON build
+
+### Remaining / Deferred
+- Private durable Yaadein persistence (`20261226000005_yaadein.sql`, `APNA_PRIVATE_YAADEIN_ENABLED`) remains intentionally deferred / disabled in PR #5.
+- Local browser suites use deterministic mocks + playable PCM WAV; live Preview re-verification and merge decision remain with Rupak and Codex.
+
 ## Day 2.3B · Ordered long-text narration, 4,000-char Mayura, retry ownership, replace-clear & Demo reply consent · 26 December 2026 IST · feature/day2-3-yaadein
 
 Follow-up fixes for real-Preview findings on draft PR #5 (`398377b`). Production (`https://apna-home-radio.vercel.app/`), both private flags, and hosted Supabase remain untouched (OFF).

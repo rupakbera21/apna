@@ -149,6 +149,16 @@ export function ApnaApp() {
     sourceKey: string;
     assetKey: string;
   } | null>(null);
+  const failedNarrationChunkRef = useRef<{
+    chunks: string[];
+    index: number;
+    languageCode: "en-IN" | "hi-IN";
+    actorId?: VoiceActorId;
+    deliveryTone?: DeliveryTone;
+    isMixedSource?: boolean;
+    sourceKey: string;
+    assetKey: string;
+  } | null>(null);
 
   // Single shared audio state across the entire app (zero duplicate <audio> instances)
   const sharedAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -355,11 +365,18 @@ export function ApnaApp() {
         chunksOverride,
       } = options;
       const targetKey = assetKey ?? sourceKey;
-      const chunks = chunksOverride ?? chunkTextForNarration(text, 1200);
-      const activeChunkText = chunks[chunkIndex] ?? text.slice(0, 1200);
+      const pendingRetry =
+        chunkIndex === undefined &&
+        failedNarrationChunkRef.current?.assetKey === targetKey &&
+        failedNarrationChunkRef.current.languageCode === languageCode
+          ? failedNarrationChunkRef.current
+          : null;
+      const resolvedChunks = pendingRetry?.chunks ?? chunksOverride ?? chunkTextForNarration(text, 1200);
+      const resolvedIndex = pendingRetry?.index ?? chunkIndex ?? 0;
+      const activeChunkText = resolvedChunks[resolvedIndex] ?? text.slice(0, 1200);
       const cacheKey = [
         sourceKey,
-        `c${chunkIndex}`,
+        `c${resolvedIndex}`,
         activeChunkText,
         languageCode,
         isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
@@ -368,8 +385,8 @@ export function ApnaApp() {
       ].join("|");
 
       narrationQueueRef.current = {
-        chunks,
-        index: chunkIndex,
+        chunks: resolvedChunks,
+        index: resolvedIndex,
         languageCode,
         actorId,
         deliveryTone,
@@ -380,6 +397,7 @@ export function ApnaApp() {
 
       const cachedUrl = narrationCacheRef.current.get(cacheKey);
       if (cachedUrl) {
+        failedNarrationChunkRef.current = null;
         autoplayRef.current = cachedUrl;
         setOverrideAudioUrl(null);
         setActiveAudioKey(targetKey);
@@ -423,6 +441,16 @@ export function ApnaApp() {
         };
         if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
         if (!res.ok || !payload.audioBase64) {
+          failedNarrationChunkRef.current = {
+            chunks: resolvedChunks,
+            index: resolvedIndex,
+            languageCode,
+            actorId,
+            deliveryTone,
+            isMixedSource,
+            sourceKey,
+            assetKey: targetKey,
+          };
           narrationQueueRef.current = null;
           setActiveAudioKey(null);
           setNarrationAudioUrl(null);
@@ -433,6 +461,7 @@ export function ApnaApp() {
           );
           return;
         }
+        failedNarrationChunkRef.current = null;
         const nextUrl = base64ToBlobUrl(
           payload.audioBase64,
           payload.mimeType ?? "audio/wav"
@@ -457,6 +486,16 @@ export function ApnaApp() {
         setAnnouncement("Radio audio ready to play.");
       } catch {
         if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
+        failedNarrationChunkRef.current = {
+          chunks: resolvedChunks,
+          index: resolvedIndex,
+          languageCode,
+          actorId,
+          deliveryTone,
+          isMixedSource,
+          sourceKey,
+          assetKey: targetKey,
+        };
         narrationQueueRef.current = null;
         setActiveAudioKey(null);
         setNarrationAudioUrl(null);
@@ -648,6 +687,7 @@ export function ApnaApp() {
     editionController.current?.abort();
     narrationReqSeqRef.current += 1;
     narrationQueueRef.current = null;
+    failedNarrationChunkRef.current = null;
     autoplayRef.current = null;
     pauseSharedAudio();
     setIsGeneratingAudio(false);
@@ -1299,15 +1339,34 @@ export function ApnaApp() {
   };
 
   const confirmResetSampleData = () => {
+    sessionScopeEpochRef.current += 1;
     clearPlayer();
-    for (const url of clips.current.values()) URL.revokeObjectURL(url);
+    const toRevoke = new Set<string>();
+    for (const url of clips.current.values()) {
+      if (url.startsWith("blob:")) toRevoke.add(url);
+    }
     clips.current.clear();
-    for (const url of narrationCacheRef.current.values()) URL.revokeObjectURL(url);
+    setClipVersion((v) => v + 1);
+    for (const url of narrationCacheRef.current.values()) {
+      if (url.startsWith("blob:")) toRevoke.add(url);
+    }
     narrationCacheRef.current.clear();
+    for (const mem of demoMemories) {
+      if (mem.imageUrl?.startsWith("blob:")) toRevoke.add(mem.imageUrl);
+      if (mem.originalAudioUrl?.startsWith("blob:")) toRevoke.add(mem.originalAudioUrl);
+    }
+    if (draft?.audioUrl?.startsWith("blob:")) toRevoke.add(draft.audioUrl);
+    for (const url of toRevoke) URL.revokeObjectURL(url);
+
     editionCacheRef.current.clear();
+    setDemoMemories([createSamplePickleMemory()]);
+    setSelectedMemoryId(null);
+    setYaadeinPreset(undefined);
+    setDraft(null);
     setNotes(createInitialSampleNotes());
     setEdition(createInitialSampleEdition());
     setReplyParentNoteId(null);
+    setCallSheetTarget(null);
     setActiveActor("rohan");
     setResetSheetOpen(false);
     setToastMsg("Sample family reset");
@@ -2204,6 +2263,7 @@ export function ApnaApp() {
               viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
               locale={activeDisplayLocale}
               isPlaying={isPlaying}
+              isCompleted={isCompleted}
               isGeneratingAudio={isGeneratingAudio}
               narrationError={narrationError}
               activeAudioKey={activeAudioKey}

@@ -1,0 +1,333 @@
+"use client";
+
+import React, { useEffect, useRef, useState } from "react";
+import { Check, Mic, MicOff, Play, Square } from "lucide-react";
+import type { ActorId, FamilyMember, SupportedLocale } from "@/lib/contracts";
+import { resolveVoiceIntent, type VoiceActionProposal } from "@/lib/voice-intent";
+import {
+  startVoiceAgentSession,
+  type VoiceClientHandle,
+  type VoiceSessionStatus,
+} from "@/lib/voice-agent-client";
+import { BottomSheet } from "@/components/BottomSheet";
+
+interface VoiceGuideSheetProps {
+  open: boolean;
+  locale: SupportedLocale;
+  viewerId: ActorId;
+  members: Record<ActorId, FamilyMember>;
+  isPrivateMode: boolean;
+  canPlayCurrentPrompt: boolean;
+  isGeneratingCallsAudio: boolean;
+  onClose: () => void;
+  onBeforeStartVoice?: () => void;
+  onPlayCurrentPrompt: () => void;
+  onOpenYaadein: () => void;
+  onExecuteProposal: (proposal: VoiceActionProposal) => void;
+}
+
+export function VoiceGuideSheet({
+  open,
+  locale,
+  viewerId,
+  members,
+  isPrivateMode,
+  canPlayCurrentPrompt,
+  isGeneratingCallsAudio,
+  onClose,
+  onBeforeStartVoice,
+  onPlayCurrentPrompt,
+  onOpenYaadein,
+  onExecuteProposal,
+}: VoiceGuideSheetProps) {
+  const hindi = locale === "hi-IN";
+  const [readiness, setReadiness] = useState<"checking" | "enabled" | "disabled">("checking");
+  const [status, setStatus] = useState<VoiceSessionStatus>("idle");
+  const [muted, setMuted] = useState(false);
+  const [lastUserCaption, setLastUserCaption] = useState("");
+  const [lastAgentCaption, setLastAgentCaption] = useState("");
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [proposal, setProposal] = useState<VoiceActionProposal | null>(null);
+
+  const sessionGenRef = useRef(0);
+  const handleRef = useRef<VoiceClientHandle | null>(null);
+
+  const stopAndClear = (keepReview = false) => {
+    sessionGenRef.current += 1;
+    const h = handleRef.current;
+    handleRef.current = null;
+    if (h) void h.stop();
+    setMuted(false);
+    if (!keepReview) {
+      setStatus("idle");
+      setLastUserCaption("");
+      setLastAgentCaption("");
+      setProposal(null);
+      setErrorMsg(null);
+    }
+  };
+
+  // Explicit readiness check on sheet open (ZERO upstream fetch, ZERO mic, ZERO spend)
+  useEffect(() => {
+    if (!open) {
+      stopAndClear(false);
+      return;
+    }
+    if (isPrivateMode) {
+      setReadiness("disabled");
+      return;
+    }
+    let cancelled = false;
+    setReadiness("checking");
+    void fetch("/api/assistant/voice-session", { method: "POST" })
+      .then((res) => (cancelled ? null : res.json()))
+      .then((data: { enabled?: boolean } | null) => {
+        if (!cancelled) {
+          setReadiness(data?.enabled ? "enabled" : "disabled");
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setReadiness("disabled");
+      });
+
+    const onHide = () => {
+      if (document.hidden) stopAndClear(false);
+    };
+    document.addEventListener("visibilitychange", onHide);
+    return () => {
+      cancelled = true;
+      document.removeEventListener("visibilitychange", onHide);
+      stopAndClear(false);
+    };
+  }, [open, isPrivateMode]);
+
+  const handleStart = async () => {
+    if (readiness !== "enabled" || status === "connecting" || status === "listening") return;
+    stopAndClear(false);
+    onBeforeStartVoice?.();
+    const gen = ++sessionGenRef.current;
+    setErrorMsg(null);
+    setStatus("connecting");
+
+    const h = await startVoiceAgentSession({
+      isCurrent: () => sessionGenRef.current === gen,
+      onStatus: (next) => {
+        if (sessionGenRef.current === gen) setStatus(next);
+      },
+      onTranscript: (ev) => {
+        if (sessionGenRef.current !== gen) return;
+        if (ev.role === "user") setLastUserCaption(ev.content);
+        else setLastAgentCaption(ev.content);
+      },
+      onError: (code) => {
+        if (sessionGenRef.current !== gen) return;
+        setStatus("error");
+        const map: Record<string, string> = hindi
+          ? {
+              "mic-denied": "माइक्रोफ़ोन की अनुमति नहीं मिली। नीचे दिए बटन से आगे बढ़ें।",
+              offline: "इंटरनेट बंद है। नीचे बटन से काम करें।",
+              unsupported: "यह ब्राउज़र लाइव वॉयस को सपोर्ट नहीं करता।",
+              timeout: "कनेक्ट होने में समय लगा। फिर कोशिश करें या नीचे बटन चुनें।",
+              "connect-failed": "अभी वॉयस सहायक से बात नहीं हो सकी। नीचे बटन चुनें।",
+            }
+          : {
+              "mic-denied": "Microphone permission was denied. Use the tap shortcuts below.",
+              offline: "You appear to be offline. Use the tap shortcuts below.",
+              unsupported: "This browser does not support live voice sessions.",
+              timeout: "Voice connection timed out. Try again or use the tap buttons below.",
+              "connect-failed": "Could not start the voice assistant right now. Use the buttons below.",
+            };
+        setErrorMsg(map[code] ?? map["connect-failed"]);
+      },
+      onEnd: () => {
+        if (sessionGenRef.current === gen) {
+          setStatus("idle");
+        }
+      },
+    });
+    if (sessionGenRef.current === gen) {
+      handleRef.current = h;
+    } else {
+      void h.stop();
+    }
+  };
+
+  const handleFinishAndReview = () => {
+    const caption = lastUserCaption.trim();
+    stopAndClear(true);
+    const resolved = resolveVoiceIntent({
+      utterance: caption,
+      viewerId,
+      members,
+      locale,
+    });
+    setProposal(resolved);
+    setStatus("review");
+  };
+
+  const active = status === "connecting" || status === "listening" || status === "responding" || status === "muted";
+
+  return (
+    <BottomSheet
+      open={open}
+      title={hindi ? "APNA से बोलें (गाइड)" : "APNA voice guide"}
+      onClose={() => {
+        stopAndClear(false);
+        onClose();
+      }}
+    >
+      {readiness !== "enabled" ? (
+        <p className="apna-muted" style={{ fontSize: "14px", margin: 0 }}>
+          {hindi
+            ? "लाइव वॉयस एजेंट अभी इस सर्वर पर कॉन्फ़िगर नहीं है। आप नीचे बड़े बटन से वही सभी काम कर सकते हैं।"
+            : "Live Voice Agents are not configured on this server yet. Use the direct tap shortcuts below."}
+        </p>
+      ) : (
+        <div style={{ display: "grid", gap: "10px" }}>
+          <p className="apna-muted" style={{ fontSize: "13px", margin: 0 }}>
+            {hindi
+              ? "आवाज़ और बातचीत का टेक्स्ट Sarvam AI के पास रह सकता है। सिर्फ़ डेमो की बातें बोलें। उदाहरण: “मेरी यादें खोलो”।"
+              : "APNA uses Sarvam AI for voice. Audio and transcripts may be stored by Sarvam. Use demo details only. Try: “Open my memories”."}
+          </p>
+
+          {status === "idle" && (
+            <button
+              type="button"
+              className="apna-btn-primary"
+              onClick={() => void handleStart()}
+            >
+              <Mic size={18} />
+              <span>{hindi ? "बोलना शुरू करें" : "Start voice"}</span>
+            </button>
+          )}
+
+          {active && (
+            <div className="apna-callout" style={{ display: "grid", gap: "8px" }}>
+              <strong style={{ fontSize: "13.5px" }}>
+                {status === "connecting"
+                  ? hindi ? "जुड़ रहा है…" : "Connecting…"
+                  : status === "responding"
+                    ? hindi ? "APNA बोल रहा है…" : "APNA is replying…"
+                    : status === "muted"
+                      ? hindi ? "माइक बंद है" : "Muted"
+                      : hindi ? "सुन रहा है…" : "Listening…"}
+              </strong>
+              {lastUserCaption && (
+                <p style={{ margin: 0, fontSize: "13px" }}>
+                  <strong>{hindi ? "आप: " : "You: "}</strong>
+                  {lastUserCaption}
+                </p>
+              )}
+              {lastAgentCaption && (
+                <p style={{ margin: 0, fontSize: "13px" }}>
+                  <strong>APNA: </strong>
+                  {lastAgentCaption}
+                </p>
+              )}
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="apna-btn-secondary"
+                  style={{ width: "auto", minHeight: "44px", padding: "0 12px" }}
+                  onClick={() => {
+                    const next = !muted;
+                    setMuted(next);
+                    handleRef.current?.setMuted(next);
+                  }}
+                >
+                  {muted ? <Mic size={16} /> : <MicOff size={16} />}
+                  <span>{muted ? (hindi ? "माइक चालू" : "Unmute") : (hindi ? "म्यूट" : "Mute")}</span>
+                </button>
+                <button
+                  type="button"
+                  className="apna-btn-primary"
+                  style={{ width: "auto", minHeight: "44px", padding: "0 12px" }}
+                  onClick={handleFinishAndReview}
+                >
+                  <Check size={16} />
+                  <span>{hindi ? "पूरा करके देखें" : "Finish & review"}</span>
+                </button>
+                <button
+                  type="button"
+                  className="apna-btn-danger-link"
+                  onClick={() => stopAndClear(false)}
+                >
+                  <Square size={14} fill="currentColor" />
+                  <span>{hindi ? "बंद करें" : "Stop"}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
+          {status === "review" && proposal && (
+            <div className="apna-callout" style={{ display: "grid", gap: "8px" }}>
+              <p style={{ margin: 0, fontSize: "13.5px", fontWeight: 600 }}>{proposal.message}</p>
+              {proposal.kind !== "NONE" && proposal.kind !== "STOP" && proposal.kind !== "CLARIFY" && (
+                <button
+                  type="button"
+                  className="apna-btn-primary"
+                  onClick={() => {
+                    onExecuteProposal(proposal);
+                    stopAndClear(false);
+                    onClose();
+                  }}
+                >
+                  <Check size={16} />
+                  <span>
+                    {proposal.kind === "OPEN_MEMORIES"
+                      ? hindi ? "यादें खोलें" : "Open memories"
+                      : proposal.kind === "PLAY_UPDATE"
+                        ? hindi ? "ख़बर सुनें" : "Play update"
+                        : proposal.kind === "OPEN_CONVERSATION"
+                          ? hindi ? "अधूरी बात खोलें" : "Open conversation"
+                          : hindi ? "रिमाइंडर देखें" : "Review reminder"}
+                  </span>
+                </button>
+              )}
+              <button
+                type="button"
+                className="apna-btn-secondary"
+                onClick={() => stopAndClear(false)}
+              >
+                <span>{hindi ? "फिर कोशिश करें" : "Try again"}</span>
+              </button>
+            </div>
+          )}
+
+          {errorMsg && (
+            <p role="alert" className="apna-muted" style={{ fontSize: "13px", margin: 0 }}>
+              {errorMsg}
+            </p>
+          )}
+        </div>
+      )}
+
+      <div style={{ display: "grid", gap: "10px" }}>
+        <button
+          type="button"
+          className="apna-btn-primary"
+          disabled={!canPlayCurrentPrompt || isGeneratingCallsAudio}
+          onClick={() => {
+            stopAndClear(false);
+            onClose();
+            onPlayCurrentPrompt();
+          }}
+        >
+          <Play size={18} fill="currentColor" />
+          <span>{hindi ? "ताज़ा सवाल सुनें" : "Play current prompt"}</span>
+        </button>
+        <button
+          type="button"
+          className="apna-btn-secondary"
+          onClick={() => {
+            stopAndClear(false);
+            onClose();
+            onOpenYaadein();
+          }}
+        >
+          <span>{hindi ? "मेरी यादें खोलें" : "Open Yaadein"}</span>
+        </button>
+      </div>
+    </BottomSheet>
+  );
+}

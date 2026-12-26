@@ -1,5 +1,36 @@
 # APNA — Session Handoff
 
+## Day 2.4B · Sarvam Voice Agents (Samvaad) safe integration · 26 December 2026 IST · feature/day2-4b-voice-agents
+
+Implemented on `feature/day2-4b-voice-agents` from `origin/main` (`286bbba`, PR #6 merged). Production, Vercel settings, hosted Supabase, private flags, and Voice Agents remain **OFF** (zero paid API calls made).
+
+### Architecture & Fixes
+- **Pinned browser SDK (`package.json`, `package-lock.json`):** Installed exact `@sarvam/voice-agents-sdk@0.0.42`, imported lazily from `@sarvam/voice-agents-sdk/browser` only when starting a session (`/` First Load JS: `251 kB`, **+4 kB** over `247 kB` Day 2.4 baseline).
+- **SDK log sanitization (`scripts/strip-sdk-logs-loader.cjs`, `next.config.ts`):** Narrow webpack loader scoped strictly to `@sarvam/voice-agents-sdk/dist/modules/socket-manager.js` removing `signedUrl`, `wsUrl`, `requestUrl`, raw `message`, and raw WS error `console.*` logs without patching `node_modules` or overriding global `console`.
+- **Fail-closed server boundary (`src/lib/server/sarvam/voice-agent-config.ts`, `src/app/api/assistant/voice-session/route.ts`, `src/app/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url/route.ts`):**
+  - `POST /api/assistant/voice-session` repurposed as a **readiness-only** check returning `{ enabled: boolean }` with zero upstream fetch, zero mic access, and zero spend.
+  - Exact single-route `GET /api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url` proxy uses `https://apps.sarvam.ai/api/app-runtime/orgs/{org}/workspaces/{workspace}/apps/{app}/url?interaction_type=call` with server-only `X-API-Key`, requires `X-APNA-Voice-Request: 1`, strict same-origin + Fetch Metadata checks, query allowlist, rejects non-empty inbound `X-API-Key`, rejects redirects, validates `wss://*.sarvam.ai` + `reference_id`, returns only `{ url, reference_id }` with `private, no-store`.
+  - Fails closed when disabled, missing any dedicated env var, using regular `SARVAM_API_KEY`, private flags ON, or `VERCEL_ENV === "production"`.
+- **Deterministic intent resolver & UI (`src/lib/voice-intent.ts`, `src/lib/voice-agent-client.ts`, `src/features/VoiceGuideSheet.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Allowlisted 4 actions: `OPEN_MEMORIES`, `PLAY_UPDATE`, `OPEN_CONVERSATION`, `DRAFT_REMINDER` (plus `STOP` / `CLARIFY` / `NONE`).
+  - Supports Hindi, Devanagari digits, Hinglish, and English; rejects bare `"yes"`/`"हाँ"`, negation, stop, tentative, conditional, and multi-intent utterances.
+  - Explicit consent disclosure before `Start voice / बोलना शुरू करें`; 15s idle / 45s max cap; idempotent teardown on stop, close, hide, or unmount.
+  - Cancels pending/active Calls audio immediately before starting a voice session.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`, `npm run lint`, `git diff --check`: **PASS**
+- `npm run test`: **16/16 files, 201/201 tests PASS** (includes `tests/voice-agents.test.ts`: config fail-closed, proxy security, SDK log stripper canary, and intent resolver)
+- Clean offline flag-OFF build (`251 kB` First Load JS): **PASS**
+- `day2-4b-voice-agents.mjs`: **ALL PASS** (0 runtime calls on load/open, 1 readiness check, no overflow at 390px/320px, `Open Yaadein` shortcut, 0 `/api/family` calls)
+- `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Private flag-ON build & regressions (`day2-2g-receiver.mjs`, `day2-2h-regressions.mjs`): verified in current session
+
+### Live Verification Status & Rollback
+- **Status:** **Implementation ready, live proof pending.** Owner has not yet configured dedicated Samvaad credentials in local/protected Preview.
+- **Env var names (empty placeholders in `.env.example`):** `APNA_VOICE_AGENT_ENABLED`, `SARVAM_VOICE_AGENT_API_KEY`, `SARVAM_VOICE_ORG_ID`, `SARVAM_VOICE_WORKSPACE_ID`, `SARVAM_VOICE_APP_ID`, optional `SARVAM_VOICE_AGENT_VERSION`.
+- **Manual live smoke (after owner opts in):** Set those vars on loopback or protected Preview only, open `Calls → Voice guide`, tap `Start voice`, say `"मेरी यादें खोलो"`, verify audible reply, `Finish & review`, tap `Open memories`, and verify mic indicator clears.
+- **Rollback:** Set `APNA_VOICE_AGENT_ENABLED=false` and restart/redeploy.
+
 ## Day 2.4A.2 · Calls suppression audio guard, focused reminder card & alternative-time rules · 26 December 2026 IST · feature/day2-4-family-assistant
 
 Closing regression pass on draft PR #6 (`e907bc7`). Zero paid credits spent; production, flags, Supabase, Voice Agents, `.gitignore`, and `e2e-out/` untouched.

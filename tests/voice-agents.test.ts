@@ -1,0 +1,255 @@
+import fs from "node:fs";
+import path from "node:path";
+import { createRequire } from "node:module";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  getVoiceAgentConfig,
+  isTrustedVoiceWsUrl,
+} from "@/lib/server/sarvam/voice-agent-config";
+import { POST as readinessPost } from "@/app/api/assistant/voice-session/route";
+import { GET as runtimeGet } from "@/app/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url/route";
+import { resolveVoiceIntent } from "@/lib/voice-intent";
+import { SHARMA_MEMBERS } from "@/lib/sample-data";
+
+const require = createRequire(import.meta.url);
+const stripSdkLogsLoader = require("../scripts/strip-sdk-logs-loader.cjs");
+
+const ENV_KEYS = [
+  "APNA_VOICE_AGENT_ENABLED",
+  "SARVAM_VOICE_AGENT_API_KEY",
+  "SARVAM_VOICE_ORG_ID",
+  "SARVAM_VOICE_WORKSPACE_ID",
+  "SARVAM_VOICE_APP_ID",
+  "SARVAM_VOICE_AGENT_VERSION",
+  "SARVAM_API_KEY",
+  "NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED",
+  "APNA_PRIVATE_YAADEIN_ENABLED",
+  "VERCEL_ENV",
+] as const;
+
+describe("Voice Agents server config & proxy boundary", () => {
+  const savedEnv: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    for (const k of ENV_KEYS) {
+      savedEnv[k] = process.env[k];
+      delete process.env[k];
+    }
+    vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    for (const k of ENV_KEYS) {
+      if (savedEnv[k] === undefined) delete process.env[k];
+      else process.env[k] = savedEnv[k];
+    }
+  });
+
+  function setValidEnv() {
+    process.env.APNA_VOICE_AGENT_ENABLED = "true";
+    process.env.SARVAM_VOICE_AGENT_API_KEY = "sk_fake_voice_canary_123";
+    process.env.SARVAM_VOICE_ORG_ID = "org-test";
+    process.env.SARVAM_VOICE_WORKSPACE_ID = "ws-test";
+    process.env.SARVAM_VOICE_APP_ID = "app-test";
+  }
+
+  it("fails closed when disabled, missing creds, using SARVAM_API_KEY, private ON, or production", () => {
+    expect(getVoiceAgentConfig()).toBeNull();
+
+    // Regular SARVAM_API_KEY must NEVER enable Voice Agents
+    process.env.APNA_VOICE_AGENT_ENABLED = "true";
+    process.env.SARVAM_API_KEY = "sk_regular_only";
+    expect(getVoiceAgentConfig()).toBeNull();
+
+    setValidEnv();
+    process.env.SARVAM_VOICE_ORG_ID = "   ";
+    expect(getVoiceAgentConfig()).toBeNull();
+
+    setValidEnv();
+    process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED = "true";
+    expect(getVoiceAgentConfig()).toBeNull();
+    delete process.env.NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED;
+
+    setValidEnv();
+    process.env.APNA_PRIVATE_YAADEIN_ENABLED = "true";
+    expect(getVoiceAgentConfig()).toBeNull();
+    delete process.env.APNA_PRIVATE_YAADEIN_ENABLED;
+
+    setValidEnv();
+    process.env.VERCEL_ENV = "production";
+    expect(getVoiceAgentConfig()).toBeNull();
+
+    setValidEnv();
+    process.env.VERCEL_ENV = "preview";
+    expect(getVoiceAgentConfig()?.orgId).toBe("org-test");
+  });
+
+  it("validates trusted wss:// Sarvam URLs strictly", () => {
+    expect(isTrustedVoiceWsUrl("wss://apps.sarvam.ai/stream?sig=abc")).toBe(true);
+    expect(isTrustedVoiceWsUrl("wss://voice.sarvam.ai/ws")).toBe(true);
+    expect(isTrustedVoiceWsUrl("ws://apps.sarvam.ai/insecure")).toBe(false);
+    expect(isTrustedVoiceWsUrl("wss://evil.example/stream")).toBe(false);
+    expect(isTrustedVoiceWsUrl("not-a-url")).toBe(false);
+  });
+
+  it("readiness POST returns { enabled: false } with zero upstream calls when disabled", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    const req = new Request("http://127.0.0.1:3000/api/assistant/voice-session", {
+      method: "POST",
+      headers: { Origin: "http://127.0.0.1:3000" },
+    });
+    const res = await readinessPost(req);
+    expect(res.status).toBe(503);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    const json = (await res.json()) as { enabled: boolean };
+    expect(json).toEqual({ enabled: false });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("runtime GET enforces custom header, same-origin, query allowlist, and inbound key rejection", async () => {
+    setValidEnv();
+    process.env.VERCEL_ENV = "preview";
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+    const base = "http://127.0.0.1:3000/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url";
+
+    // Missing custom header -> 403
+    const r1 = await runtimeGet(new Request(base, { headers: { Origin: "http://127.0.0.1:3000" } }));
+    expect(r1.status).toBe(403);
+
+    // Cross-site fetch metadata -> 403
+    const r2 = await runtimeGet(
+      new Request(base, {
+        headers: {
+          Origin: "http://127.0.0.1:3000",
+          "sec-fetch-site": "cross-site",
+          "x-apna-voice-request": "1",
+        },
+      })
+    );
+    expect(r2.status).toBe(403);
+
+    // Non-empty inbound X-API-Key -> 400
+    const r3 = await runtimeGet(
+      new Request(base, {
+        headers: {
+          Origin: "http://127.0.0.1:3000",
+          "x-apna-voice-request": "1",
+          "x-api-key": "client-supplied",
+        },
+      })
+    );
+    expect(r3.status).toBe(400);
+
+    // Extra query parameter -> 400
+    const r4 = await runtimeGet(
+      new Request(`${base}?interaction_type=call&evil=1`, {
+        headers: {
+          Origin: "http://127.0.0.1:3000",
+          "x-apna-voice-request": "1",
+        },
+      })
+    );
+    expect(r4.status).toBe(400);
+
+    expect(fetchSpy).not.toHaveBeenCalled();
+
+    // Valid mock -> exact upstream URL & server X-API-Key
+    fetchSpy.mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          url: "wss://apps.sarvam.ai/ws?token=canary_signed_token",
+          reference_id: "ref-real-123",
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const ok = await runtimeGet(
+      new Request(`${base}?interaction_type=call`, {
+        headers: {
+          Origin: "http://127.0.0.1:3000",
+          "x-apna-voice-request": "1",
+        },
+      })
+    );
+    expect(ok.status).toBe(200);
+    expect(ok.headers.get("cache-control")).toContain("no-store");
+    const okBody = (await ok.json()) as { url: string; reference_id: string };
+    expect(okBody.reference_id).toBe("ref-real-123");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+    const [calledUrl, calledInit] = fetchSpy.mock.calls[0];
+    expect(String(calledUrl)).toBe(
+      "https://apps.sarvam.ai/api/app-runtime/orgs/org-test/workspaces/ws-test/apps/app-test/url?interaction_type=call"
+    );
+    expect((calledInit?.headers as Record<string, string>)["X-API-Key"]).toBe(
+      "sk_fake_voice_canary_123"
+    );
+  });
+
+  it("SDK webpack log stripper removes signedUrl, wsUrl, requestUrl, and raw message logs", () => {
+    const sdkPath = path.resolve(
+      process.cwd(),
+      "node_modules/@sarvam/voice-agents-sdk/dist/modules/socket-manager.js"
+    );
+    const raw = fs.readFileSync(sdkPath, "utf8");
+    const stripped = stripSdkLogsLoader(raw) as string;
+
+    expect(raw).toContain('console.log("[SDK] Got signed URL:", signedUrl)');
+    expect(stripped).not.toContain('console.log("[SDK] Got signed URL:"');
+    expect(stripped).not.toContain('console.log("[SDK] Final WebSocket URL:"');
+    expect(stripped).not.toContain('console.log("[SDK] Fetching signed URL from:"');
+    expect(stripped).not.toContain('console.error("Raw message:"');
+    expect(stripped).not.toContain('console.error("WebSocket error:"');
+    expect(stripped).not.toContain('console.error("Error processing WebSocket message:"');
+  });
+});
+
+describe("Deterministic voice intent resolver", () => {
+  const now = new Date("2026-12-26T04:30:00.000Z"); // 10:00 IST
+
+  it("resolves all four allowlisted intents in Hindi, Hinglish, and English", () => {
+    expect(
+      resolveVoiceIntent({ utterance: "मेरी यादें खोलो", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind
+    ).toBe("OPEN_MEMORIES");
+    expect(
+      resolveVoiceIntent({ utterance: "Open my memories", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind
+    ).toBe("OPEN_MEMORIES");
+    expect(
+      resolveVoiceIntent({ utterance: "Yaadein kholo", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind
+    ).toBe("OPEN_MEMORIES");
+
+    const play = resolveVoiceIntent({
+      utterance: "रोहन की ख़बर सुनाओ",
+      viewerId: "dadi",
+      members: SHARMA_MEMBERS,
+      locale: "hi-IN",
+      now,
+    });
+    expect(play.kind).toBe("PLAY_UPDATE");
+    expect(play.contactId).toBe("rohan");
+
+    expect(
+      resolveVoiceIntent({ utterance: "आज किससे बात करूँ?", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind
+    ).toBe("OPEN_CONVERSATION");
+
+    const rem = resolveVoiceIntent({
+      utterance: "Remind me to call Dadi tomorrow at 7 pm",
+      viewerId: "rohan",
+      members: SHARMA_MEMBERS,
+      locale: "en-IN",
+      now,
+    });
+    expect(rem.kind).toBe("DRAFT_REMINDER");
+    expect(rem.contactId).toBe("dadi");
+    expect(rem.dueAtIso).toBe("2026-12-27T13:30:00.000Z");
+  });
+
+  it("safely rejects bare yes, stop, negation, tentative, conditional, and multi-intent", () => {
+    expect(resolveVoiceIntent({ utterance: "yes", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
+    expect(resolveVoiceIntent({ utterance: "हाँ", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("CLARIFY");
+    expect(resolveVoiceIntent({ utterance: "रुको", viewerId: "dadi", members: SHARMA_MEMBERS, locale: "hi-IN", now }).kind).toBe("STOP");
+    expect(resolveVoiceIntent({ utterance: "don't remind me to call Dadi", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("STOP");
+    expect(resolveVoiceIntent({ utterance: "Remind me to call Dadi tomorrow if I can", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
+    expect(resolveVoiceIntent({ utterance: "Open my memories and remind me to call Dadi", viewerId: "rohan", members: SHARMA_MEMBERS, locale: "en-IN", now }).kind).toBe("CLARIFY");
+  });
+});

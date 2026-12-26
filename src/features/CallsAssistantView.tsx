@@ -36,6 +36,9 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { BottomSheet } from "@/components/BottomSheet";
 import { ProcessingWave } from "@/components/MotionPrimitives";
+import { VoiceGuideSheet } from "./VoiceGuideSheet";
+import type { VoiceActionProposal } from "@/lib/voice-intent";
+import { SHARMA_MEMBERS } from "@/lib/sample-data";
 
 interface CallsAssistantViewProps {
   familyName: string;
@@ -878,47 +881,43 @@ export function CallsAssistantView({
         </button>
       </BottomSheet>
 
-      <BottomSheet
+      <VoiceGuideSheet
         open={voiceSheetOpen}
-        title={hindi ? "APNA से बोलें (टैप गाइड)" : "APNA voice guide (tap shortcuts)"}
+        locale={locale}
+        viewerId={viewerId}
+        members={SHARMA_MEMBERS}
+        isPrivateMode={isPrivateMode}
+        canPlayCurrentPrompt={Boolean(playableText)}
+        isGeneratingCallsAudio={isGeneratingCallsAudio}
         onClose={() => setVoiceSheetOpen(false)}
-      >
-        <p className="apna-muted" style={{ fontSize: "14px", margin: 0 }}>
-          {hindi
-            ? "लाइव वॉयस एजेंट अभी इस सर्वर पर कॉन्फ़िगर नहीं है। आप नीचे बड़े बटन से वही सभी काम कर सकते हैं।"
-            : "Live Voice Agents are not configured on this server yet. Use the direct tap shortcuts below."}
-        </p>
-        <div style={{ display: "grid", gap: "10px" }}>
-          <button
-            type="button"
-            className="apna-btn-primary"
-            disabled={!playableText || isGeneratingCallsAudio}
-            onClick={() => {
-              setVoiceSheetOpen(false);
-              if (playableText && source && !isGeneratingCallsAudio) {
-                onPlaySourceText(
-                  playableText,
-                  source.sourceTitle,
-                  `calls:${source.scopeKey}:${locale}:${playableText.slice(0, 24)}`
-                );
-              }
-            }}
-          >
-            <Play size={18} fill="currentColor" />
-            <span>{hindi ? "ताज़ा सवाल सुनें" : "Play current prompt"}</span>
-          </button>
-          <button
-            type="button"
-            className="apna-btn-secondary"
-            onClick={() => {
-              setVoiceSheetOpen(false);
-              onOpenYaadein();
-            }}
-          >
-            <span>{hindi ? "मेरी यादें खोलें" : "Open Yaadein"}</span>
-          </button>
-        </div>
-      </BottomSheet>
+        onBeforeStartVoice={() => onCancelCallsAudio?.()}
+        onPlayCurrentPrompt={() => {
+          if (playableText && source && !isGeneratingCallsAudio) {
+            onPlaySourceText(
+              playableText,
+              source.sourceTitle,
+              `calls:${source.scopeKey}:${locale}:${playableText.slice(0, 24)}`
+            );
+          }
+        }}
+        onOpenYaadein={onOpenYaadein}
+        onExecuteProposal={(proposal: VoiceActionProposal) => {
+          if (proposal.kind === "OPEN_MEMORIES") {
+            onOpenYaadein();
+          } else if (proposal.kind === "PLAY_UPDATE" && playableText && source) {
+            onPlaySourceText(
+              playableText,
+              source.sourceTitle,
+              `calls:${source.scopeKey}:${locale}:${playableText.slice(0, 24)}`
+            );
+          } else if (proposal.kind === "DRAFT_REMINDER") {
+            openReminderSheet({
+              dueIso: proposal.dueAtIso ?? null,
+              fromProposal: true,
+            });
+          }
+        }}
+      />
     </div>
   );
 }

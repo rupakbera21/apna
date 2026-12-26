@@ -33,6 +33,10 @@ interface RadioViewProps {
   retryLanguage: StoredEdition["languageCode"] | null;
   canReply: boolean;
   sample: boolean;
+  /** Real private speaker name override (prevents Sharma avatar-name leak). */
+  speakerNameOverride?: string;
+  originalAudioError?: string | null;
+  onRetryOriginalAudio?: () => void;
   onBack: () => void;
   onSwitchLanguage: (lang: "en-IN" | "hi-IN") => void;
   onToggleSource: () => void;
@@ -55,6 +59,9 @@ export function RadioView({
   narrationError,
   isGeneratingAudio,
   pendingLanguage, retryLanguage, canReply, sample,
+  speakerNameOverride,
+  originalAudioError,
+  onRetryOriginalAudio,
   onBack,
   onSwitchLanguage,
   onToggleSource,
@@ -73,13 +80,14 @@ export function RadioView({
   const isTranslation = edition.modelId === "mayura:v1";
   const nextLang = (pendingLanguage ?? edition.languageCode) === "hi-IN" ? "en-IN" : "hi-IN";
   const nextLangLabel = nextLang === "hi-IN" ? "हिन्दी" : "English";
-  const speakerDisplayName = isHindi ? speakerMember.hindiName : edition.speaker;
+  const speakerDisplayName =
+    speakerNameOverride ?? (isHindi ? speakerMember.hindiName : edition.speaker);
 
   const sourcePillLabel =
     activeSource === "original"
       ? isHindi
         ? `${speakerDisplayName} की असली रिकॉर्डिंग`
-        : `${edition.speaker}’s original recording`
+        : `${speakerDisplayName}’s original recording`
       : hasActiveAudio
         ? isHindi
           ? "फ़ैमिली रेडियो · AI आवाज़"
@@ -365,8 +373,23 @@ export function RadioView({
               : "Back to Family Radio narration"
             : isHindi
               ? `${speakerDisplayName} की असली रिकॉर्डिंग सुनें`
-              : `Listen to ${edition.speaker}’s original recording`}
+              : `Listen to ${speakerDisplayName}’s original recording`}
         </button>
+      )}
+
+      {!hasOriginalAudio && originalAudioError && (
+        <div className="apna-callout" role="alert" style={{ display: "grid", gap: "8px" }}>
+          <span>{originalAudioError}</span>
+          {onRetryOriginalAudio && (
+            <button
+              type="button"
+              className="apna-text-link"
+              onClick={onRetryOriginalAudio}
+            >
+              {isHindi ? "असली रिकॉर्डिंग फिर लोड करें" : "Retry original recording"}
+            </button>
+          )}
+        </div>
       )}
 
       {canReply && (

@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { FamilyNote } from "@/lib/contracts";
 import { SANDBOX_FAMILY_ID } from "@/lib/sample-data";
 import {
+  canReplyToPrivateNote,
+  isAuthorisedPrivateNote,
   resolvePrivateRecipientByUuid,
   selectEdition,
   selectPrivateEdition,
@@ -72,5 +74,40 @@ describe("Private edition selection (separate from sandbox demo guard)", () => {
     expect(() =>
       selectPrivateEdition(wrongFamilyNote, DADI_1_UUID, PRIVATE_FAMILY_UUID, "hi-IN")
     ).toThrow("Note unavailable");
+  });
+});
+
+describe("Private note authorisation and reply guards", () => {
+  const members = [
+    { user_id: ROHAN_UUID, display_name: "Rohan", relationship: "Grandson", avatar_key: "rohan" as const },
+    { user_id: DADI_1_UUID, display_name: "Dadi", relationship: "Paternal Grandmother", avatar_key: "dadi" as const },
+    { user_id: DADI_2_UUID, display_name: "Dadi", relationship: "Maternal Grandmother", avatar_key: "dadi" as const },
+  ];
+
+  const note = {
+    id: "priv-note-1",
+    family_id: PRIVATE_FAMILY_UUID,
+    sender_id: ROHAN_UUID,
+    recipient_id: DADI_1_UUID,
+    audio_object_path: "family/rohan/priv-note-1.wav",
+  };
+
+  it("allows sender and intended recipient inside the active household", () => {
+    expect(isAuthorisedPrivateNote(note, ROHAN_UUID, PRIVATE_FAMILY_UUID, members)).toBe(true);
+    expect(isAuthorisedPrivateNote(note, DADI_1_UUID, PRIVATE_FAMILY_UUID, members)).toBe(true);
+  });
+
+  it("denies nonrecipient, unrelated household, and removed member", () => {
+    expect(isAuthorisedPrivateNote(note, DADI_2_UUID, PRIVATE_FAMILY_UUID, members)).toBe(false);
+    expect(isAuthorisedPrivateNote(note, DADI_1_UUID, OTHER_FAMILY_UUID, members)).toBe(false);
+    expect(isAuthorisedPrivateNote(note, DADI_1_UUID, PRIVATE_FAMILY_UUID, [members[0]])).toBe(false);
+  });
+
+  it("permits reply ONLY for intended recipient when sender is still an active member", () => {
+    expect(canReplyToPrivateNote(note, DADI_1_UUID, PRIVATE_FAMILY_UUID, members)).toBe(true);
+    expect(canReplyToPrivateNote(note, ROHAN_UUID, PRIVATE_FAMILY_UUID, members)).toBe(false);
+    expect(canReplyToPrivateNote(note, DADI_2_UUID, PRIVATE_FAMILY_UUID, members)).toBe(false);
+    // Removed sender blocks reply
+    expect(canReplyToPrivateNote(note, DADI_1_UUID, PRIVATE_FAMILY_UUID, [members[1]])).toBe(false);
   });
 });

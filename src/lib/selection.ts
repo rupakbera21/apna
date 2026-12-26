@@ -39,6 +39,51 @@ export interface PrivateMemberRef {
   avatar_key: ActorId;
 }
 
+export interface PrivateNoteRef {
+  id: string;
+  family_id: string;
+  sender_id: string;
+  recipient_id: string;
+  audio_object_path: string | null;
+}
+
+/**
+ * Checks whether a viewer is authorised to read/select a private note
+ * inside the active household. A family ID alone does not prove access.
+ */
+export function isAuthorisedPrivateNote(
+  note: PrivateNoteRef | null | undefined,
+  viewerUserId: string,
+  authorisedFamilyId: string,
+  members: readonly PrivateMemberRef[]
+): note is PrivateNoteRef {
+  if (!note || !viewerUserId || !authorisedFamilyId) return false;
+  if (note.family_id !== authorisedFamilyId) return false;
+  const viewerIsMember = members.some((m) => m.user_id === viewerUserId);
+  if (!viewerIsMember) return false;
+  return note.sender_id === viewerUserId || note.recipient_id === viewerUserId;
+}
+
+/**
+ * Determines whether the authenticated viewer can reply to a private note.
+ * Only the intended recipient can reply, and the original sender must still
+ * be an active member of the household.
+ */
+export function canReplyToPrivateNote(
+  note: PrivateNoteRef | null | undefined,
+  viewerUserId: string,
+  authorisedFamilyId: string,
+  members: readonly PrivateMemberRef[]
+): boolean {
+  if (!isAuthorisedPrivateNote(note, viewerUserId, authorisedFamilyId, members)) {
+    return false;
+  }
+  if (note.sender_id === viewerUserId || note.recipient_id !== viewerUserId) {
+    return false;
+  }
+  return members.some((m) => m.user_id === note.sender_id);
+}
+
 /**
  * Strictly resolves a private recipient by exact authenticated user_id UUID.
  * Never falls back to avatar_key, display_name, or list position.

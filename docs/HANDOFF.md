@@ -1,5 +1,28 @@
 # APNA — Session Handoff
 
+## Day 2.2G · Private receiver, reply and logout isolation · 26 December 2026 IST · feature/day2-family-sync
+
+Fixes the 7 reproducible client-state and receiver issues found on PR #4 (`017afa3`). Demo mode, V4 layout, sender UUID routing, and all five Sarvam integrations are preserved. No merge, hosted SQL, or production flag change performed.
+
+- **Session-scoped teardown (`src/features/usePrivateFamily.ts`, `src/features/ApnaApp.tsx`):** `signOut()` bumps `sessionEpochRef` and clears local session, family, members, notes, edition, active selection, reply target, drafts, request IDs, caches, object URLs, and playback state **synchronously before** awaiting `/api/family/auth/logout`. Account/family scope transitions trigger the same reset. Delayed/failed remote logout cannot leak private content into demo Ghar or signed-out Listen.
+- **Private note selection & locale (`src/lib/selection.ts`, `src/features/ApnaApp.tsx`, `src/features/RadioView.tsx`):** Added `isAuthorisedPrivateNote` and `canReplyToPrivateNote` (separate from demo `visibleNotes` sandbox guard). Opening an incoming private note requests the member's `preferred_locale` first (`hi-IN` for Dadi), fetches signed audio URL safely with error/retry state, enables bidirectional language switching on the same source, hides sample/Sharma content across Ghar, Calls, Family, Yaadein, MiniPlayer, and desktop rail, and prevents Sharma `hindiName` overrides on private speaker labels.
+- **Locked private reply:** Replying locks `parentNoteId` and sender `recipientUserId` through Record → Review → Retry → POST, passes `replyRecipientUserId` to `ReviewView`, blocks sends if the parent is withdrawn or sender is removed, and hides demo/tab-expiry wording.
+- **Automated checks:**
+  - `npm run typecheck`: PASS (0 errors)
+  - `npm run lint`: PASS (0 errors, 0 warnings)
+  - `npm run test`: PASS (**11 files, 154/154 tests**; 8 tests in `tests/private-routing.test.ts`)
+  - `git diff --check`: PASS
+  - Clean builds: `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED=true` PASS (`223 kB` first load JS), `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED=false` PASS
+- **Playwright UI verification (`tests/e2e/day2-2g-receiver.mjs`, local flag-ON build on `127.0.0.1:3381`, deterministic mocked APIs + real playable PCM WAV):**
+  - Checks 1–7: **ALL PASS** (Fixture Home isolation, initial `/api/edition` `hi-IN`, Reply visible, original recording visible & `currentTime=0.57s`, `hi-IN` ↔ `en-IN` switch, delayed/failing remote logout clears `"Private train update"` immediately, signed-out Listen does not expose `"The train is late."`).
+  - Locked reply POST verified: `recipientId === Rohan UUID`, `parentNoteId === TRAIN_NOTE_ID`, reload persistence confirmed.
+  - Note: These Playwright checks use mocked API responses and local fixtures; they are distinct from real Supabase/OTP/WebSocket/Sarvam testing. The earlier Day 2.2D `861 ms` Realtime result belongs to `a47d4ea`, not this revision.
+- **Remaining activation items (before enabling Private Mode in production):**
+  - Real multi-context Supabase + Email OTP + WebSocket QA on this exact SHA
+  - Apply `20261226000004_limit_family_table_grants.sql` on hosted DB and reconcile migration history
+  - Physical phone handset QA (mic + audio playback)
+  - Verify HTTP `207` partial storage-cleanup handling end to end
+
 ## Production verification · 25 December 2026 IST
 
 Antigravity's post-merge report confirms [the public demo](https://apna-home-radio.vercel.app) served `fb8209094d9dbb1c1e3333e3489d51c32dbf7912`. The prior healthy deployment remained available. This closes the alias check below. The following results are from the owner's report.

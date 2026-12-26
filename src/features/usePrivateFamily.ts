@@ -81,14 +81,6 @@ export function usePrivateFamily(options?: {
   onIncomingRef.current = options?.onIncomingNote;
   onSignOutRef.current = options?.onSignOutCleanup;
 
-  const persistSession = useCallback((next: PrivateSession | null) => {
-    setSession(next);
-    try {
-      if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
-      else localStorage.removeItem(SESSION_KEY);
-    } catch {}
-  }, []);
-
   const teardownRealtime = useCallback(() => {
     const client = getSupabaseBrowserClient();
     if (client && channelRef.current) {
@@ -97,6 +89,29 @@ export function usePrivateFamily(options?: {
     }
     setRealtimeStatus("idle");
   }, []);
+
+  const persistSession = useCallback((next: PrivateSession | null) => {
+    setSession((prev) => {
+      if ((prev?.userId ?? null) !== (next?.userId ?? null)) {
+        sessionEpochRef.current += 1;
+        teardownRealtime();
+        setFamily(null);
+        setMembers([]);
+        setNotes([]);
+        setSyncError(null);
+        if (prev && !next) {
+          onSignOutRef.current?.();
+        } else if (prev && next && prev.userId !== next.userId) {
+          onSignOutRef.current?.();
+        }
+      }
+      return next;
+    });
+    try {
+      if (next) localStorage.setItem(SESSION_KEY, JSON.stringify(next));
+      else localStorage.removeItem(SESSION_KEY);
+    } catch {}
+  }, [teardownRealtime]);
 
   // Coordinated refresh: concurrent 401s share a single refresh-token rotation call.
   const refreshSession = useCallback(
@@ -163,10 +178,22 @@ export function usePrivateFamily(options?: {
   );
 
   const signOut = useCallback(async () => {
-    // Bump epoch immediately so no in-flight response from the previous account can repopulate state.
+    // Bump epoch and clear ALL local private UI/session state synchronously
+    // BEFORE waiting for any remote logout network call.
     sessionEpochRef.current += 1;
     const activeToken = session?.accessToken;
     teardownRealtime();
+    try {
+      localStorage.removeItem(SESSION_KEY);
+    } catch {}
+    setSession(null);
+    setFamily(null);
+    setMembers([]);
+    setNotes([]);
+    setLoading(false);
+    setSyncError(null);
+    onSignOutRef.current?.();
+
     let remoteRevoked = false;
     if (activeToken) {
       try {
@@ -186,14 +213,8 @@ export function usePrivateFamily(options?: {
     if (client) {
       await client.auth.signOut().catch(() => {});
     }
-    persistSession(null);
-    setFamily(null);
-    setMembers([]);
-    setNotes([]);
-    setSyncError(null);
-    onSignOutRef.current?.();
     return { signedOut: true as const, remoteRevoked };
-  }, [session?.accessToken, persistSession, teardownRealtime]);
+  }, [session?.accessToken, teardownRealtime]);
 
   const refreshInbox = useCallback(
     async (overrideSession?: PrivateSession) => {
@@ -215,8 +236,18 @@ export function usePrivateFamily(options?: {
         if (famRes.ok) {
           const famData = (await famRes.json()) as { family: PrivateFamilyRow | null; members: PrivateMemberRow[] };
           if (epoch !== sessionEpochRef.current) return;
-          setFamily(famData.family);
-          setMembers(famData.members ?? []);
+          const nextMembers = famData.members ?? [];
+          const stillMember =
+            Boolean(famData.family) && nextMembers.some((m) => m.user_id === active.userId);
+          if (!stillMember) {
+            setFamily(null);
+            setMembers([]);
+            setNotes([]);
+            onSignOutRef.current?.();
+          } else {
+            setFamily(famData.family);
+            setMembers(nextMembers);
+          }
         }
         if (notesRes.ok) {
           const noteData = (await notesRes.json()) as { notes: PrivateNoteRow[] };
@@ -260,6 +291,8 @@ export function usePrivateFamily(options?: {
     const client = getSupabaseBrowserClient();
     if (!client) return;
 
+    const subscribeEpoch = sessionEpochRef.current;
+    const subscribedUserId = session.userId;
     client.realtime.setAuth(session.accessToken);
     const channel = client
       .channel(`apna-family-${family.id}`)
@@ -272,10 +305,11 @@ export function usePrivateFamily(options?: {
           filter: `family_id=eq.${family.id}`,
         },
         (payload) => {
+          if (subscribeEpoch !== sessionEpochRef.current) return;
           const newRow = payload.new as PrivateNoteRow | undefined;
           if (payload.eventType === "INSERT" && newRow?.id) {
             setNotes((prev) => (prev.some((n) => n.id === newRow.id) ? prev : [newRow, ...prev]));
-            if (newRow.sender_id !== session.userId) {
+            if (newRow.sender_id !== subscribedUserId) {
               onIncomingRef.current?.(newRow);
             }
           } else {
@@ -346,8 +380,15 @@ export function usePrivateFamily(options?: {
         form.append("file", params.blob, "note.webm");
       }
 
+      const epoch = sessionEpochRef.current;
       const res = await authFetch("/api/family/notes", { method: "POST", body: form });
+      if (epoch !== sessionEpochRef.current) {
+        return { ok: false as const, error: "Session changed. Please try again.", clientRequestId: reqId };
+      }
       const data = (await res.json()) as { note?: PrivateNoteRow; error?: string };
+      if (epoch !== sessionEpochRef.current) {
+        return { ok: false as const, error: "Session changed. Please try again.", clientRequestId: reqId };
+      }
       if (!res.ok || !data.note) {
         return { ok: false as const, error: data.error ?? "Couldn’t send. Try again.", clientRequestId: reqId };
       }
@@ -360,9 +401,11 @@ export function usePrivateFamily(options?: {
   const fetchSignedAudioUrl = useCallback(
     async (noteId: string): Promise<string | null> => {
       if (!session) return null;
+      const epoch = sessionEpochRef.current;
       const res = await authFetch(`/api/family/notes/${encodeURIComponent(noteId)}/audio`);
-      if (!res.ok) return null;
+      if (epoch !== sessionEpochRef.current || !res.ok) return null;
       const data = (await res.json()) as { signedUrl?: string };
+      if (epoch !== sessionEpochRef.current) return null;
       return data.signedUrl ?? null;
     },
     [session, authFetch]
@@ -371,10 +414,11 @@ export function usePrivateFamily(options?: {
   const markNoteRead = useCallback(
     async (noteId: string) => {
       if (!session) return;
+      const epoch = sessionEpochRef.current;
       const res = await authFetch(`/api/family/notes/${encodeURIComponent(noteId)}/read`, {
         method: "POST",
       });
-      if (res.ok) {
+      if (res.ok && epoch === sessionEpochRef.current) {
         setNotes((prev) =>
           prev.map((n) =>
             n.id === noteId ? { ...n, read_at: n.read_at ?? new Date().toISOString() } : n
@@ -388,16 +432,23 @@ export function usePrivateFamily(options?: {
   const withdrawNote = useCallback(
     async (noteId: string) => {
       if (!session) return { ok: false as const, withdrawn: false, storageCleaned: false };
+      const epoch = sessionEpochRef.current;
       const res = await authFetch("/api/family/notes", {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ noteId }),
       });
+      if (epoch !== sessionEpochRef.current) {
+        return { ok: false as const, withdrawn: false, storageCleaned: false, error: "Session changed." };
+      }
       const data = (await res.json()) as {
         withdrawn?: boolean;
         storageCleaned?: boolean;
         error?: string;
       };
+      if (epoch !== sessionEpochRef.current) {
+        return { ok: false as const, withdrawn: false, storageCleaned: false, error: "Session changed." };
+      }
       if (res.ok && data.withdrawn) {
         setNotes((prev) => prev.filter((n) => n.id !== noteId));
         return {

@@ -12,11 +12,14 @@ import {
 } from "lucide-react";
 import type {
   ActorId,
+  FamilyMember,
   FamilyNote,
   StoredEdition,
   SupportedLocale,
 } from "@/lib/contracts";
 import {
+  canReplyToPrivateNote,
+  isAuthorisedPrivateNote,
   otherPerson,
   resolvePrivateRecipientByUuid,
   reviewedEdition,
@@ -42,7 +45,10 @@ import { BrandLogo } from "@/components/BrandLogo";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { FamilySyncPanel } from "@/features/FamilySyncPanel";
 import { PrivateInboxSection } from "@/features/PrivateInboxSection";
-import { usePrivateFamily } from "@/features/usePrivateFamily";
+import {
+  usePrivateFamily,
+  type PrivateNoteRow,
+} from "@/features/usePrivateFamily";
 import { TransistorHero } from "@/components/TransistorHero";
 import { BottomNav, type NavTab } from "@/components/BottomNav";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -81,7 +87,7 @@ export function ApnaApp() {
   );
   const [draft, setDraft] = useState<DraftCapture | null>(null);
   const clips = useRef(new Map<string, string>());
-  const latestOriginalUrl = clips.current.get(edition.sourceIds[0]);
+  const [, setClipVersion] = useState(0);
   const retryRef = useRef<AbortController | null>(null);
   const [retrying, setRetrying] = useState(false);
   const sending = useRef(false);
@@ -91,11 +97,25 @@ export function ApnaApp() {
   const [replyParentNoteId, setReplyParentNoteId] = useState<string | null>(
     null
   );
+  const [selectedPrivateNote, setSelectedPrivateNote] = useState<PrivateNoteRow | null>(null);
+  const [selectedPrivateNoteId, setSelectedPrivateNoteId] = useState<string | null>(null);
+  const selectedPrivateNoteIdRef = useRef<string | null>(null);
+  selectedPrivateNoteIdRef.current = selectedPrivateNoteId;
+  const [replyTargetPrivate, setReplyTargetPrivate] = useState<{
+    parentNoteId: string;
+    recipientUserId: string;
+    recipientName: string;
+    recipientAvatar: ActorId;
+  } | null>(null);
+  const [privateAudioError, setPrivateAudioError] = useState<string | null>(null);
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
 
   // Stale-request & tab-local edition/audio cache guards
+  const sessionScopeEpochRef = useRef(0);
+  const pendingShareReqRef = useRef<{ signature: string; requestId: string } | null>(null);
+  const prevScopeKeyRef = useRef<string>("demo");
   const editionController = useRef<AbortController | null>(null);
   const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
   const narrationReqSeqRef = useRef(0);
@@ -176,13 +196,13 @@ export function ApnaApp() {
     return () => {
       retryRef.current?.abort();
       editionController.current?.abort();
-      for (const url of originals.values()) URL.revokeObjectURL(url);
+      for (const url of originals.values()) {
+        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+      }
       for (const url of cachedNarration.values()) URL.revokeObjectURL(url);
       cachedNarration.clear();
     };
   }, []);
-  const activeAudioUrl =
-    activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl;
 
   useEffect(() => {
     fetch("/api/health")
@@ -207,6 +227,45 @@ export function ApnaApp() {
     setIsPlaying(false);
   }, []);
 
+  const resetPrivateToDemo = useCallback(() => {
+    sessionScopeEpochRef.current += 1;
+    pendingShareReqRef.current = null;
+    editionController.current?.abort();
+    retryRef.current?.abort();
+    narrationReqSeqRef.current += 1;
+    autoplayRef.current = null;
+    editionCacheRef.current.clear();
+    pauseSharedAudio();
+    setIsGeneratingAudio(false);
+    setPendingLanguage(null);
+    setRetryLanguage(null);
+    setNarrationError(null);
+    setNarrationAudioUrl(null);
+    setActiveAudioSource("narration");
+    setCurrentTime(0);
+    setDuration(0);
+    setIsCompleted(false);
+    setMiniDismissed(true);
+    for (const url of clips.current.values()) {
+      if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+    }
+    clips.current.clear();
+    setClipVersion((v) => v + 1);
+    for (const url of narrationCacheRef.current.values()) {
+      URL.revokeObjectURL(url);
+    }
+    narrationCacheRef.current.clear();
+    setSelectedPrivateNote(null);
+    setSelectedPrivateNoteId(null);
+    setReplyTargetPrivate(null);
+    setPrivateAudioError(null);
+    setDraft(null);
+    setReplyParentNoteId(null);
+    setCallSheetTarget(null);
+    setEdition(createInitialSampleEdition());
+    setScreen("ghar");
+  }, [pauseSharedAudio]);
+
   const privateFamilyMembersRef = useRef<Array<{ user_id: string; display_name: string }>>([]);
   const privateFamily = usePrivateFamily({
     onIncomingNote: (note) => {
@@ -214,26 +273,7 @@ export function ApnaApp() {
       setToastMsg(`New update from ${sender?.display_name ?? "your family"}`);
       setAnnouncement(`New private update received from ${sender?.display_name ?? "your family"}.`);
     },
-    onSignOutCleanup: () => {
-      pendingShareReqRef.current = null;
-      editionController.current?.abort();
-      retryRef.current?.abort();
-      editionCacheRef.current.clear();
-      pauseSharedAudio();
-      setNarrationAudioUrl(null);
-      setActiveAudioSource("narration");
-      for (const url of clips.current.values()) {
-        if (url.startsWith("blob:")) URL.revokeObjectURL(url);
-      }
-      clips.current.clear();
-      for (const url of narrationCacheRef.current.values()) {
-        URL.revokeObjectURL(url);
-      }
-      narrationCacheRef.current.clear();
-      setDraft(null);
-      setReplyParentNoteId(null);
-      setScreen("ghar");
-    },
+    onSignOutCleanup: resetPrivateToDemo,
   });
   privateFamilyMembersRef.current = privateFamily.members;
 
@@ -290,6 +330,7 @@ export function ApnaApp() {
       }
 
       const reqId = ++narrationReqSeqRef.current;
+      const scopeEpoch = sessionScopeEpochRef.current;
       setIsGeneratingAudio(true);
       setNarrationError(null);
       setAnnouncement("Getting your family update ready.");
@@ -305,13 +346,13 @@ export function ApnaApp() {
             isMixedSource: Boolean(isMixedSource),
           }),
         });
-        if (reqId !== narrationReqSeqRef.current) return;
+        if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
         const payload = (await res.json()) as {
           audioBase64?: string;
           mimeType?: string;
           error?: string;
         };
-        if (reqId !== narrationReqSeqRef.current) return;
+        if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
         if (!res.ok || !payload.audioBase64) {
           setNarrationError(
             languageCode === "hi-IN"
@@ -342,20 +383,36 @@ export function ApnaApp() {
         setCurrentTime(0);
         setAnnouncement("Radio audio ready to play.");
       } catch {
-        if (reqId !== narrationReqSeqRef.current) return;
+        if (reqId !== narrationReqSeqRef.current || scopeEpoch !== sessionScopeEpochRef.current) return;
         setNarrationError(
           languageCode === "hi-IN"
             ? "ऑडियो तैयार नहीं हो पाया। फिर कोशिश करें या नीचे संदेश पढ़ें।"
             : "We couldn't prepare the audio. Try again or read the update below."
         );
       } finally {
-        if (reqId === narrationReqSeqRef.current) {
+        if (reqId === narrationReqSeqRef.current && scopeEpoch === sessionScopeEpochRef.current) {
           setIsGeneratingAudio(false);
         }
       }
     },
     []
   );
+
+  const isPrivateModeNow = Boolean(
+    privateFamily.enabled && privateFamily.family && privateFamily.session
+  );
+  const resolvedClipNoteId = isPrivateModeNow
+    ? (() => {
+        const candidate = selectedPrivateNoteId
+          ? (privateFamily.notes.find((n) => n.id === selectedPrivateNoteId) ??
+              (selectedPrivateNote?.id === selectedPrivateNoteId ? selectedPrivateNote : null))
+          : null;
+        return candidate?.audio_object_path ? candidate.id : undefined;
+      })()
+    : edition.sourceIds[0];
+  const latestOriginalUrl = resolvedClipNoteId ? clips.current.get(resolvedClipNoteId) : undefined;
+  const activeAudioUrl =
+    activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl;
 
   const toggleSharedPlay = useCallback(() => {
     if (pendingLanguage || isGeneratingAudio) return;
@@ -517,11 +574,121 @@ export function ApnaApp() {
     setActiveAudioSource("narration");
   };
 
+  const isPrivateMode = Boolean(
+    privateFamily.enabled && privateFamily.family && privateFamily.session
+  );
+
+  const scopeKey = isPrivateMode && privateFamily.session && privateFamily.family
+    ? `private:${privateFamily.session.userId}:${privateFamily.family.id}`
+    : "demo";
+
+  // Synchronously clear stale private UI whenever account/family scope changes.
+  useEffect(() => {
+    const prev = prevScopeKeyRef.current;
+    prevScopeKeyRef.current = scopeKey;
+    if (prev !== scopeKey) {
+      if (prev.startsWith("private:") && scopeKey === "demo") {
+        resetPrivateToDemo();
+      } else if (prev.startsWith("private:") && scopeKey.startsWith("private:")) {
+        sessionScopeEpochRef.current += 1;
+        pendingShareReqRef.current = null;
+        editionController.current?.abort();
+        retryRef.current?.abort();
+        narrationReqSeqRef.current += 1;
+        autoplayRef.current = null;
+        editionCacheRef.current.clear();
+        pauseSharedAudio();
+        setNarrationAudioUrl(null);
+        setActiveAudioSource("narration");
+        for (const url of clips.current.values()) {
+          if (url.startsWith("blob:")) URL.revokeObjectURL(url);
+        }
+        clips.current.clear();
+        setClipVersion((v) => v + 1);
+        for (const url of narrationCacheRef.current.values()) {
+          URL.revokeObjectURL(url);
+        }
+        narrationCacheRef.current.clear();
+        setSelectedPrivateNote(null);
+        setSelectedPrivateNoteId(null);
+        setReplyTargetPrivate(null);
+        setPrivateAudioError(null);
+        setDraft(null);
+        setReplyParentNoteId(null);
+        setScreen("ghar");
+      } else if (prev === "demo" && scopeKey.startsWith("private:")) {
+        sessionScopeEpochRef.current += 1;
+        editionController.current?.abort();
+        narrationReqSeqRef.current += 1;
+        autoplayRef.current = null;
+        pauseSharedAudio();
+        setNarrationAudioUrl(null);
+        setActiveAudioSource("narration");
+        setSelectedPrivateNote(null);
+        setSelectedPrivateNoteId(null);
+        setReplyTargetPrivate(null);
+        setPrivateAudioError(null);
+      }
+    }
+  }, [scopeKey, resetPrivateToDemo, pauseSharedAudio]);
+
+  const activePrivateMember = isPrivateMode ? privateFamily.currentMember : null;
+  const activeDisplayLocale: SupportedLocale = isPrivateMode
+    ? (activePrivateMember?.preferred_locale ?? "en-IN")
+    : currentMember.locale;
+  const activeDisplayName = isPrivateMode
+    ? (activePrivateMember?.display_name ?? "Family")
+    : currentMember.name;
+  const activeAvatarMember: FamilyMember = isPrivateMode
+    ? {
+        ...(SHARMA_MEMBERS[activePrivateMember?.avatar_key ?? "rohan"] ?? SHARMA_MEMBERS.rohan),
+        name: activeDisplayName,
+        hindiName: activeDisplayName,
+        role: activePrivateMember?.relationship ?? "Member",
+        locale: activeDisplayLocale,
+        simpleView: Boolean(activePrivateMember?.simple_view),
+      }
+    : currentMember;
+
+  const mapPrivateNote = useCallback(
+    (privNote: PrivateNoteRow): FamilyNote => {
+      const sender = privateFamily.members.find((m) => m.user_id === privNote.sender_id);
+      const recip = privateFamily.members.find((m) => m.user_id === privNote.recipient_id);
+      return {
+        id: privNote.id,
+        familyId: privNote.family_id,
+        authorId: sender?.avatar_key ?? "rohan",
+        authorName: sender?.display_name ?? "Family",
+        recipientId: recip?.avatar_key,
+        locale: privNote.source_locale,
+        transcript: privNote.transcript,
+        originalTranscript: privNote.original_transcript ?? undefined,
+        edited: privNote.edited,
+        durationSec: privNote.duration_sec,
+        createdAt: privNote.created_at,
+        parentNoteId: privNote.parent_note_id ?? undefined,
+        isSample: false,
+        source: privNote.source_type,
+        summaryLine:
+          privNote.transcript.length > 56
+            ? privNote.transcript.slice(0, 56).trim() + "…"
+            : privNote.transcript,
+        clientRequestId: privNote.client_request_id,
+      };
+    },
+    [privateFamily.members]
+  );
+
   const showEdition = async (source: FamilyNote, target: SupportedLocale) => {
     clearPlayer();
+    const scopeEpoch = sessionScopeEpochRef.current;
+    const isPrivateSource = source.familyId !== SANDBOX_FAMILY_ID;
     let selected: { key: string; request: { familyId: string; targetLanguage: SupportedLocale; notes: Array<{ id: string; authorId: ActorId; authorName: string; locale: SupportedLocale; transcript: string; createdAt: string }> } };
     try {
-      if (privateFamily.enabled && privateFamily.family && privateFamily.session && source.familyId !== SANDBOX_FAMILY_ID) {
+      if (isPrivateSource) {
+        if (!privateFamily.enabled || !privateFamily.family || !privateFamily.session) {
+          throw new Error("Note unavailable");
+        }
         selected = selectPrivateEdition(
           source,
           privateFamily.session.userId,
@@ -533,7 +700,14 @@ export function ApnaApp() {
       }
     } catch {
       setToastMsg(target === "hi-IN" ? "यह संदेश अभी उपलब्ध नहीं है।" : "This update is not available right now.");
-      setEdition(reviewedEdition(source));
+      if (isPrivateSource) {
+        // Never render reviewedEdition or cached fallback on private selection/access rejection.
+        setSelectedPrivateNote(null);
+        setSelectedPrivateNoteId(null);
+        setEdition(createInitialSampleEdition());
+      } else {
+        setEdition(reviewedEdition(source));
+      }
       return;
     }
     const { key, request } = selected;
@@ -556,47 +730,55 @@ export function ApnaApp() {
         import("@/lib/contracts"),
       ]);
       const next = StoredEditionSchema.parse(await res.json());
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || scopeEpoch !== sessionScopeEpochRef.current) return;
       if (!res.ok || next.familyId !== source.familyId || next.sourceIds.length !== 1 ||
           next.sourceIds[0] !== source.id || next.languageCode !== target) {
         throw new Error("Unmatched edition");
       }
       next.speakerId = source.authorId;
-      next.speaker = target === "hi-IN" ? SHARMA_MEMBERS[source.authorId].hindiName : source.authorName;
+      next.speaker = isPrivateSource
+        ? source.authorName
+        : (target === "hi-IN" ? SHARMA_MEMBERS[source.authorId].hindiName : source.authorName);
       editionCacheRef.current.set(key, next);
       setEdition(next);
       setAnnouncement(target === "hi-IN" ? "खबरें तैयार हैं।" : "Family radio ready.");
     } catch {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || scopeEpoch !== sessionScopeEpochRef.current) return;
       setRetryLanguage(target);
     } finally {
-      if (!controller.signal.aborted) setPendingLanguage(null);
+      if (!controller.signal.aborted && scopeEpoch === sessionScopeEpochRef.current) setPendingLanguage(null);
     }
   };
 
-  const isPrivateMode = Boolean(
-    privateFamily.enabled && privateFamily.family && privateFamily.session
-  );
-
-  const pendingShareReqRef = useRef<{ signature: string; requestId: string } | null>(null);
   const [isPrivateSending, setIsPrivateSending] = useState(false);
 
   const handleSharePrivate = async (editedTranscript: string, recipientUserId: string) => {
     if (!draft || sending.current || retryRef.current || !privateFamily.session || !privateFamily.family) return;
+    const lockedParentId = replyTargetPrivate?.parentNoteId ?? replyParentNoteId ?? undefined;
+    const lockedRecipientId = replyTargetPrivate?.recipientUserId ?? recipientUserId;
     const targetMember = resolvePrivateRecipientByUuid(
       privateFamily.members,
       privateFamily.session.userId,
-      recipientUserId
+      lockedRecipientId
     );
     if (!targetMember) {
       setToastMsg("Please choose a valid family member before sharing.");
       return;
     }
+    if (lockedParentId) {
+      const parentExists =
+        privateFamily.notes.some((n) => n.id === lockedParentId) ||
+        selectedPrivateNote?.id === lockedParentId;
+      if (!parentExists) {
+        setToastMsg("This update is no longer available to reply to.");
+        return;
+      }
+    }
 
     const signature = JSON.stringify([
       privateFamily.family.id,
       targetMember.user_id,
-      replyParentNoteId ?? null,
+      lockedParentId ?? null,
       draft.source,
       editedTranscript,
     ]);
@@ -609,6 +791,7 @@ export function ApnaApp() {
     sending.current = true;
     setIsPrivateSending(true);
     setToastMsg("Sending…");
+    const scopeEpoch = sessionScopeEpochRef.current;
     try {
       const resolvedLocale: SupportedLocale =
         /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
@@ -626,47 +809,44 @@ export function ApnaApp() {
         sourceLocale: resolvedLocale,
         sourceType: draft.source === "live-mic" ? "live-mic" : "typed",
         durationSec: draft.durationSec,
-        parentNoteId: replyParentNoteId ?? undefined,
+        parentNoteId: lockedParentId,
         blob: draft.blob ?? undefined,
         clientRequestId: requestId,
       });
 
+      if (scopeEpoch !== sessionScopeEpochRef.current) return;
       if (!res.ok) {
         setToastMsg(res.error ?? "Couldn’t send. Try again.");
         return;
       }
 
       pendingShareReqRef.current = null;
-      if (draft.audioUrl) clips.current.set(res.note.id, draft.audioUrl);
-      const savedNote: FamilyNote = {
-        id: res.note.id,
-        familyId: res.note.family_id,
-        authorId: privateFamily.currentMember?.avatar_key ?? "rohan",
-        authorName: privateFamily.currentMember?.display_name ?? "You",
-        recipientId: targetMember.avatar_key,
-        locale: res.note.source_locale,
-        transcript: res.note.transcript,
-        originalTranscript: res.note.original_transcript ?? undefined,
-        edited: res.note.edited,
-        durationSec: res.note.duration_sec,
-        createdAt: res.note.created_at,
-        parentNoteId: res.note.parent_note_id ?? undefined,
-        isSample: false,
-        source: res.note.source_type,
-        summaryLine: editedTranscript.length > 56 ? editedTranscript.slice(0, 56).trim() + "…" : editedTranscript,
-        clientRequestId: res.note.client_request_id,
-      };
+      if (draft.audioUrl && res.note.audio_object_path) {
+        clips.current.set(res.note.id, draft.audioUrl);
+        setClipVersion((v) => v + 1);
+      }
+      const savedNote = mapPrivateNote(res.note);
+      setSelectedPrivateNote(res.note);
+      setSelectedPrivateNoteId(res.note.id);
+      setPrivateAudioError(null);
       setDraft(null);
       setReplyParentNoteId(null);
+      setReplyTargetPrivate(null);
       setToastMsg(`Shared with ${targetMember.display_name}`);
       setAnnouncement(`Shared with ${targetMember.display_name}.`);
       navigateTo("radio", "forward");
-      void showEdition(savedNote, privateFamily.currentMember?.preferred_locale ?? currentMember.locale);
+      void showEdition(savedNote, activeDisplayLocale);
     } catch {
-      setToastMsg("Couldn’t send. Try again.");
+      if (scopeEpoch === sessionScopeEpochRef.current) {
+        setToastMsg("Couldn’t send. Try again.");
+      }
     } finally {
-      sending.current = false;
-      setIsPrivateSending(false);
+      if (scopeEpoch === sessionScopeEpochRef.current) {
+        sending.current = false;
+        setIsPrivateSending(false);
+      } else {
+        sending.current = false;
+      }
     }
   };
 
@@ -717,18 +897,139 @@ export function ApnaApp() {
   };
 
   const inbox = visibleNotes(notes, activeActor);
-  const latestNote = inbox.find(n => n.id === edition.sourceIds[0]);
-  const recipient = latestNote && otherPerson(latestNote, activeActor);
-  const contact = recipient && SHARMA_MEMBERS[recipient];
-  const replyParent = inbox.find(n => n.id === replyParentNoteId);
-  const incoming = latestNote && latestNote.authorId !== activeActor ? latestNote : inbox.find(n => n.authorId !== activeActor);
+  const demoLatestNote = inbox.find(n => n.id === edition.sourceIds[0]);
+
+  const activePrivateNote: PrivateNoteRow | null = (() => {
+    if (!isPrivateMode || !privateFamily.session || !privateFamily.family) return null;
+    const candidate = selectedPrivateNoteId
+      ? (privateFamily.notes.find((n) => n.id === selectedPrivateNoteId) ??
+          (selectedPrivateNote?.id === selectedPrivateNoteId ? selectedPrivateNote : null))
+      : null;
+    if (!candidate) return null;
+    if (
+      !isAuthorisedPrivateNote(
+        candidate,
+        privateFamily.session.userId,
+        privateFamily.family.id,
+        privateFamily.members
+      )
+    ) {
+      return null;
+    }
+    return candidate;
+  })();
+
+  const activePrivateMapped = activePrivateNote ? mapPrivateNote(activePrivateNote) : undefined;
+  const latestNote = isPrivateMode ? activePrivateMapped : demoLatestNote;
+
+  const recipient = !isPrivateMode && demoLatestNote ? otherPerson(demoLatestNote, activeActor) : undefined;
+  const demoContact = recipient && SHARMA_MEMBERS[recipient];
+  const privateCounterpartMember =
+    isPrivateMode && activePrivateNote && privateFamily.session
+      ? privateFamily.members.find(
+          (m) =>
+            m.user_id ===
+            (activePrivateNote.sender_id === privateFamily.session!.userId
+              ? activePrivateNote.recipient_id
+              : activePrivateNote.sender_id)
+        ) ?? null
+      : null;
+  const contactName = isPrivateMode
+    ? (privateCounterpartMember?.display_name ?? null)
+    : (demoContact?.name ?? null);
+  const contactAvatarMember = isPrivateMode
+    ? (privateCounterpartMember
+        ? {
+            ...(SHARMA_MEMBERS[privateCounterpartMember.avatar_key] ?? SHARMA_MEMBERS.rohan),
+            name: privateCounterpartMember.display_name,
+            hindiName: privateCounterpartMember.display_name,
+            role: privateCounterpartMember.relationship,
+          }
+        : null)
+    : (demoContact || null);
+
+  const replyParent = !isPrivateMode ? inbox.find(n => n.id === replyParentNoteId) : undefined;
+  const replyToMember: FamilyMember | undefined = isPrivateMode
+    ? (replyTargetPrivate
+        ? {
+            ...(SHARMA_MEMBERS[replyTargetPrivate.recipientAvatar] ?? SHARMA_MEMBERS.rohan),
+            name: replyTargetPrivate.recipientName,
+            hindiName: replyTargetPrivate.recipientName,
+          }
+        : undefined)
+    : (replyParent && SHARMA_MEMBERS[replyParent.authorId]);
+  const incoming = !isPrivateMode
+    ? (demoLatestNote && demoLatestNote.authorId !== activeActor ? demoLatestNote : inbox.find(n => n.authorId !== activeActor))
+    : undefined;
+
+  const loadPrivateSignedAudio = useCallback(
+    (noteId: string) => {
+      const epoch = sessionScopeEpochRef.current;
+      setPrivateAudioError(null);
+      void privateFamily.fetchSignedAudioUrl(noteId).then((url) => {
+        if (epoch !== sessionScopeEpochRef.current) return;
+        if (selectedPrivateNoteIdRef.current !== noteId) return;
+        if (url) {
+          clips.current.set(noteId, url);
+          setClipVersion((v) => v + 1);
+          setPrivateAudioError(null);
+        } else {
+          clips.current.delete(noteId);
+          setClipVersion((v) => v + 1);
+          setPrivateAudioError(
+            activeDisplayLocale === "hi-IN"
+              ? "असली रिकॉर्डिंग अभी लोड नहीं हो पाई।"
+              : "Couldn’t load the original recording right now."
+          );
+        }
+      });
+    },
+    [privateFamily, activeDisplayLocale]
+  );
 
   const openNote = (note: FamilyNote) => {
     navigateTo("radio", "forward");
-    void showEdition(note, currentMember.locale);
+    void showEdition(note, isPrivateMode ? activeDisplayLocale : currentMember.locale);
+  };
+
+  const openPrivateNote = (privNote: PrivateNoteRow) => {
+    if (!privateFamily.session || !privateFamily.family) return;
+    if (
+      !isAuthorisedPrivateNote(
+        privNote,
+        privateFamily.session.userId,
+        privateFamily.family.id,
+        privateFamily.members
+      )
+    ) {
+      setToastMsg("This update is not available.");
+      return;
+    }
+    const mapped = mapPrivateNote(privNote);
+    setSelectedPrivateNote(privNote);
+    setSelectedPrivateNoteId(privNote.id);
+    setPrivateAudioError(null);
+    if (privNote.recipient_id === privateFamily.session.userId && !privNote.read_at) {
+      void privateFamily.markNoteRead(privNote.id);
+    }
+    navigateTo("radio", "forward");
+    void showEdition(mapped, activeDisplayLocale);
+    if (privNote.audio_object_path) {
+      loadPrivateSignedAudio(privNote.id);
+    }
   };
 
   const openSelected = () => {
+    if (isPrivateMode) {
+      if (activePrivateNote) {
+        openPrivateNote(activePrivateNote);
+      } else {
+        setReplyParentNoteId(null);
+        setReplyTargetPrivate(null);
+        navigateTo("record", "forward");
+      }
+      return;
+    }
     if (latestNote && edition.noteTextFallback && !pendingLanguage && !retryLanguage && !activeAudioUrl) {
       openNote(latestNote);
     } else {
@@ -800,24 +1101,64 @@ export function ApnaApp() {
       ? screen
       : "ghar";
 
-  const editionSpeakerMember =
-    (edition.speakerId ? SHARMA_MEMBERS[edition.speakerId] : undefined) ??
-    Object.values(SHARMA_MEMBERS).find(
-      (m) =>
-        m.name.toLowerCase() === edition.speaker.toLowerCase() ||
-        m.hindiName === edition.speaker
-    ) ??
-    currentMember;
+  const editionSpeakerMember: FamilyMember = isPrivateMode
+    ? (() => {
+        const sender = activePrivateNote
+          ? privateFamily.members.find((m) => m.user_id === activePrivateNote.sender_id)
+          : null;
+        const base = SHARMA_MEMBERS[sender?.avatar_key ?? edition.speakerId ?? "rohan"] ?? SHARMA_MEMBERS.rohan;
+        const name = sender?.display_name ?? activePrivateMapped?.authorName ?? "Family";
+        return {
+          ...base,
+          name,
+          hindiName: name,
+          role: sender?.relationship ?? "Family",
+        };
+      })()
+    : ((edition.speakerId ? SHARMA_MEMBERS[edition.speakerId] : undefined) ??
+        Object.values(SHARMA_MEMBERS).find(
+          (m) =>
+            m.name.toLowerCase() === edition.speaker.toLowerCase() ||
+            m.hindiName === edition.speaker
+        ) ??
+        currentMember);
 
   const hasMatchingOriginalAudio = Boolean(latestNote && latestOriginalUrl);
-  const heroSubtitle = edition.headline || latestNote?.summaryLine || "";
+  const heroSubtitle = isPrivateMode
+    ? (activePrivateMapped?.summaryLine ?? "")
+    : (edition.headline || latestNote?.summaryLine || "");
 
-  const callStarter = resolveCallStarter({
-    note: latestNote,
-    edition,
-    viewerId: activeActor,
-    targetLanguage: currentMember.locale,
-  });
+  const canReplyToCurrent = isPrivateMode
+    ? Boolean(
+        privateFamily.session &&
+          privateFamily.family &&
+          canReplyToPrivateNote(
+            activePrivateNote,
+            privateFamily.session.userId,
+            privateFamily.family.id,
+            privateFamily.members
+          )
+      )
+    : Boolean(latestNote && latestNote.authorId !== activeActor);
+
+  const callStarter = isPrivateMode
+    ? resolveCallStarter({
+        note: activePrivateMapped,
+        edition:
+          activePrivateMapped && edition.sourceIds[0] === activePrivateMapped.id
+            ? edition
+            : activePrivateMapped
+              ? reviewedEdition(activePrivateMapped)
+              : createInitialSampleEdition(),
+        viewerId: activeAvatarMember.id,
+        targetLanguage: activeDisplayLocale,
+      })
+    : resolveCallStarter({
+        note: latestNote,
+        edition,
+        viewerId: activeActor,
+        targetLanguage: currentMember.locale,
+      });
 
   const dadiStarter = resolveCallStarter({
     note: incoming,
@@ -894,8 +1235,12 @@ export function ApnaApp() {
             aria-label="Open family settings"
             onClick={() => navigateTo("family", "tab")}
           >
-            <span className="apna-family-label">{SANDBOX_FAMILY_NAME} · Demo</span>
-            <FamilyAvatar member={currentMember} size={40} />
+            <span className="apna-family-label">
+              {isPrivateMode && privateFamily.family
+                ? privateFamily.family.name
+                : `${SANDBOX_FAMILY_NAME} · Demo`}
+            </span>
+            <FamilyAvatar member={activeAvatarMember} size={40} />
           </button>
         </header>
 
@@ -903,9 +1248,9 @@ export function ApnaApp() {
           <p className="apna-kicker">{!showSplash && formatDisplayDate()}</p>
           <h1 className="apna-heading">
             {!showSplash && getTimeAwareGreeting(
-              currentMember.name,
-              currentMember.hindiName,
-              currentMember.locale
+              activeAvatarMember.name,
+              activeAvatarMember.hindiName,
+              activeDisplayLocale
             )}
           </h1>
         </section>
@@ -916,7 +1261,9 @@ export function ApnaApp() {
         >
           <div className="apna-hero-glow" aria-hidden="true" />
           <div className="apna-hero-copy">
-            <p className="apna-hero-kicker">Family Radio</p>
+            <p className="apna-hero-kicker">
+              {isPrivateMode && privateFamily.family ? privateFamily.family.name : "Family Radio"}
+            </p>
             <h2 className="apna-hero-title">
               Ghar ki
               <br />
@@ -933,7 +1280,9 @@ export function ApnaApp() {
             aria-label={
               isPlaying
                 ? "Family radio is playing, tap to expand player"
-                : `Listen to Family Radio, ${activeDurationLabel}`
+                : isPrivateMode && !activePrivateNote
+                  ? "Record your first private family update"
+                  : `Listen to Family Radio, ${activeDurationLabel}`
             }
             onClick={openSelected}
           >
@@ -946,6 +1295,11 @@ export function ApnaApp() {
                 </span>
                 <span>Playing…</span>
               </>
+            ) : isPrivateMode && !activePrivateNote ? (
+              <>
+                <Mic size={16} />
+                <span>{activeDisplayLocale === "hi-IN" ? "संदेश रिकॉर्ड करें" : "Record update"}</span>
+              </>
             ) : (
               <>
                 <Play size={16} fill="currentColor" />
@@ -957,6 +1311,7 @@ export function ApnaApp() {
           <TransistorHero className="apna-hero-art" isPlaying={isPlaying} />
         </section>
 
+        {!isPrivateMode && (
         <section>
           <div className="apna-section-head">
             <h2 className="apna-section-title">Adhuri baat</h2>
@@ -975,9 +1330,9 @@ export function ApnaApp() {
               className="apna-person-row"
               onClick={() => navigateTo("calls", "forward")}
             >
-              {contact && <FamilyAvatar member={contact} size={50} />}
+              {contactAvatarMember && <FamilyAvatar member={contactAvatarMember} size={50} />}
               <div className="apna-person-body">
-                <p className="apna-person-name">{contact?.name ?? "Family"}</p>
+                <p className="apna-person-name">{contactName ?? "Family"}</p>
                 <p className="apna-person-text">
                   {callStarter.question ??
                     (callStarter.isStale
@@ -989,6 +1344,7 @@ export function ApnaApp() {
             </button>
           </div>
         </section>
+        )}
 
         {isPrivateMode && privateFamily.family && privateFamily.session ? (
           <PrivateInboxSection
@@ -1000,44 +1356,27 @@ export function ApnaApp() {
             syncError={privateFamily.syncError}
             realtimeStatus={privateFamily.realtimeStatus}
             onRefresh={() => void privateFamily.refreshInbox()}
-            onOpenNote={(privNote) => {
-              const sender = privateFamily.members.find((m) => m.user_id === privNote.sender_id);
-              const mapped: FamilyNote = {
-                id: privNote.id,
-                familyId: privNote.family_id,
-                authorId: sender?.avatar_key ?? "rohan",
-                authorName: sender?.display_name ?? "Family",
-                locale: privNote.source_locale,
-                transcript: privNote.transcript,
-                originalTranscript: privNote.original_transcript ?? undefined,
-                edited: privNote.edited,
-                durationSec: privNote.duration_sec,
-                createdAt: privNote.created_at,
-                isSample: false,
-                source: privNote.source_type,
-              };
-              if (privNote.recipient_id === privateFamily.session?.userId && !privNote.read_at) {
-                void privateFamily.markNoteRead(privNote.id);
-              }
-              if (privNote.audio_object_path) {
-                void privateFamily.fetchSignedAudioUrl(privNote.id).then((url) => {
-                  if (url) {
-                    clips.current.set(privNote.id, url);
-                  }
-                  openNote(mapped);
-                });
-              } else {
-                openNote(mapped);
-              }
-            }}
+            onOpenNote={openPrivateNote}
             onWithdrawNote={(noteId) => {
               void privateFamily.withdrawNote(noteId).then((r) => {
-                if (r.ok) setToastMsg("Shared update withdrawn");
-                else setToastMsg(r.error ?? "Couldn’t withdraw update. Try again.");
+                if (r.ok) {
+                  if (selectedPrivateNoteIdRef.current === noteId) {
+                    clearPlayer();
+                    setSelectedPrivateNote(null);
+                    setSelectedPrivateNoteId(null);
+                    setReplyTargetPrivate(null);
+                    setReplyParentNoteId(null);
+                    setPrivateAudioError(null);
+                  }
+                  setToastMsg("Shared update withdrawn");
+                } else {
+                  setToastMsg(r.error ?? "Couldn’t withdraw update. Try again.");
+                }
               });
             }}
             onRecord={() => {
               setReplyParentNoteId(null);
+              setReplyTargetPrivate(null);
               navigateTo("record", "forward");
             }}
           />
@@ -1208,7 +1547,9 @@ export function ApnaApp() {
     >
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
-        <span className="apna-sandbox-note">{SANDBOX_FAMILY_NAME}</span>
+        <span className="apna-sandbox-note">
+          {isPrivateMode && privateFamily.family ? privateFamily.family.name : SANDBOX_FAMILY_NAME}
+        </span>
       </header>
 
       <h1 className="apna-heading">Yaadein</h1>
@@ -1227,7 +1568,11 @@ export function ApnaApp() {
           type="button"
           className="apna-btn-primary"
           style={{ marginTop: "8px", maxWidth: "240px" }}
-          onClick={() => { setReplyParentNoteId(null); navigateTo("record", "forward"); }}
+          onClick={() => {
+            setReplyParentNoteId(null);
+            setReplyTargetPrivate(null);
+            navigateTo("record", "forward");
+          }}
         >
           <Mic size={18} />
           Record a story
@@ -1242,7 +1587,9 @@ export function ApnaApp() {
     >
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
-        <span className="apna-sandbox-note">{SANDBOX_FAMILY_NAME}</span>
+        <span className="apna-sandbox-note">
+          {isPrivateMode && privateFamily.family ? privateFamily.family.name : SANDBOX_FAMILY_NAME}
+        </span>
       </header>
 
       <h1 className="apna-heading">Adhuri baat</h1>
@@ -1251,26 +1598,28 @@ export function ApnaApp() {
         className="apna-empty-card"
         style={{ justifyContent: "flex-start", paddingTop: "12px" }}
       >
-        {contact && <FamilyAvatar member={contact} size={74} />}
+        {contactAvatarMember && <FamilyAvatar member={contactAvatarMember} size={74} />}
         <p className="apna-kicker" style={{ marginTop: "4px" }}>
           {callStarter.heading}
         </p>
         <h2 className="apna-empty-title">
           {callStarter.question ??
             (callStarter.isStale
-              ? currentMember.locale === "hi-IN"
+              ? activeDisplayLocale === "hi-IN"
                 ? "इस संदेश के लिए रेडियो अपडेट खोलें।"
                 : "Open the latest edition to refresh this question."
-              : currentMember.locale === "hi-IN"
+              : activeDisplayLocale === "hi-IN"
                 ? "बस हाल-चाल पूछने के लिए भी फ़ोन कर सकते हैं।"
                 : "Even a quick hello makes a good call.")}
         </h2>
         <p className="apna-empty-body">
-          {contact
+          {contactName
             ? callStarter.isStale
-              ? `From your previous update · Call preview for ${contact.name}`
-              : `From ${latestNote?.authorName}’s update · For your next real call with ${contact.name}`
-            : "Choose a note with a recipient first."}
+              ? `From your previous update · Call preview for ${contactName}`
+              : `From ${latestNote?.authorName}’s update · For your next real call with ${contactName}`
+            : isPrivateMode
+              ? "Open a private update to see who to call next."
+              : "Choose a note with a recipient first."}
         </p>
         <div
           style={{
@@ -1283,11 +1632,11 @@ export function ApnaApp() {
           <button
             type="button"
             className="apna-btn-primary"
-            disabled={!contact}
-            onClick={() => contact && setCallSheetTarget(contact.name)}
+            disabled={!contactName}
+            onClick={() => contactName && setCallSheetTarget(contactName)}
           >
             <Phone size={18} />
-            Call {contact?.name ?? "family"} (preview)
+            Call {contactName ?? "family"} (preview)
           </button>
           <button
             type="button"
@@ -1295,7 +1644,7 @@ export function ApnaApp() {
             onClick={openSelected}
           >
             <Play size={16} />
-            Listen to Family Radio
+            {isPrivateMode && !activePrivateNote ? "Record an update" : "Listen to Family Radio"}
           </button>
         </div>
       </div>
@@ -1306,50 +1655,85 @@ export function ApnaApp() {
     <div
       className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
     >
-      <header className="apna-header">
-        <BrandLogo variant="dark" height={28} />
-        <span className="apna-sandbox-note">Sample sandbox</span>
-      </header>
-      <h1 className="apna-heading">{SANDBOX_FAMILY_NAME}</h1>
-      <p className="apna-muted">
-        Switch between household views inside this sandbox to hear how APNA
-        feels for Rohan and for Dadi.
-      </p>
+      {isPrivateMode && privateFamily.family && privateFamily.session ? (
+        <>
+          <header className="apna-header">
+            <BrandLogo variant="dark" height={28} />
+            <span className="apna-sandbox-note">Private family</span>
+          </header>
+          <h1 className="apna-heading">{privateFamily.family.name}</h1>
+          <p className="apna-muted">
+            Signed in as {activeDisplayName}. Only members of this household can see shared updates.
+          </p>
+          <div className="apna-row-list">
+            {privateFamily.members.map((m) => {
+              const avatarBase = SHARMA_MEMBERS[m.avatar_key] ?? SHARMA_MEMBERS.rohan;
+              const isSelf = m.user_id === privateFamily.session?.userId;
+              return (
+                <div key={m.user_id} className="apna-person-row" style={{ cursor: "default" }}>
+                  <FamilyAvatar
+                    member={{ ...avatarBase, name: m.display_name, hindiName: m.display_name }}
+                    size={48}
+                  />
+                  <div className="apna-person-body">
+                    <p className="apna-person-name">
+                      {m.display_name} {isSelf ? "· You" : ""}
+                    </p>
+                    <p className="apna-person-text">{m.relationship}</p>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <>
+          <header className="apna-header">
+            <BrandLogo variant="dark" height={28} />
+            <span className="apna-sandbox-note">Sample sandbox</span>
+          </header>
+          <h1 className="apna-heading">{SANDBOX_FAMILY_NAME}</h1>
+          <p className="apna-muted">
+            Switch between household views inside this sandbox to hear how APNA
+            feels for Rohan and for Dadi.
+          </p>
 
-      <div className="apna-row-list">
-        {(["rohan", "dadi", "anjali", "papa"] as ActorId[]).map((id) => {
-          const m = SHARMA_MEMBERS[id];
-          const isCurrent = id === activeActor;
-          return (
-            <button
-              key={id}
-              type="button"
-              className="apna-person-row"
-              onClick={() => {
-                changeActor(id);
-              }}
-            >
-              <FamilyAvatar member={m} size={48} />
-              <div className="apna-person-body">
-                <p className="apna-person-name">
-                  {m.name} {isCurrent ? "· Active" : ""}
-                </p>
-                <p className="apna-person-text">{m.role}</p>
-              </div>
-              <ChevronRight size={18} className="apna-chevron" />
-            </button>
-          );
-        })}
-      </div>
+          <div className="apna-row-list">
+            {(["rohan", "dadi", "anjali", "papa"] as ActorId[]).map((id) => {
+              const m = SHARMA_MEMBERS[id];
+              const isCurrent = id === activeActor;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className="apna-person-row"
+                  onClick={() => {
+                    changeActor(id);
+                  }}
+                >
+                  <FamilyAvatar member={m} size={48} />
+                  <div className="apna-person-body">
+                    <p className="apna-person-name">
+                      {m.name} {isCurrent ? "· Active" : ""}
+                    </p>
+                    <p className="apna-person-text">{m.role}</p>
+                  </div>
+                  <ChevronRight size={18} className="apna-chevron" />
+                </button>
+              );
+            })}
+          </div>
 
-      <button
-        type="button"
-        className="apna-btn-secondary"
-        onClick={() => setResetSheetOpen(true)}
-      >
-        <RotateCcw size={16} />
-        Reset sample data
-      </button>
+          <button
+            type="button"
+            className="apna-btn-secondary"
+            onClick={() => setResetSheetOpen(true)}
+          >
+            <RotateCcw size={16} />
+            Reset sample data
+          </button>
+        </>
+      )}
 
       <FamilySyncPanel
         session={privateFamily.session}
@@ -1396,15 +1780,21 @@ export function ApnaApp() {
       {showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
       <div className="apna-desktop-layout">
-        <main className={activeActor === "dadi" && dadiLargeText ? "apna-shell apna-dadi-large" : "apna-shell"}>
+        <main
+          className={
+            (isPrivateMode ? activeAvatarMember.simpleView : activeActor === "dadi") && dadiLargeText
+              ? "apna-shell apna-dadi-large"
+              : "apna-shell"
+          }
+        >
           {screen === "ghar" && renderGhar()}
           {screen === "dadi-home" && renderDadiHome()}
           {screen === "record" && (
             <RecordView
-              replyTo={replyParent && SHARMA_MEMBERS[replyParent.authorId]}
-              member={currentMember}
+              replyTo={replyToMember}
+              member={activeAvatarMember}
               onBack={() =>
-                navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back")
+                navigateTo(!isPrivateMode && activeActor === "dadi" ? "dadi-home" : "ghar", "back")
               }
               onComplete={(captured) => {
                 setDraft(captured);
@@ -1416,9 +1806,10 @@ export function ApnaApp() {
           {screen === "review" && draft && (
             <ReviewView
               key={draft.audioUrl ?? draft.source}
-              member={currentMember}
+              member={activeAvatarMember}
               draft={draft}
-              replyTo={replyParent?.authorId}
+              replyTo={isPrivateMode ? undefined : replyParent?.authorId}
+              replyRecipientUserId={isPrivateMode ? replyTargetPrivate?.recipientUserId : undefined}
               retrying={retrying}
               isSending={isPrivateSending}
               privateRecipients={
@@ -1442,6 +1833,7 @@ export function ApnaApp() {
           {screen === "radio" && (
             <RadioView
               speakerMember={editionSpeakerMember}
+              speakerNameOverride={isPrivateMode ? editionSpeakerMember.name : undefined}
               edition={edition}
               activeSource={activeAudioSource}
               hasOriginalAudio={hasMatchingOriginalAudio}
@@ -1451,14 +1843,20 @@ export function ApnaApp() {
               currentTime={currentTime}
               duration={duration}
               narrationError={narrationError}
+              originalAudioError={isPrivateMode ? privateAudioError : null}
+              onRetryOriginalAudio={
+                isPrivateMode && activePrivateNote?.audio_object_path
+                  ? () => loadPrivateSignedAudio(activePrivateNote.id)
+                  : undefined
+              }
               isGeneratingAudio={isGeneratingAudio}
               onBack={() =>
-                navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "back")
+                navigateTo(!isPrivateMode && activeActor === "dadi" ? "dadi-home" : "ghar", "back")
               }
               pendingLanguage={pendingLanguage}
               retryLanguage={retryLanguage}
-              sample={Boolean(latestNote?.isSample)}
-              canReply={Boolean(latestNote && latestNote.authorId !== activeActor)}
+              sample={!isPrivateMode && Boolean(latestNote?.isSample)}
+              canReply={canReplyToCurrent}
               onSwitchLanguage={(lang) => latestNote && void showEdition(latestNote, lang)}
               onToggleSource={() => {
                 narrationReqSeqRef.current += 1;
@@ -1476,6 +1874,22 @@ export function ApnaApp() {
               onSeek={handleSeek}
               onReplay={handleReplay}
               onReply={() => {
+                if (isPrivateMode) {
+                  if (!activePrivateNote || !canReplyToCurrent) return;
+                  const sender = privateFamily.members.find(
+                    (m) => m.user_id === activePrivateNote.sender_id
+                  );
+                  if (!sender) return;
+                  setReplyTargetPrivate({
+                    parentNoteId: activePrivateNote.id,
+                    recipientUserId: sender.user_id,
+                    recipientName: sender.display_name,
+                    recipientAvatar: sender.avatar_key,
+                  });
+                  setReplyParentNoteId(activePrivateNote.id);
+                  navigateTo("record", "forward");
+                  return;
+                }
                 if (!latestNote || latestNote.authorId === activeActor) return;
                 setReplyParentNoteId(latestNote.id);
                 navigateTo("record", "forward");
@@ -1493,8 +1907,8 @@ export function ApnaApp() {
               subtitle={
                 activeAudioSource === "original"
                   ? edition.languageCode === "hi-IN"
-                    ? `${editionSpeakerMember.hindiName} की असली रिकॉर्डिंग`
-                    : `${edition.speaker}’s original recording`
+                    ? `${isPrivateMode ? editionSpeakerMember.name : editionSpeakerMember.hindiName} की असली रिकॉर्डिंग`
+                    : `${isPrivateMode ? editionSpeakerMember.name : edition.speaker}’s original recording`
                   : edition.languageCode === "hi-IN"
                     ? "फ़ैमिली रेडियो · AI आवाज़"
                     : "Family Radio · AI narration"
@@ -1517,6 +1931,7 @@ export function ApnaApp() {
               onNavigate={handleNav}
               onRecord={() => {
                 setReplyParentNoteId(null);
+                setReplyTargetPrivate(null);
                 navigateTo("record", "forward");
               }}
             />
@@ -1524,7 +1939,15 @@ export function ApnaApp() {
         </main>
 
         {/* Quiet desktop companion rail (visible >= 960px) */}
-        <aside inert={screen === "record" || screen === "review"} className="apna-desktop-rail" aria-label="Sharma family overview">
+        <aside
+          inert={screen === "record" || screen === "review"}
+          className="apna-desktop-rail"
+          aria-label={
+            isPrivateMode && privateFamily.family
+              ? `${privateFamily.family.name} overview`
+              : "Sharma family overview"
+          }
+        >
           {latestNote && (
             <div className="apna-rail-card">
               <div
@@ -1538,7 +1961,9 @@ export function ApnaApp() {
                 <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
                   <FamilyAvatar
                     member={
-                      SHARMA_MEMBERS[latestNote.authorId] ?? SHARMA_MEMBERS.rohan
+                      isPrivateMode
+                        ? editionSpeakerMember
+                        : (SHARMA_MEMBERS[latestNote.authorId] ?? SHARMA_MEMBERS.rohan)
                     }
                     size={36}
                   />
@@ -1566,39 +1991,71 @@ export function ApnaApp() {
             </div>
           )}
 
-          <div className="apna-rail-card">
-            <h2 className="apna-rail-title">{SANDBOX_FAMILY_NAME}</h2>
-            <div className="apna-row-list">
-              {(["rohan", "dadi", "anjali", "papa"] as ActorId[]).map((id) => {
-                const m = SHARMA_MEMBERS[id];
-                const isCurrent = id === activeActor;
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className="apna-person-row"
-                    style={{ minHeight: "56px", padding: "8px 6px" }}
-                    onClick={() => {
-                      changeActor(id);
-                    }}
-                  >
-                    <FamilyAvatar member={m} size={38} />
-                    <div className="apna-person-body">
-                      <p
-                        className="apna-person-name"
-                        style={{ fontSize: "14.5px" }}
-                      >
-                        {m.name} {isCurrent ? "· Active" : ""}
-                      </p>
-                      <p className="apna-person-text" style={{ fontSize: "12.5px" }}>
-                        {m.role}
-                      </p>
+          {isPrivateMode && privateFamily.family && privateFamily.session ? (
+            <div className="apna-rail-card">
+              <h2 className="apna-rail-title">{privateFamily.family.name}</h2>
+              <div className="apna-row-list">
+                {privateFamily.members.map((m) => {
+                  const avatarBase = SHARMA_MEMBERS[m.avatar_key] ?? SHARMA_MEMBERS.rohan;
+                  const isSelf = m.user_id === privateFamily.session?.userId;
+                  return (
+                    <div
+                      key={m.user_id}
+                      className="apna-person-row"
+                      style={{ minHeight: "56px", padding: "8px 6px", cursor: "default" }}
+                    >
+                      <FamilyAvatar
+                        member={{ ...avatarBase, name: m.display_name, hindiName: m.display_name }}
+                        size={38}
+                      />
+                      <div className="apna-person-body">
+                        <p className="apna-person-name" style={{ fontSize: "14.5px" }}>
+                          {m.display_name} {isSelf ? "· You" : ""}
+                        </p>
+                        <p className="apna-person-text" style={{ fontSize: "12.5px" }}>
+                          {m.relationship}
+                        </p>
+                      </div>
                     </div>
-                  </button>
-                );
-              })}
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="apna-rail-card">
+              <h2 className="apna-rail-title">{SANDBOX_FAMILY_NAME}</h2>
+              <div className="apna-row-list">
+                {(["rohan", "dadi", "anjali", "papa"] as ActorId[]).map((id) => {
+                  const m = SHARMA_MEMBERS[id];
+                  const isCurrent = id === activeActor;
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      className="apna-person-row"
+                      style={{ minHeight: "56px", padding: "8px 6px" }}
+                      onClick={() => {
+                        changeActor(id);
+                      }}
+                    >
+                      <FamilyAvatar member={m} size={38} />
+                      <div className="apna-person-body">
+                        <p
+                          className="apna-person-name"
+                          style={{ fontSize: "14.5px" }}
+                        >
+                          {m.name} {isCurrent ? "· Active" : ""}
+                        </p>
+                        <p className="apna-person-text" style={{ fontSize: "12.5px" }}>
+                          {m.role}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
         </aside>
       </div>
 

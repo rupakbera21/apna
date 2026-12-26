@@ -13,11 +13,22 @@ import { recipientAfterRefinement, refinementDiff } from "@/lib/refinement";
 import { suggestedRecipient } from "@/lib/selection";
 import type { DraftCapture } from "./RecordView";
 
+export interface PrivateRecipientOption {
+  userId: string;
+  displayName: string;
+  relationship: string;
+}
+
 interface ReviewViewProps {
   member: FamilyMember;
   draft: DraftCapture;
   replyTo?: ActorId;
   retrying: boolean;
+  /** Present ONLY in authenticated private family mode. */
+  privateRecipients?: PrivateRecipientOption[];
+  replyRecipientUserId?: string;
+  isSending?: boolean;
+  onSharePrivate?: (editedTranscript: string, recipientUserId: string) => void;
   onBack: () => void;
   onRecordAgain: () => void;
   onRetryTranscribe: () => void;
@@ -29,18 +40,31 @@ export function ReviewView({
   draft,
   replyTo,
   retrying,
+  privateRecipients,
+  replyRecipientUserId,
+  isSending = false,
+  onSharePrivate,
   onBack,
   onRecordAgain,
   onRetryTranscribe,
   onShare,
 }: ReviewViewProps) {
+  const isPrivateMode = Boolean(privateRecipients);
   const hindi = member.locale === "hi-IN";
   const [edited, setEdited] = useState<string | null>(null);
   const text = edited ?? draft.transcript;
   const [choice, setChoice] = useState<ActorId | null | undefined>();
+  const [privateChoice, setPrivateChoice] = useState<string>("");
   // undefined allows the initial suggestion. null explicitly requires a choice.
-  const recipient = replyTo ?? (choice === undefined ? suggestedRecipient(text, member.id) : choice);
-  const locked = retrying;
+  const recipient = isPrivateMode
+    ? undefined
+    : (replyTo ?? (choice === undefined ? suggestedRecipient(text, member.id) : choice));
+  const selectedPrivateRecipient = isPrivateMode
+    ? privateRecipients?.find(
+        (m) => m.userId === (replyRecipientUserId ?? privateChoice)
+      ) ?? null
+    : null;
+  const locked = retrying || isSending;
   const [isPlaying, setIsPlaying] = useState(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const dictateAbortRef = useRef<AbortController | null>(null);
@@ -377,28 +401,52 @@ export function ReviewView({
         </div>
       )}
 
-      {!replyTo && (
-        <label className="apna-muted">
-          {hindi ? "किसे भेजें?" : "Who is this for?"}
-          {choice === null && (
-            <span role="alert" style={{ display: "block", color: "var(--record)" }}>
-              {hindi ? "भेजने से पहले सदस्य चुनें।" : "Please choose who should receive this update."}
-            </span>
-          )}
-          <select className="apna-textarea" style={{ minHeight: 46, marginTop: 6 }}
-            disabled={locked} value={recipient ?? ""}
-            onChange={e => {
-              const selected = e.target.value as ActorId;
-              setChoice(selected);
-              // Undo only the text, never a later manual recipient choice.
-              if (beforeRefine) setBeforeRefine({ ...beforeRefine, choice: selected });
-            }}>
-            <option disabled value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
-            {Object.values(SHARMA_MEMBERS).filter(m => m.id !== member.id).map(m =>
-              <option key={m.id} value={m.id}>{hindi ? m.hindiName : m.name}</option>
+      {isPrivateMode ? (
+        !replyRecipientUserId && (
+          <label className="apna-muted">
+            {hindi ? "किसे भेजें?" : "Who is this for?"}
+            <select
+              className="apna-textarea"
+              style={{ minHeight: 46, marginTop: 6 }}
+              disabled={locked}
+              value={privateChoice}
+              onChange={(e) => setPrivateChoice(e.target.value)}
+            >
+              <option disabled value="">
+                {hindi ? "सदस्य चुनें" : "Choose a family member"}
+              </option>
+              {(privateRecipients ?? []).map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.displayName} ({m.relationship})
+                </option>
+              ))}
+            </select>
+          </label>
+        )
+      ) : (
+        !replyTo && (
+          <label className="apna-muted">
+            {hindi ? "किसे भेजें?" : "Who is this for?"}
+            {choice === null && (
+              <span role="alert" style={{ display: "block", color: "var(--record)" }}>
+                {hindi ? "भेजने से पहले सदस्य चुनें।" : "Please choose who should receive this update."}
+              </span>
             )}
-          </select>
-        </label>
+            <select className="apna-textarea" style={{ minHeight: 46, marginTop: 6 }}
+              disabled={locked} value={recipient ?? ""}
+              onChange={e => {
+                const selected = e.target.value as ActorId;
+                setChoice(selected);
+                // Undo only the text, never a later manual recipient choice.
+                if (beforeRefine) setBeforeRefine({ ...beforeRefine, choice: selected });
+              }}>
+              <option disabled value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
+              {Object.values(SHARMA_MEMBERS).filter(m => m.id !== member.id).map(m =>
+                <option key={m.id} value={m.id}>{hindi ? m.hindiName : m.name}</option>
+              )}
+            </select>
+          </label>
+        )
       )}
 
       <div
@@ -412,27 +460,54 @@ export function ReviewView({
       >
         <Users size={18} />
         <span>
-          {hindi
-            ? `डेमो · ${recipient ? SHARMA_MEMBERS[recipient].hindiName : "परिवार"} के लिए · सिर्फ़ इस टैब में। रीलोड पर मिटेगा।`
-            : `Demo · ${recipient ? "For " + SHARMA_MEMBERS[recipient].name : "This tab only"} · Cleared on reload`}
-          {draft.audioUrl && (hindi ? " मूल आवाज़ भी सुनाई देगी।" : " · Includes original audio")}
+          {isPrivateMode
+            ? hindi
+              ? `निजी परिवार · केवल ${selectedPrivateRecipient?.displayName ?? "चुने हुए सदस्य"} के लिए सुरक्षित${draft.audioUrl ? " · असली रिकॉर्डिंग शामिल" : ""}`
+              : `Private family · Saved for ${selectedPrivateRecipient?.displayName ?? "your recipient"} only${draft.audioUrl ? " · Includes original recording" : ""}`
+            : (
+              <>
+                {hindi
+                  ? `डेमो · ${recipient ? SHARMA_MEMBERS[recipient].hindiName : "परिवार"} के लिए · सिर्फ़ इस टैब में। रीलोड पर मिटेगा।`
+                  : `Demo · ${recipient ? "For " + SHARMA_MEMBERS[recipient].name : "This tab only"} · Cleared on reload`}
+                {draft.audioUrl && (hindi ? " मूल आवाज़ भी सुनाई देगी।" : " · Includes original audio")}
+              </>
+            )}
         </span>
       </div>
 
       {locked && (
         <div style={{ display: "flex", justifyContent: "center" }}>
-          <ProcessingWave label={hindi ? "कृपया रुकें…" : "Listening again…"} />
+          <ProcessingWave label={isSending ? (hindi ? "भेजा जा रहा है…" : "Sending…") : (hindi ? "कृपया रुकें…" : "Listening again…")} />
         </div>
       )}
 
       <button
         type="button"
         className="apna-btn-primary"
-        disabled={locked || !recipient || !text.trim() || text.trim().length > 2000}
-        onClick={() => recipient && onShare(text.trim(), recipient)}
+        disabled={
+          locked ||
+          !text.trim() ||
+          text.trim().length > 2000 ||
+          (isPrivateMode ? !selectedPrivateRecipient : !recipient)
+        }
+        onClick={() => {
+          if (isPrivateMode) {
+            if (selectedPrivateRecipient && onSharePrivate) {
+              onSharePrivate(text.trim(), selectedPrivateRecipient.userId);
+            }
+          } else if (recipient) {
+            onShare(text.trim(), recipient);
+          }
+        }}
       >
         <Send size={18} />
-        {hindi ? "सिर्फ़ जवाब भेजें" : "Share & open radio"}
+        {isSending
+          ? hindi
+            ? "भेजा जा रहा है…"
+            : "Sending…"
+          : hindi
+            ? "सिर्फ़ जवाब भेजें"
+            : "Share & open radio"}
       </button>
 
       <div style={{ textAlign: "center" }}>

@@ -45,7 +45,7 @@ export async function analyzePhotoWithGemma4(options: {
         max_tokens: 250,
       }),
     },
-    { timeoutMs: 28_000, maxRetries: 1 }
+    { timeoutMs: 28_000, maxRetries: 0 }
   );
 
   const data = (await res.json()) as {
@@ -56,6 +56,16 @@ export async function analyzePhotoWithGemma4(options: {
   };
 
   const firstChoice = data.choices?.[0];
+  if (firstChoice?.finish_reason === "length") {
+    throw new SarvamApiError({
+      message: isHindi
+        ? "तस्वीर का विवरण अधूरा रह गया। आप खुद लिख सकते हैं।"
+        : "The photo observation was truncated. You can describe it yourself.",
+      status: 502,
+      code: "INVALID_MODEL_OUTPUT",
+      retryable: false,
+    });
+  }
   const rawContent =
     typeof firstChoice?.message?.content === "string"
       ? firstChoice.message.content

@@ -103,9 +103,13 @@ export async function POST(request: Request) {
     });
     const res = NextResponse.json(result, { headers: PRIVATE_NO_STORE_HEADERS });
     if (isNew) {
+      const isHttps =
+        request.url.startsWith("https://") ||
+        request.headers.get("x-forwarded-proto") === "https";
       res.cookies.set(SCOPE_COOKIE, scopeId, {
         httpOnly: true,
         sameSite: "lax",
+        secure: isHttps,
         path: "/api/yaadein/document",
         maxAge: 3600,
       });

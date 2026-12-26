@@ -95,22 +95,32 @@ export function YaadeinView({
           )}
         </div>
 
-        <button
-          type="button"
-          className="apna-btn-primary"
-          style={{
-            width: "auto",
-            minHeight: "44px",
-            padding: "0 14px",
-            fontSize: "14px",
-            gap: "6px",
-          }}
-          onClick={() => setAddSheetOpen(true)}
-        >
-          <Plus size={17} />
-          <span>{hindi ? "याद जोड़ें" : "Add a memory"}</span>
-        </button>
+        {!isPrivateMode && (
+          <button
+            type="button"
+            className="apna-btn-primary"
+            style={{
+              width: "auto",
+              minHeight: "44px",
+              padding: "0 14px",
+              fontSize: "14px",
+              gap: "6px",
+            }}
+            onClick={() => setAddSheetOpen(true)}
+          >
+            <Plus size={17} />
+            <span>{hindi ? "याद जोड़ें" : "Add a memory"}</span>
+          </button>
+        )}
       </div>
+
+      {isPrivateMode && (
+        <div className="apna-callout" role="status" style={{ fontSize: "13.5px", lineHeight: 1.45 }}>
+          {hindi
+            ? "निजी परिवार के लिए स्थायी Yaadein संग्रह अभी इस सर्वर पर चालू नहीं है। आप 'घर' से सुरक्षित आवाज़ संदेश भेज सकते हैं।"
+            : "Private Yaadein storage isn’t enabled on this server yet. You can continue sending private voice updates from Ghar."}
+        </div>
+      )}
 
       {onThisDay && (
         <section
@@ -337,21 +347,23 @@ export function YaadeinView({
                 ? "कोई पुरानी तस्वीर, आवाज़ या हाथ से लिखा पन्ना सहेजें।"
                 : "Save a family photo, voice story, or handwritten page to keep it close."}
           </p>
-          <button
-            type="button"
-            className="apna-btn-primary"
-            style={{ marginTop: "8px", maxWidth: "240px" }}
-            onClick={() => (searchQuery.trim() ? setSearchQuery("") : setAddSheetOpen(true))}
-          >
-            {searchQuery.trim() ? (
-              hindi ? "खोज साफ़ करें" : "Clear search"
-            ) : (
-              <>
-                <Plus size={18} />
-                {hindi ? "याद जोड़ें" : "Add a memory"}
-              </>
-            )}
-          </button>
+          {!isPrivateMode && (
+            <button
+              type="button"
+              className="apna-btn-primary"
+              style={{ marginTop: "8px", maxWidth: "240px" }}
+              onClick={() => (searchQuery.trim() ? setSearchQuery("") : setAddSheetOpen(true))}
+            >
+              {searchQuery.trim() ? (
+                hindi ? "खोज साफ़ करें" : "Clear search"
+              ) : (
+                <>
+                  <Plus size={18} />
+                  {hindi ? "याद जोड़ें" : "Add a memory"}
+                </>
+              )}
+            </button>
+          )}
         </div>
       ) : (
         listItems.length > 0 && (

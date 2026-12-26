@@ -7,8 +7,11 @@ import {
   Check,
   FileText,
   Mic,
-  Save,
+  Pause,
+  Play,
   Sparkles,
+  Square,
+  Trash2,
   Upload,
   X,
   ZoomIn,
@@ -23,7 +26,9 @@ import type {
   PhotoAnalysisResponse,
   YaadeinMemory,
 } from "@/lib/yaadein-contracts";
+import { MAX_RECORDING_SECONDS, pickSupportedAudioMimeType } from "@/lib/audio";
 import { normalizeImageForUpload } from "@/lib/image-normalize";
+import { transcribeClip } from "@/lib/transcription";
 import { ProcessingWave } from "@/components/MotionPrimitives";
 
 interface YaadeinComposerProps {
@@ -55,18 +60,40 @@ export function YaadeinComposer({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
   const pollTimerRef = useRef<number | null>(null);
+  const uploadSeqRef = useRef(0);
   const opIdRef = useRef<string>(
     typeof crypto !== "undefined" && crypto.randomUUID
       ? crypto.randomUUID()
       : `mem-${Date.now()}`
   );
 
+  // Image state
   const [imageBlob, setImageBlob] = useState<Blob | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(preset?.imageUrl ?? null);
   const [imageMimeType, setImageMimeType] = useState<string>("image/jpeg");
   const [imageError, setImageError] = useState<string | null>(null);
+  const [normalizing, setNormalizing] = useState(false);
   const [zoomed, setZoomed] = useState(false);
+  const [pendingReplaceFile, setPendingReplaceFile] = useState<File | null>(null);
 
+  // Voice recording state (Voice story & Photo "Add your voice")
+  const [isRecording, setIsRecording] = useState(false);
+  const [isTranscribing, setIsTranscribing] = useState(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [recordElapsed, setRecordElapsed] = useState(0);
+  const [originalAudioUrl, setOriginalAudioUrl] = useState<string | null>(null);
+  const [originalAudioDurationSec, setOriginalAudioDurationSec] = useState(0);
+  const [isPreviewPlaying, setIsPreviewPlaying] = useState(false);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const recordChunksRef = useRef<Blob[]>([]);
+  const recordTimerRef = useRef<number | null>(null);
+  const recordStartMsRef = useRef(0);
+  const transcribeAbortRef = useRef<AbortController | null>(null);
+  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
+  const savedOwnedRef = useRef(false);
+
+  // Document / Photo analysis state
   const [pageLocale, setPageLocale] = useState<SupportedLocale>(preset?.locale ?? locale);
   const [provenance, setProvenance] = useState<MemoryProvenance>("manual");
   const [busy, setBusy] = useState(false);
@@ -76,6 +103,7 @@ export function YaadeinComposer({
   const [modelObservation, setModelObservation] = useState<string>("");
   const [originalText, setOriginalText] = useState<string>("");
 
+  // Story fields
   const [title, setTitle] = useState<string>(preset?.title ?? "");
   const [storyText, setStoryText] = useState<string>("");
   const [confirmedDate, setConfirmedDate] = useState<string>("");
@@ -85,64 +113,81 @@ export function YaadeinComposer({
   const [resurfaceEnabled, setResurfaceEnabled] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
 
+  const stopRecorderTracks = () => {
+    if (recordTimerRef.current !== null) {
+      window.clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((t) => t.stop());
+      mediaStreamRef.current = null;
+    }
+  };
+
   const cancelActiveWork = () => {
+    uploadSeqRef.current += 1;
     activeAbortRef.current?.abort();
     activeAbortRef.current = null;
+    transcribeAbortRef.current?.abort();
+    transcribeAbortRef.current = null;
     if (pollTimerRef.current !== null) {
       window.clearTimeout(pollTimerRef.current);
       pollTimerRef.current = null;
     }
     setBusy(false);
     setStatusText(null);
+    setIsTranscribing(false);
   };
 
   useEffect(() => {
     return () => {
       cancelActiveWork();
-      if (imagePreviewUrl && imagePreviewUrl.startsWith("blob:")) {
-        URL.revokeObjectURL(imagePreviewUrl);
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+      stopRecorderTracks();
+      if (!savedOwnedRef.current) {
+        if (imagePreviewUrl && imagePreviewUrl.startsWith("blob:")) {
+          URL.revokeObjectURL(imagePreviewUrl);
+        }
+        if (originalAudioUrl && originalAudioUrl.startsWith("blob:")) {
+          URL.revokeObjectURL(originalAudioUrl);
+        }
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Load preset image into a normalized blob on demand (never auto-calls Sarvam!)
-  const resolveUploadBlob = async (): Promise<{ blob: Blob; mime: string } | null> => {
-    if (imageBlob) return { blob: imageBlob, mime: imageMimeType };
-    if (!imagePreviewUrl) return null;
-    try {
-      const res = await fetch(imagePreviewUrl);
-      const raw = await res.blob();
-      const file = new File([raw], preset?.imageUrl?.split("/").pop() || "photo.jpg", {
-        type: raw.type || "image/jpeg",
-      });
-      const norm = await normalizeImageForUpload(file);
-      if (!norm.ok) {
-        setImageError(norm.error);
-        return null;
-      }
-      setImageBlob(norm.data.blob);
-      setImageMimeType(norm.data.mimeType);
-      return { blob: norm.data.blob, mime: norm.data.mimeType };
-    } catch {
-      setImageError(hindi ? "तस्वीर लोड नहीं हो पाई।" : "Could not load that image.");
-      return null;
-    }
-  };
+  const hasMeaningfulEdits = Boolean(
+    storyText.trim() || originalText.trim() || modelObservation.trim() || groundedQuestion.trim()
+  );
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-
+  const applyReplacementFile = async (file: File) => {
     cancelActiveWork();
+    const seq = uploadSeqRef.current;
+    setPendingReplaceFile(null);
     setImageError(null);
     setProviderError(null);
     setPartialWarning(null);
     setModelObservation("");
+    setOriginalText("");
+    setStoryText("");
+    setGroundedQuestion("");
     setTextChecked(false);
+    setProvenance("manual");
+    opIdRef.current =
+      typeof crypto !== "undefined" && crypto.randomUUID
+        ? crypto.randomUUID()
+        : `mem-${Date.now()}`;
 
+    setNormalizing(true);
     const norm = await normalizeImageForUpload(file);
+    if (seq !== uploadSeqRef.current) {
+      if (norm.ok) URL.revokeObjectURL(norm.data.previewUrl);
+      return;
+    }
+    setNormalizing(false);
+
     if (!norm.ok) {
       setImageError(norm.error);
       return;
@@ -153,7 +198,160 @@ export function YaadeinComposer({
     setImageBlob(norm.data.blob);
     setImagePreviewUrl(norm.data.previewUrl);
     setImageMimeType(norm.data.mimeType);
-    setProvenance("manual");
+  };
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    if (imagePreviewUrl && hasMeaningfulEdits) {
+      setPendingReplaceFile(file);
+      return;
+    }
+    await applyReplacementFile(file);
+  };
+
+  const startRecording = async () => {
+    setMicError(null);
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setMicError(
+        hindi
+          ? "इस ब्राउज़र में रिकॉर्डिंग उपलब्ध नहीं है। आप नीचे कहानी लिख सकते हैं।"
+          : "Recording isn’t supported in this browser. You can type your story below."
+      );
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const mimeType = pickSupportedAudioMimeType();
+      const recorder = mimeType
+        ? new MediaRecorder(stream, { mimeType })
+        : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      recordChunksRef.current = [];
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data.size > 0) recordChunksRef.current.push(ev.data);
+      };
+
+      recorder.onstop = () => {
+        const durSec = Math.max(
+          1,
+          Math.min(MAX_RECORDING_SECONDS, Math.round((Date.now() - recordStartMsRef.current) / 1000))
+        );
+        const finalMime = recorder.mimeType || mimeType || "audio/webm";
+        stopRecorderTracks();
+        setIsRecording(false);
+
+        const blob = new Blob(recordChunksRef.current, { type: finalMime });
+        if (blob.size === 0) {
+          setMicError(hindi ? "आवाज़ नहीं मिली। दोबारा कोशिश करें।" : "No audio was captured. Please try again.");
+          return;
+        }
+        if (originalAudioUrl && originalAudioUrl.startsWith("blob:")) {
+          URL.revokeObjectURL(originalAudioUrl);
+        }
+        const nextUrl = URL.createObjectURL(blob);
+        setOriginalAudioUrl(nextUrl);
+        setOriginalAudioDurationSec(durSec);
+
+        // Transcribe via existing Saaras v4 endpoint
+        transcribeAbortRef.current?.abort();
+        const controller = new AbortController();
+        transcribeAbortRef.current = controller;
+        setIsTranscribing(true);
+        void transcribeClip(blob, locale, controller.signal).then((result) => {
+          if (controller.signal.aborted) return;
+          transcribeAbortRef.current = null;
+          setIsTranscribing(false);
+          if (result.transcribeError) {
+            setMicError(result.transcribeError);
+          } else if (result.transcript) {
+            setOriginalText(result.originalTranscript || result.transcript);
+            setStoryText((prev) => (prev.trim() ? `${prev.trim()}\n${result.transcript}` : result.transcript));
+            setProvenance("live-provider");
+          }
+        });
+      };
+
+      recordStartMsRef.current = Date.now();
+      setRecordElapsed(0);
+      setIsRecording(true);
+      recorder.start(250);
+      recordTimerRef.current = window.setInterval(() => {
+        const sec = Math.floor((Date.now() - recordStartMsRef.current) / 1000);
+        setRecordElapsed(Math.min(MAX_RECORDING_SECONDS, sec));
+        if (sec >= MAX_RECORDING_SECONDS && recorder.state !== "inactive") {
+          recorder.stop();
+        }
+      }, 250);
+    } catch {
+      stopRecorderTracks();
+      setIsRecording(false);
+      setMicError(
+        hindi
+          ? "माइक की अनुमति नहीं मिली। आप नीचे कहानी लिख सकते हैं।"
+          : "Microphone permission was denied. You can still type your story below."
+      );
+    }
+  };
+
+  const stopRecording = () => {
+    const rec = mediaRecorderRef.current;
+    if (rec && rec.state !== "inactive") {
+      rec.stop();
+    }
+  };
+
+  const discardRecording = () => {
+    transcribeAbortRef.current?.abort();
+    setIsTranscribing(false);
+    setIsPreviewPlaying(false);
+    if (previewAudioRef.current) {
+      previewAudioRef.current.pause();
+    }
+    if (originalAudioUrl && originalAudioUrl.startsWith("blob:")) {
+      URL.revokeObjectURL(originalAudioUrl);
+    }
+    setOriginalAudioUrl(null);
+    setOriginalAudioDurationSec(0);
+  };
+
+  const resolveUploadBlob = async (): Promise<{ blob: Blob; mime: string } | null> => {
+    if (imageBlob) return { blob: imageBlob, mime: imageMimeType };
+    if (!imagePreviewUrl) return null;
+    const seq = uploadSeqRef.current;
+    try {
+      const res = await fetch(imagePreviewUrl);
+      const raw = await res.blob();
+      const file = new File([raw], preset?.imageUrl?.split("/").pop() || "photo.jpg", {
+        type: raw.type || "image/jpeg",
+      });
+      const norm = await normalizeImageForUpload(file);
+      if (seq !== uploadSeqRef.current) {
+        if (norm.ok) URL.revokeObjectURL(norm.data.previewUrl);
+        return null;
+      }
+      if (!norm.ok) {
+        setImageError(norm.error);
+        return null;
+      }
+      setImageBlob(norm.data.blob);
+      setImageMimeType(norm.data.mimeType);
+      return { blob: norm.data.blob, mime: norm.data.mimeType };
+    } catch {
+      if (seq === uploadSeqRef.current) {
+        setImageError(hindi ? "तस्वीर लोड नहीं हो पाई।" : "Could not load that image.");
+      }
+      return null;
+    }
   };
 
   const handleAnalysePhoto = async () => {
@@ -274,12 +472,8 @@ export function YaadeinComposer({
 
       setStatusText(
         attempt > 4
-          ? hindi
-            ? "अभी लिखावट पढ़ी जा रही है…"
-            : "Still reading the handwriting…"
-          : hindi
-            ? "पन्ना पढ़ा जा रहा है…"
-            : "Reading page…"
+          ? hindi ? "अभी लिखावट पढ़ी जा रही है…" : "Still reading the handwriting…"
+          : hindi ? "पन्ना पढ़ा जा रहा है…" : "Reading page…"
       );
       const delay = Math.min(3500, 1200 + attempt * 300);
       pollTimerRef.current = window.setTimeout(() => {
@@ -356,6 +550,11 @@ export function YaadeinComposer({
 
   const canSave =
     !isSaving &&
+    !normalizing &&
+    !busy &&
+    !isRecording &&
+    !isTranscribing &&
+    !pendingReplaceFile &&
     title.trim().length > 0 &&
     storyText.trim().length > 0 &&
     (kind !== "document" || textChecked);
@@ -363,6 +562,7 @@ export function YaadeinComposer({
   const handleSave = () => {
     if (!canSave) return;
     setIsSaving(true);
+    savedOwnedRef.current = true;
     const nowIso = new Date().toISOString();
     const memory: YaadeinMemory = {
       id: opIdRef.current,
@@ -375,7 +575,7 @@ export function YaadeinComposer({
       modelObservation: modelObservation || undefined,
       textChecked: kind === "document" ? textChecked : true,
       pageLocale,
-      locale,
+      locale: kind === "document" ? pageLocale : locale,
       confirmedDate: confirmedDate.trim() || null,
       confirmedPlace: confirmedPlace.trim() || undefined,
       storytellerId,
@@ -384,6 +584,8 @@ export function YaadeinComposer({
       recipientId: null,
       imageUrl: imagePreviewUrl ?? undefined,
       imageMimeType: imagePreviewUrl ? imageMimeType : undefined,
+      originalAudioUrl: originalAudioUrl ?? undefined,
+      originalAudioDurationSec: originalAudioUrl ? originalAudioDurationSec : undefined,
       groundedQuestion: groundedQuestion.trim() || undefined,
       resurfaceEnabled: Boolean(confirmedDate.trim()) && resurfaceEnabled,
       hiddenForDate: null,
@@ -420,6 +622,34 @@ export function YaadeinComposer({
         <h1 className="apna-subpage-title">{heading}</h1>
         <span aria-hidden="true" />
       </header>
+
+      {pendingReplaceFile && (
+        <div className="apna-callout" role="alert" style={{ display: "grid", gap: "10px" }}>
+          <strong style={{ fontSize: "14px" }}>
+            {hindi
+              ? "नई फ़ाइल चुनने पर पहले लिखा गया विवरण हट जाएगा।"
+              : "Replace this image and clear your current draft?"}
+          </strong>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="apna-btn-primary"
+              style={{ width: "auto", minHeight: "38px", padding: "0 12px", fontSize: "13px", background: "var(--record)" }}
+              onClick={() => void applyReplacementFile(pendingReplaceFile)}
+            >
+              {hindi ? "हाँ, बदलें" : "Replace & clear"}
+            </button>
+            <button
+              type="button"
+              className="apna-btn-secondary"
+              style={{ width: "auto", minHeight: "38px", padding: "0 12px", fontSize: "13px" }}
+              onClick={() => setPendingReplaceFile(null)}
+            >
+              {hindi ? "पुरानी रखें" : "Keep current"}
+            </button>
+          </div>
+        </div>
+      )}
 
       {(kind === "photo" || kind === "document") && (
         <div style={{ display: "grid", gap: "10px" }}>
@@ -489,6 +719,10 @@ export function YaadeinComposer({
             </button>
           )}
 
+          {normalizing && (
+            <ProcessingWave label={hindi ? "तस्वीर तैयार हो रही है…" : "Preparing image…"} />
+          )}
+
           {imageError && (
             <div className="apna-error-callout" role="alert">{imageError}</div>
           )}
@@ -505,7 +739,10 @@ export function YaadeinComposer({
                     type="button"
                     className={pageLocale === lang ? "apna-btn-primary" : "apna-btn-secondary"}
                     style={{ width: "auto", minHeight: "36px", padding: "0 12px", fontSize: "13px" }}
-                    onClick={() => setPageLocale(lang)}
+                    onClick={() => {
+                      setPageLocale(lang);
+                      setTextChecked(false);
+                    }}
                   >
                     {lang === "hi-IN" ? "हिन्दी" : "English"}
                   </button>
@@ -524,7 +761,7 @@ export function YaadeinComposer({
                 : "Analysing sends this image to Sarvam to describe only visible objects. No identity, age, or dates are inferred."}
           </div>
 
-          {imagePreviewUrl && !busy && (
+          {imagePreviewUrl && !busy && !normalizing && (
             <button
               type="button"
               className="apna-btn-secondary"
@@ -561,6 +798,95 @@ export function YaadeinComposer({
         </div>
       )}
 
+      {(kind === "voice" || kind === "photo") && (
+        <div className="apna-clip-card" style={{ display: "grid", gap: "10px" }}>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+            <div>
+              <p style={{ margin: 0, fontWeight: 600, fontSize: "14px" }}>
+                {kind === "voice"
+                  ? hindi ? "अपनी आवाज़ रिकॉर्ड करें" : "Record your voice story"
+                  : hindi ? "अपनी आवाज़ जोड़ें (वैकल्पिक)" : "Add your voice (optional)"}
+              </p>
+              <p className="apna-muted" style={{ margin: 0, fontSize: "12px" }}>
+                {isRecording
+                  ? `${hindi ? "रिकॉर्डिंग" : "Recording"} · 0:${String(recordElapsed).padStart(2, "0")} / 0:${String(MAX_RECORDING_SECONDS).padStart(2, "0")}`
+                  : hindi
+                    ? "रुकने पर आवाज़ लिखने के लिए Sarvam को भेजी जाएगी।"
+                    : "When stopped, audio is sent to Sarvam to transcribe."}
+              </p>
+            </div>
+
+            {!isRecording ? (
+              <button
+                type="button"
+                className={kind === "voice" ? "apna-btn-primary" : "apna-btn-secondary"}
+                style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "13.5px" }}
+                disabled={isTranscribing || busy}
+                onClick={() => void startRecording()}
+              >
+                <Mic size={16} />
+                <span>{originalAudioUrl ? (hindi ? "फिर रिकॉर्ड करें" : "Re-record") : (hindi ? "रिकॉर्ड करें" : "Record")}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="apna-btn-primary"
+                style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "13.5px", background: "var(--record)" }}
+                onClick={stopRecording}
+              >
+                <Square size={15} fill="currentColor" />
+                <span>{hindi ? "रोकें" : "Stop"}</span>
+              </button>
+            )}
+          </div>
+
+          {isTranscribing && (
+            <ProcessingWave label={hindi ? "आपकी आवाज़ लिखी जा रही है…" : "Transcribing your voice…"} />
+          )}
+
+          {originalAudioUrl && !isRecording && (
+            <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+              <audio
+                ref={previewAudioRef}
+                src={originalAudioUrl}
+                preload="metadata"
+                onPlay={() => setIsPreviewPlaying(true)}
+                onPause={() => setIsPreviewPlaying(false)}
+                onEnded={() => setIsPreviewPlaying(false)}
+              />
+              <button
+                type="button"
+                className="apna-btn-secondary"
+                style={{ width: "auto", minHeight: "38px", padding: "0 12px", fontSize: "13px" }}
+                onClick={() => {
+                  const el = previewAudioRef.current;
+                  if (!el) return;
+                  if (el.paused) void el.play().catch(() => {});
+                  else el.pause();
+                }}
+              >
+                {isPreviewPlaying ? <Pause size={15} /> : <Play size={15} fill="currentColor" />}
+                {isPreviewPlaying ? (hindi ? "रोकें" : "Pause") : (hindi ? "सुनें" : "Play clip")}
+              </button>
+              <button
+                type="button"
+                className="apna-btn-danger-link"
+                onClick={discardRecording}
+              >
+                <Trash2 size={14} />
+                {hindi ? "हटाएँ" : "Discard"}
+              </button>
+            </div>
+          )}
+
+          {micError && (
+            <div className="apna-error-callout" role="alert" style={{ fontSize: "13px" }}>
+              {micError}
+            </div>
+          )}
+        </div>
+      )}
+
       {modelObservation && (
         <div className="apna-callout" style={{ fontSize: "13.5px" }}>
           <strong style={{ display: "block", marginBottom: "2px" }}>
@@ -588,7 +914,7 @@ export function YaadeinComposer({
           ? hindi ? "आपको क्या याद है?" : "What do you remember?"
           : kind === "document"
             ? hindi ? "पढ़ा गया पाठ (मिलाकर ठीक करें)" : "Page text (check & edit)"
-            : hindi ? "अपनी कहानी लिखें" : "Your family story"}
+            : hindi ? "आपकी कहानी" : "Your family story"}
         <textarea
           className="apna-textarea"
           rows={kind === "document" ? 5 : 4}
@@ -601,7 +927,7 @@ export function YaadeinComposer({
           placeholder={
             kind === "document"
               ? hindi ? "हाथ से लिखा पाठ यहाँ लिखें या पढ़ें…" : "Read the page above or type the words here…"
-              : hindi ? "इस याद की कहानी अपने शब्दों में लिखें…" : "Write what makes this moment special…"
+              : hindi ? "इस याद की कहानी अपने शब्दों में लिखें…" : "Record above or write what makes this moment special…"
           }
         />
       </label>
@@ -685,17 +1011,17 @@ export function YaadeinComposer({
 
       <p className="apna-muted" style={{ fontSize: "12.5px", margin: 0 }}>
         {isPrivateMode
-          ? hindi ? "यह याद केवल आपके निजी परिवार में आपके लिए सहेजी जाएगी।" : "Saved privately for you in this household."
+          ? hindi ? "यह याद अभी निजी परिवार में सहेजने के लिए तैयार नहीं है।" : "Private Yaadein persistence is not enabled on this server yet."
           : hindi ? "डेमो · रीलोड तक सुरक्षित। कोई निजी डेटा सर्वर पर नहीं जाता।" : "Demo · Saved until refresh. Nothing is sent to a database."}
       </p>
 
       <button
         type="button"
         className="apna-btn-primary"
-        disabled={!canSave || busy}
+        disabled={!canSave}
         onClick={handleSave}
       >
-        {canSave ? <Check size={18} /> : kind === "voice" ? <Mic size={18} /> : <Save size={18} />}
+        <Check size={18} />
         <span>{hindi ? "यादों में सहेजें" : "Save to Yaadein"}</span>
       </button>
     </div>

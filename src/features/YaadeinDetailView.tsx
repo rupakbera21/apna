@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Calendar,
@@ -26,11 +26,12 @@ interface YaadeinDetailViewProps {
   isPlaying: boolean;
   isGeneratingAudio: boolean;
   narrationError: string | null;
-  hasActiveNarration: boolean;
+  activeAudioKey: string | null;
   activeSource: "narration" | "original";
   onBack: () => void;
-  onPlayNarration: (text: string, targetLang: SupportedLocale) => void;
-  onPlayOriginal: () => void;
+  onPlayNarration: (text: string, targetLang: SupportedLocale, assetKey: string) => void;
+  onPlayOriginal: (originalUrl: string, assetKey: string) => void;
+  onStopAudio: () => void;
   onTogglePause: () => void;
   onOpenCallPreview: (personName: string, question?: string) => void;
   onRemoveMemory: (memoryId: string) => void;
@@ -43,11 +44,12 @@ export function YaadeinDetailView({
   isPlaying,
   isGeneratingAudio,
   narrationError,
-  hasActiveNarration,
+  activeAudioKey,
   activeSource,
   onBack,
   onPlayNarration,
   onPlayOriginal,
+  onStopAudio,
   onTogglePause,
   onOpenCallPreview,
   onRemoveMemory,
@@ -55,8 +57,37 @@ export function YaadeinDetailView({
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
   const [showSecondaryPage, setShowSecondaryPage] = useState(false);
   const [removeOpen, setRemoveOpen] = useState(false);
+
+  const [translatedText, setTranslatedText] = useState<string | null>(null);
+  const [translationError, setTranslationError] = useState<string | null>(null);
+  const [translating, setTranslating] = useState(false);
+  const [showOriginalText, setShowOriginalText] = useState(false);
+  const translateAbortRef = useRef<AbortController | null>(null);
+  const translationCacheRef = useRef<Map<string, string>>(new Map());
+
   const hindi = viewLang === "hi-IN";
   const removable = canRemoveMemory(memory, viewerId);
+
+  const needsTranslation = viewLang !== memory.locale;
+  const currentTranslationCacheKey = `${memory.id}:${memory.approvedText.length}:${memory.locale}:${viewLang}`;
+  const narrationAssetKey = `yaadein:${memory.id}:narration:${viewLang}:${memory.approvedText.length}`;
+  const originalAssetKey = `yaadein:${memory.id}:original`;
+
+  const isThisNarrationActive =
+    activeSource === "narration" && activeAudioKey === narrationAssetKey;
+  const isThisOriginalActive =
+    activeSource === "original" && activeAudioKey === originalAssetKey;
+
+  useEffect(() => {
+    translateAbortRef.current?.abort();
+    setTranslatedText(null);
+    setTranslationError(null);
+    setShowOriginalText(false);
+    setTranslating(false);
+    return () => {
+      translateAbortRef.current?.abort();
+    };
+  }, [memory.id, viewLang]);
 
   const activeImage =
     showSecondaryPage && memory.secondaryImageUrl
@@ -70,6 +101,90 @@ export function YaadeinDetailView({
         ? hindi ? "समीक्षित AI सहायता" : "Reviewed live capture"
         : hindi ? "हाथ से लिखा गया" : "Manual entry";
 
+  // Never suggest calling the viewer themselves
+  const questionTargetName =
+    memory.storytellerId !== viewerId
+      ? memory.storytellerName
+      : memory.recipientId && memory.recipientId !== viewerId
+        ? memory.recipientName
+        : undefined;
+
+  const ensureTranslatedAndPlay = async () => {
+    if (isThisNarrationActive) {
+      onTogglePause();
+      return;
+    }
+
+    if (!needsTranslation) {
+      onPlayNarration(memory.approvedText, viewLang, narrationAssetKey);
+      return;
+    }
+
+    const cached = translationCacheRef.current.get(currentTranslationCacheKey);
+    if (cached) {
+      setTranslatedText(cached);
+      setTranslationError(null);
+      onPlayNarration(cached, viewLang, narrationAssetKey);
+      return;
+    }
+
+    translateAbortRef.current?.abort();
+    const controller = new AbortController();
+    translateAbortRef.current = controller;
+    setTranslating(true);
+    setTranslationError(null);
+
+    try {
+      const res = await fetch("/api/yaadein/translate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: controller.signal,
+        body: JSON.stringify({
+          text: memory.approvedText,
+          sourceLanguage: memory.locale,
+          targetLanguage: viewLang,
+        }),
+      });
+      const data = (await res.json()) as {
+        translatedText?: string;
+        error?: string;
+      };
+      if (controller.signal.aborted) return;
+
+      if (!res.ok || !data.translatedText) {
+        setTranslationError(
+          data.error ??
+            (hindi
+              ? "अनुवाद अभी तैयार नहीं हो पाया। नीचे मूल पाठ पढ़ें।"
+              : "Could not translate right now. Read the original text below.")
+        );
+        return;
+      }
+
+      translationCacheRef.current.set(currentTranslationCacheKey, data.translatedText);
+      setTranslatedText(data.translatedText);
+      onPlayNarration(data.translatedText, viewLang, narrationAssetKey);
+    } catch {
+      if (!controller.signal.aborted) {
+        setTranslationError(
+          hindi
+            ? "नेटवर्क समस्या है। अनुवाद नहीं हो पाया।"
+            : "Connection issue while translating. Please try again."
+        );
+      }
+    } finally {
+      if (translateAbortRef.current === controller) {
+        translateAbortRef.current = null;
+        setTranslating(false);
+      }
+    }
+  };
+
+  const displayedText =
+    needsTranslation && translatedText && !showOriginalText
+      ? translatedText
+      : memory.approvedText;
+
   return (
     <div className="apna-content no-nav apna-trans-forward" style={{ gap: "16px" }}>
       <header
@@ -80,7 +195,11 @@ export function YaadeinDetailView({
           type="button"
           className="apna-icon-btn"
           aria-label={hindi ? "वापस जाएँ" : "Back to Yaadein"}
-          onClick={onBack}
+          onClick={() => {
+            translateAbortRef.current?.abort();
+            onStopAudio();
+            onBack();
+          }}
         >
           <ArrowLeft size={22} />
         </button>
@@ -97,7 +216,11 @@ export function YaadeinDetailView({
             justifySelf: "end",
           }}
           aria-label={`Switch language to ${viewLang === "hi-IN" ? "English" : "हिन्दी"}`}
-          onClick={() => setViewLang((l) => (l === "hi-IN" ? "en-IN" : "hi-IN"))}
+          onClick={() => {
+            translateAbortRef.current?.abort();
+            onStopAudio();
+            setViewLang((l) => (l === "hi-IN" ? "en-IN" : "hi-IN"));
+          }}
         >
           <Languages size={16} />
           <span>{viewLang === "hi-IN" ? "English" : "हिन्दी"}</span>
@@ -159,8 +282,28 @@ export function YaadeinDetailView({
         </div>
       </div>
 
+      {needsTranslation && translatedText && (
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: "12.5px" }}>
+          <span className="apna-muted">
+            {showOriginalText
+              ? hindi ? "मूल पाठ दिख रहा है" : "Showing original text"
+              : hindi ? "अनुवादित पाठ · मूल सुरक्षित है" : "Translated text · original kept"}
+          </span>
+          <button
+            type="button"
+            className="apna-text-link"
+            style={{ fontSize: "12.5px", minHeight: "32px" }}
+            onClick={() => setShowOriginalText((v) => !v)}
+          >
+            {showOriginalText
+              ? hindi ? "अनुवाद देखें" : "Show translation"
+              : hindi ? "मूल पाठ देखें" : "Show original"}
+          </button>
+        </div>
+      )}
+
       <p
-        className={hindi ? "apna-hindi" : undefined}
+        className={hindi && (!needsTranslation || (translatedText && !showOriginalText)) ? "apna-hindi" : undefined}
         style={{
           margin: 0,
           whiteSpace: "pre-wrap",
@@ -169,25 +312,17 @@ export function YaadeinDetailView({
           color: "var(--ink)",
         }}
       >
-        {memory.approvedText}
+        {displayedText}
       </p>
 
       <div style={{ display: "grid", gap: "10px" }}>
         <button
           type="button"
           className="apna-btn-primary"
-          disabled={isGeneratingAudio}
-          onClick={() => {
-            if (isPlaying && activeSource === "narration") {
-              onTogglePause();
-            } else if (hasActiveNarration && activeSource === "narration") {
-              onTogglePause();
-            } else {
-              onPlayNarration(memory.approvedText, viewLang);
-            }
-          }}
+          disabled={isGeneratingAudio || translating}
+          onClick={() => void ensureTranslatedAndPlay()}
         >
-          {isPlaying && activeSource === "narration" ? (
+          {isPlaying && isThisNarrationActive ? (
             <>
               <Pause size={18} />
               {hindi ? "रोकें" : "Pause narration"}
@@ -200,37 +335,51 @@ export function YaadeinDetailView({
           )}
         </button>
 
-        {isGeneratingAudio && (
+        {(isGeneratingAudio || translating) && (
           <div style={{ display: "flex", justifyContent: "center" }}>
-            <ProcessingWave label={hindi ? "आवाज़ तैयार हो रही है…" : "Preparing narration…"} />
+            <ProcessingWave
+              label={
+                translating
+                  ? hindi ? "अनुवाद हो रहा है…" : "Translating…"
+                  : hindi ? "आवाज़ तैयार हो रही है…" : "Preparing narration…"
+              }
+            />
           </div>
         )}
 
-        {narrationError && (
-          <div className="apna-error-callout" role="alert">{narrationError}</div>
+        {(translationError || narrationError) && (
+          <div className="apna-error-callout" role="alert">
+            {translationError ?? narrationError}
+          </div>
         )}
 
         {memory.originalAudioUrl && (
           <button
             type="button"
             className="apna-btn-secondary"
-            onClick={onPlayOriginal}
+            onClick={() => {
+              if (isThisOriginalActive) {
+                onTogglePause();
+              } else {
+                onPlayOriginal(memory.originalAudioUrl!, originalAssetKey);
+              }
+            }}
           >
             <Ear size={18} />
-            {isPlaying && activeSource === "original"
+            {isPlaying && isThisOriginalActive
               ? hindi ? "असली आवाज़ रोकें" : "Pause original recording"
               : hindi ? `${memory.storytellerName} की असली रिकॉर्डिंग सुनें` : "Play original recording"}
           </button>
         )}
       </div>
 
-      {memory.groundedQuestion && (
+      {memory.groundedQuestion && questionTargetName && (
         <div
           className="apna-callout"
           style={{ display: "grid", gap: "10px" }}
         >
           <p className="apna-kicker" style={{ margin: 0 }}>
-            {hindi ? `अगली बार ${memory.storytellerName} से पूछें` : `Ask ${memory.storytellerName} next time`}
+            {hindi ? `अगली बार ${questionTargetName} से पूछें` : `Ask ${questionTargetName} next time`}
           </p>
           <p className="apna-hindi" style={{ margin: 0, fontSize: "17px", fontWeight: 600 }}>
             “{memory.groundedQuestion}”
@@ -239,7 +388,7 @@ export function YaadeinDetailView({
             type="button"
             className="apna-btn-secondary"
             style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px", justifySelf: "start" }}
-            onClick={() => onOpenCallPreview(memory.storytellerName, memory.groundedQuestion)}
+            onClick={() => onOpenCallPreview(questionTargetName, memory.groundedQuestion)}
           >
             <Phone size={16} />
             {hindi ? "फ़ोन प्रीव्यू" : "Call preview"}
@@ -275,6 +424,8 @@ export function YaadeinDetailView({
           style={{ background: "var(--record)" }}
           onClick={() => {
             setRemoveOpen(false);
+            translateAbortRef.current?.abort();
+            onStopAudio();
             onRemoveMemory(memory.id);
           }}
         >

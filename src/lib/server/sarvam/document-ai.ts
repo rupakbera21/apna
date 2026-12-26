@@ -17,13 +17,20 @@ interface JobHandlePayload {
 }
 
 function getHandleSecret(): string {
-  // Derive a dedicated HMAC key from SARVAM_API_KEY (server-only) or a fallback
-  // local secret so job handles remain verifiable across serverless requests
-  // without storing raw job IDs in client state or URLs.
+  // Derive a dedicated HMAC key from APNA_JOB_HANDLE_SECRET or SARVAM_API_KEY
+  // (server-only). Refuse a fixed fallback secret outside test environments.
   const seed =
     process.env.APNA_JOB_HANDLE_SECRET?.trim() ||
     process.env.SARVAM_API_KEY?.trim() ||
-    "apna-local-dev-handle-secret";
+    (process.env.NODE_ENV === "test" ? "apna-vitest-handle-secret" : "");
+  if (!seed) {
+    throw new SarvamApiError({
+      message: "Server handle secret is not configured.",
+      status: 503,
+      code: "CONFIG_MISSING",
+      retryable: false,
+    });
+  }
   return crypto.createHash("sha256").update(`apna-doc-ai-v1:${seed}`).digest("hex");
 }
 

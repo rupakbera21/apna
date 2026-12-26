@@ -62,6 +62,7 @@ import { YaadeinComposer } from "./YaadeinComposer";
 import { YaadeinDetailView } from "./YaadeinDetailView";
 import type { MemoryKind, YaadeinMemory } from "@/lib/yaadein-contracts";
 import { createSamplePickleMemory } from "@/lib/yaadein-selectors";
+import { chunkTextForNarration } from "@/lib/yaadein-selectors";
 
 type ActiveScreen =
   | "ghar"
@@ -127,6 +128,8 @@ export function ApnaApp() {
   const [narrationAudioUrl, setNarrationAudioUrl] = useState<string | null>(
     null
   );
+  const [overrideAudioUrl, setOverrideAudioUrl] = useState<string | null>(null);
+  const [activeAudioKey, setActiveAudioKey] = useState<string | null>(null);
 
   // Stale-request & tab-local edition/audio cache guards
   const sessionScopeEpochRef = useRef(0);
@@ -257,6 +260,8 @@ export function ApnaApp() {
     setRetryLanguage(null);
     setNarrationError(null);
     setNarrationAudioUrl(null);
+    setOverrideAudioUrl(null);
+    setActiveAudioKey(null);
     setActiveAudioSource("narration");
     setCurrentTime(0);
     setDuration(0);
@@ -324,11 +329,15 @@ export function ApnaApp() {
       deliveryTone?: DeliveryTone;
       isMixedSource?: boolean;
       sourceKey: string;
+      assetKey?: string;
     }) => {
-      const { text, languageCode, actorId, deliveryTone, isMixedSource, sourceKey } = options;
+      const { text, languageCode, actorId, deliveryTone, isMixedSource, sourceKey, assetKey } = options;
+      const targetKey = assetKey ?? sourceKey;
+      const chunks = chunkTextForNarration(text, 1200);
+      const firstChunkText = chunks[0] ?? text.slice(0, 1200);
       const cacheKey = [
         sourceKey,
-        text,
+        firstChunkText,
         languageCode,
         isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
         deliveryTone ?? "everyday",
@@ -338,6 +347,8 @@ export function ApnaApp() {
       const cachedUrl = narrationCacheRef.current.get(cacheKey);
       if (cachedUrl) {
         autoplayRef.current = cachedUrl;
+        setOverrideAudioUrl(null);
+        setActiveAudioKey(targetKey);
         setNarrationAudioUrl(cachedUrl);
         setActiveAudioSource("narration");
         setMiniDismissed(false);
@@ -350,6 +361,8 @@ export function ApnaApp() {
 
       const reqId = ++narrationReqSeqRef.current;
       const scopeEpoch = sessionScopeEpochRef.current;
+      setOverrideAudioUrl(null);
+      setActiveAudioKey(targetKey);
       setIsGeneratingAudio(true);
       setNarrationError(null);
       setAnnouncement("Getting your family update ready.");
@@ -358,7 +371,7 @@ export function ApnaApp() {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            text,
+            text: firstChunkText,
             languageCode,
             actorId: isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
             deliveryTone: deliveryTone ?? "everyday",
@@ -438,7 +451,8 @@ export function ApnaApp() {
     : edition.sourceIds[0];
   const latestOriginalUrl = resolvedClipNoteId ? clips.current.get(resolvedClipNoteId) : undefined;
   const activeAudioUrl =
-    activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl;
+    overrideAudioUrl ??
+    (activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl);
 
   const toggleSharedPlay = useCallback(() => {
     if (pendingLanguage || isGeneratingAudio) return;
@@ -597,6 +611,8 @@ export function ApnaApp() {
     setRetryLanguage(null);
     setNarrationError(null);
     setNarrationAudioUrl(null);
+    setOverrideAudioUrl(null);
+    setActiveAudioKey(null);
     setActiveAudioSource("narration");
   };
 
@@ -2050,12 +2066,19 @@ export function ApnaApp() {
                 navigateTo("yaadein", "back");
               }}
               onSave={(newMemory) => {
-                const saver = (prev: YaadeinMemory[]) =>
+                if (isPrivateMode) {
+                  setToastMsg(
+                    activeDisplayLocale === "hi-IN"
+                      ? "निजी Yaadein संग्रह अभी चालू नहीं है।"
+                      : "Private Yaadein storage isn’t enabled on this server yet."
+                  );
+                  return;
+                }
+                setDemoMemories((prev) =>
                   prev.some((m) => m.clientOpId && m.clientOpId === newMemory.clientOpId)
                     ? prev
-                    : [newMemory, ...prev];
-                if (isPrivateMode) setPrivateMemories(saver);
-                else setDemoMemories(saver);
+                    : [newMemory, ...prev]
+                );
                 setYaadeinPreset(undefined);
                 setSelectedMemoryId(newMemory.id);
                 setToastMsg(
@@ -2075,36 +2098,54 @@ export function ApnaApp() {
               isPlaying={isPlaying}
               isGeneratingAudio={isGeneratingAudio}
               narrationError={narrationError}
-              hasActiveNarration={Boolean(narrationAudioUrl)}
+              activeAudioKey={activeAudioKey}
               activeSource={activeAudioSource}
               onBack={() => {
-                pauseSharedAudio();
+                clearPlayer();
                 navigateTo("yaadein", "back");
               }}
-              onPlayNarration={(text, lang) => {
+              onPlayNarration={(text, lang, assetKey) => {
                 void requestNarration({
                   text,
                   languageCode: lang,
                   actorId: selectedMemory.storytellerAvatar,
                   deliveryTone: "everyday",
-                  sourceKey: `yaadein:${selectedMemory.id}:${lang}:${text.length}`,
+                  sourceKey: assetKey,
+                  assetKey,
                 });
               }}
-              onPlayOriginal={() => {
-                if (!selectedMemory.originalAudioUrl) return;
+              onPlayOriginal={(origUrl, assetKey) => {
+                narrationReqSeqRef.current += 1;
+                setIsGeneratingAudio(false);
+                setNarrationError(null);
+                setIsCompleted(false);
+                setCurrentTime(0);
+                setDuration(0);
                 pauseSharedAudio();
+                autoplayRef.current = origUrl;
+                setActiveAudioKey(assetKey);
+                setOverrideAudioUrl(origUrl);
                 setActiveAudioSource("original");
+              }}
+              onStopAudio={() => {
+                clearPlayer();
               }}
               onTogglePause={toggleSharedPlay}
               onOpenCallPreview={(personName) => {
                 setCallSheetTarget(personName);
               }}
               onRemoveMemory={(memoryId) => {
-                pauseSharedAudio();
+                clearPlayer();
                 const remover = (prev: YaadeinMemory[]) =>
                   prev.filter((m) => m.id !== memoryId);
                 if (isPrivateMode) setPrivateMemories(remover);
                 else setDemoMemories(remover);
+                if (selectedMemory.imageUrl?.startsWith("blob:")) {
+                  URL.revokeObjectURL(selectedMemory.imageUrl);
+                }
+                if (selectedMemory.originalAudioUrl?.startsWith("blob:")) {
+                  URL.revokeObjectURL(selectedMemory.originalAudioUrl);
+                }
                 setSelectedMemoryId(null);
                 setToastMsg(
                   activeDisplayLocale === "hi-IN"

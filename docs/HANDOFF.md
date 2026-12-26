@@ -1,5 +1,39 @@
 # APNA — Session Handoff
 
+## Day 2.3A · Bilingual narration, Voice story, safe replace & fail-closed private Yaadein · 26 December 2026 IST · feature/day2-3-yaadein
+
+Follow-up fixes for draft PR #5 (`899574e`). Production (`https://apna-home-radio.vercel.app/`), `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED`, and hosted Supabase remain untouched (OFF).
+
+### Fixes completed
+- **Real bilingual narration & asset-keyed shared player:**
+  - Added `POST /api/yaadein/translate` reusing `translateWithMayura` (verbatim translation preserving quantities/negation/dates, same-language bypass, never summarizes).
+  - `YaadeinDetailView` now translates approved text via `/api/yaadein/translate` **before** passing the translated text to Bulbul (`/api/narrate`), shows `"Show original"` alongside translated text, and cancels stale fetches on language switch/back/remove.
+  - `ApnaApp` keys playable assets strictly (`yaadein:<id>:narration:<lang>:<len>` / `yaadein:<id>:original`) and uses `overrideAudioUrl` on the single shared `<audio>` element so switching memories never reuses another memory's clip.
+  - `requestNarration` chunks text safely via `chunkTextForNarration` (avoiding silent truncation above 1,500 chars).
+- **Voice story & Photo voice recording:**
+  - Added real Record / Stop / Play clip / Re-record / Discard / Saaras transcription review controls inside `YaadeinComposer` for both `voice` and `photo` modes (never auto-requests mic permission; typed fallback stays available).
+  - Grounded `"Ask ... next time"` never targets the viewer themselves.
+- **Safe file replacement & server hardening:**
+  - Replacing an edited/analysed image now shows an explicit confirmation banner before clearing prior draft text, observation, OCR, checkbox, provenance, and generating a fresh operation ID.
+  - `vision.ts`: `maxRetries: 0` (no automatic paid retries) and rejects truncated `finish_reason === "length"` output.
+  - `document-ai.ts`: refuses hardcoded fallback secret outside test env; `secure` flag set on scope cookie for HTTPS requests.
+- **Fail-closed private Yaadein:**
+  - When `isPrivateMode` is true and server-side `APNA_PRIVATE_YAADEIN_ENABLED` is not enabled, `YaadeinView` hides creation/saving with an honest unavailable notice and `ApnaApp` refuses in-memory private saves.
+
+### Verification
+- `npm run typecheck`: PASS (0 errors)
+- `npm run lint`: PASS (0 errors, 0 warnings)
+- `npm run test`: PASS (**13 files, 173/173 tests**; 6 new route/adapter tests in `tests/yaadein-routes.test.ts`)
+- `git diff --check`: PASS
+- Clean builds: flag-OFF (`235 kB` first load JS) and flag-ON (`238 kB` first load JS) both PASS; all 4 `/api/yaadein/*` routes compiled.
+- `node tests/e2e/day2-3-yaadein.mjs` (observable waits, run **2/2 back-to-back** on flag-OFF `127.0.0.1:3382`, mocked APIs + real PCM WAV): **ALL PASS** (including replace-draft confirmation, Voice story Record button, Mayura translate → Bulbul Hindi text, fresh narration per memory, grounded question, search/reset, remove, cold reload).
+- `node tests/e2e/day2-2g-receiver.mjs` (flag-ON `127.0.0.1:3381`): **Checks 1–7 ALL PASS** (`currentTime=0.47s`).
+- `node tests/e2e/day2-2h-regressions.mjs` (flag-ON `127.0.0.1:3381`): **`expiry`, `withdraw`, `withdraw-207`, `page-limit-49`, `page-limit-50` ALL PASS**.
+
+### Remaining / Unverified
+- Preview `/api/health` reported `sarvamConfigured=false` on PR #5 during independent review — live unmocked Gemma 4 + Document AI + Mayura + Bulbul smoke remains **BLOCKED** until tested against an environment with `SARVAM_API_KEY` configured.
+- Hosted `20261226000004` + `20261226000005` migrations, real Email OTP, WebSocket, and physical handset QA remain open.
+
 ## Day 2.3 · Yaadein + Virasat · 26 December 2026 IST · feature/day2-3-yaadein
 
 Built from `origin/main` (`8c5a88f7c0014524bf3fa059e0201b9adb004114`, PR #4 merged). Production `https://apna-home-radio.vercel.app/` and `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED` remain untouched (OFF). No hosted SQL applied and migrations 1–4 untouched.

@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Mic, MicOff, Play, Square } from "lucide-react";
 import type { ActorId, FamilyMember, SupportedLocale } from "@/lib/contracts";
+import { inferNavigation, canAskForNavigation, asNavigation, singleContact } from "@/lib/voice-navigation";
 import { resolveVoiceIntent, type VoiceActionProposal } from "@/lib/voice-intent";
 import {
   createVoiceAgentSession,
@@ -17,6 +18,8 @@ import { ApnaVoiceAura } from "@/components/ApnaVoiceAura";
 import { BottomSheet } from "@/components/BottomSheet";
 
 interface VoiceGuideSheetProps {
+  screen: string;
+  onVoiceHint: (message: string) => void;
   open: boolean;
   locale: SupportedLocale;
   viewerId: ActorId;
@@ -47,6 +50,8 @@ interface VoiceGuideSheetProps {
 }
 
 export function VoiceGuideSheet({
+  screen,
+  onVoiceHint,
   open,
   locale,
   viewerId,
@@ -88,15 +93,26 @@ export function VoiceGuideSheet({
   const idleDeadlinePerfRef = useRef<number | null>(null);
   // The SDK subscribes once. Later commands must use the current screen,
   // viewer-visible notes and privacy decisions, even in the compact strip.
+  const screenRef = useRef(screen);
+  const modelRef = useRef<AbortController | null>(null);
+  const recentRef = useRef<{ id: ActorId; at: number } | null>(null);
   const dispatchRef = useRef(onExecuteProposal);
   React.useLayoutEffect(() => { dispatchRef.current = onExecuteProposal; }, [onExecuteProposal]);
 
   const clearPendingNav = () => {
+    modelRef.current?.abort();
+    modelRef.current = null;
     if (pendingNavTimerRef.current) {
       clearTimeout(pendingNavTimerRef.current);
       pendingNavTimerRef.current = null;
     }
   };
+
+  React.useLayoutEffect(() => {
+    screenRef.current = screen;
+    clearPendingNav();
+    recentRef.current = null;
+  }, [screen]);
 
   const stopAndClear = async (keepReview = false) => {
     sessionGenRef.current += 1;
@@ -128,6 +144,11 @@ export function VoiceGuideSheet({
 
   const stopAndClearRef = useRef(stopAndClear);
   stopAndClearRef.current = stopAndClear;
+
+  const finishSession = () => {
+    clearPendingNav();
+    if (!handleRef.current?.finish()) void stopAndClearRef.current(false);
+  };
 
   // Permanent lifecycle listeners owned for the lifetime of the stable sheet owner.
   // Works identically in full sheet, compact strip, muted, pending permission/signing, and farewell.
@@ -170,6 +191,7 @@ export function VoiceGuideSheet({
     const next = !mutedRef.current;
     mutedRef.current = next;
     if (next) {
+      recentRef.current = null;
       clearPendingNav();
       idleDeadlinePerfRef.current = null;
       setIdleSecondsLeft(null);
@@ -204,7 +226,7 @@ export function VoiceGuideSheet({
       audioLevel,
       goodbyeText,
       idleSecondsLeft,
-      stop: () => void stopAndClearRef.current(false),
+      stop: finishSession,
       toggleMute,
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -256,6 +278,7 @@ export function VoiceGuideSheet({
     onBeforeStartVoice?.();
 
     const gen = ++sessionGenRef.current;
+    recentRef.current = null;
     mutedRef.current = false;
     clearPendingNav();
     idleDeadlinePerfRef.current = null;
@@ -297,6 +320,7 @@ export function VoiceGuideSheet({
           clearPendingNav();
           idleDeadlinePerfRef.current = null;
           setIdleSecondsLeft(null);
+          setErrorMsg(null);
           setGoodbyeText(resolvedFarewell || getSaathiGoodbye(speechLocale, viewerId === "dadi"));
           setAudioLevel(0);
           setStatus("ended");
@@ -309,6 +333,7 @@ export function VoiceGuideSheet({
           if (mutedRef.current) return;
           const trimmed = ev.content.trim();
           if (!trimmed) return;
+          setErrorMsg(null);
           setLastUserCaption(trimmed);
           setLastUserCapturedAt(Date.now());
           const resolved = resolveVoiceIntent({
@@ -321,38 +346,62 @@ export function VoiceGuideSheet({
           // Explicit STOP wins immediately — cancel any pending navigation and tear down.
           if (resolved.kind === "STOP") {
             clearPendingNav();
-            void stopAndClear(false);
+            finishSession();
             return;
           }
           // Negation / cancellation cancels any buffered navigation and keeps session alive.
           if (resolved.kind === "CANCEL_ACTION") {
+            recentRef.current = null;
             clearPendingNav();
             return;
           }
           // Short correction window for reversible navigation only. A replacement
           // transcript (including a clarification) invalidates the pending action.
           clearPendingNav();
-          if (
-            resolved.kind === "OPEN_FAMILY" ||
-            resolved.kind === "OPEN_CONTACT" ||
-            resolved.kind === "OPEN_MESSAGE" ||
-            resolved.kind === "OPEN_MEMORY" ||
-            resolved.kind === "OPEN_RADIO" ||
-            resolved.kind === "NEXT_TAB" ||
-            resolved.kind === "PREV_TAB" ||
-            resolved.kind === "SCROLL" ||
-            resolved.kind === "OPEN_MEMORIES" ||
-            resolved.kind === "GO_HOME" ||
-            resolved.kind === "GO_BACK" ||
-            resolved.kind === "OPEN_CONVERSATION"
-          ) {
-            pendingNavTimerRef.current = setTimeout(() => {
+          // Keep only a single local contact hint for one short follow-up.
+          // No previous turn, family data or agent speech is sent to the model.
+          const prior = recentRef.current;
+          recentRef.current = null;
+          if (resolved.kind === "NONE") {
+            if (!canAskForNavigation(trimmed)) return;
+            const mentioned = singleContact(trimmed, viewerId);
+            const recent = prior && performance.now() - prior.at < 15000 ? prior.id : undefined;
+            if (mentioned) recentRef.current = { id: mentioned, at: performance.now() };
+            const activeScreen = screenRef.current;
+            pendingNavTimerRef.current = setTimeout(async () => {
               pendingNavTimerRef.current = null;
-              if (sessionGenRef.current !== gen || mutedRef.current) return;
-              dispatchRef.current(resolved);
+              if (sessionGenRef.current !== gen || mutedRef.current || activeScreen !== screenRef.current) return;
+              const controller = new AbortController();
+              modelRef.current = controller;
+              const timeout = setTimeout(() => controller.abort(), 5000);
+              const action = await inferNavigation({
+                text: trimmed, screen: activeScreen, locale: speechLocale, hasRecentContact: !!recent,
+              }, controller.signal).catch(() => null);
+              clearTimeout(timeout);
+              if (controller !== modelRef.current || sessionGenRef.current !== gen ||
+                  mutedRef.current || activeScreen !== screenRef.current) return;
+              modelRef.current = null;
+              const target = controller.signal.aborted ? null : asNavigation(action, trimmed, viewerId, recent);
+              if (!target) {
+                const hint = hindi ? "कहाँ चलें? घर, यादें या परिवार?" : "Where to? Home, memories or family?";
+                if (document.querySelector('[role="dialog"]')) setErrorMsg(hint);
+                else onVoiceHint(hint);
+                return;
+              }
+              if (target.kind === "STOP") { finishSession(); return; }
+              dispatchRef.current(target);
               onMinimizeForNavigation?.();
             }, 180);
+            return;
           }
+          if (resolved.kind === "PLAY_UPDATE" || resolved.kind === "DRAFT_REMINDER" ||
+              resolved.kind === "CLARIFY") return; // review-only or no action
+          pendingNavTimerRef.current = setTimeout(() => {
+            pendingNavTimerRef.current = null;
+            if (sessionGenRef.current !== gen || mutedRef.current) return;
+            dispatchRef.current(resolved);
+            onMinimizeForNavigation?.();
+          }, 180);
         } else {
           setLastAgentCaption(ev.content);
         }
@@ -396,6 +445,9 @@ export function VoiceGuideSheet({
           idleDeadlinePerfRef.current = null;
           setIdleSecondsLeft(null);
           setAudioLevel(0);
+          setGoodbyeText(null);
+          setLastUserCaption("");
+          setLastAgentCaption("");
           setStatus("idle");
         }
       },
@@ -459,8 +511,8 @@ export function VoiceGuideSheet({
 
           <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>
             {hindi
-              ? "आवाज़ और बातचीत का टेक्स्ट Sarvam AI के पास रह सकता है। सिर्फ़ डेमो की बातें बोलें। कहें “मेरी यादें खोलो”, “नीचे स्क्रॉल करो” या “वापस चलो”।"
-              : "APNA uses Sarvam AI for voice. Audio and transcripts may be stored by Sarvam. Use demo details only. Try “Open my memories”, “Scroll down” or “Go back”."}
+              ? "आवाज़ और टेक्स्ट Sarvam AI के पास रह सकते हैं। नए निर्देश समझने के लिए टेक्स्ट Sarvam 105B को भेजा जाता है। सिर्फ़ डेमो की बातें बोलें। कहें “मेरी यादें खोलो”, “नीचे स्क्रॉल करो” या “वापस चलो”।"
+              : "Sarvam may store voice and text. New requests go to Sarvam 105B as text. Use demo details only. Try “Open my memories”, “Scroll down” or “Go back”."}
           </p>
 
           {goodbyeText && (
@@ -552,7 +604,7 @@ export function VoiceGuideSheet({
                   className="apna-btn-danger-link"
                   style={{ minHeight: "48px" }}
                   disabled={status === "stopping"}
-                  onClick={() => void stopAndClear(false)}
+                  onClick={finishSession}
                 >
                   <Square size={14} fill="currentColor" />
                   <span>{hindi ? "बंद करें" : "Stop"}</span>

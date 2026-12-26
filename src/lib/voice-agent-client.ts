@@ -51,6 +51,8 @@ export interface VoiceTranscriptEvent {
 }
 
 export interface VoiceClientHandle {
+  /** End an established conversation politely. Returns false during setup. */
+  finish: () => boolean;
   stop: () => Promise<void>;
   setMuted: (muted: boolean) => void;
 }
@@ -147,26 +149,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     const capRemaining = Math.max(0, VOICE_MAX_SESSION_MS - elapsed);
     const waitMs = Math.min(VOICE_IDLE_TIMEOUT_MS, capRemaining);
     opts.onIdleDeadlineChange?.(waitMs);
-    idleTimer = setTimeout(() => {
-      if (stopped || cancelled || !opts.isCurrent()) return;
-      const farewell = getSaathiGoodbye(opts.locale, Boolean(opts.isDadi));
-      // Immediately switch UI to explicit ended/farewell state BEFORE waiting for socket/speech.
-      opts.onStatus("ended");
-      opts.onGoodbye?.(farewell);
-      void (async () => {
-        await cleanup(false);
-        if (cancelled && !opts.isCurrent()) return;
-        if (!opts.isCurrent()) return;
-        cancelGoodbye = speakGoodbyeOnce(
-          opts.locale,
-          () => {
-            cancelGoodbye = null;
-            if (opts.isCurrent()) opts.onEnd();
-          },
-          farewell
-        );
-      })();
-    }, waitMs);
+    idleTimer = setTimeout(() => { finish(); }, waitMs);
   };
   let activeAgent: {
     stop: () => Promise<void>;
@@ -229,7 +212,26 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     return stopPromise;
   };
 
+  // Announce normal endings exactly once. Teardown stops every mic track
+  // synchronously. A privacy exit, teardown during setup or error stays silent.
+  const finish = (): boolean => {
+    if (stopped || cancelled || !opts.isCurrent() || !transportConnected || !captureReady) return false;
+    const farewell = getSaathiGoodbye(opts.locale, Boolean(opts.isDadi));
+    const closing = cleanup(false);
+    opts.onStatus("ended");
+    opts.onGoodbye?.(farewell);
+    void closing.then(() => {
+      if (!opts.isCurrent()) return;
+      cancelGoodbye = speakGoodbyeOnce(opts.locale, () => {
+        cancelGoodbye = null;
+        if (opts.isCurrent()) opts.onEnd();
+      }, farewell);
+    });
+    return true;
+  };
+
   const handle: VoiceClientHandle = {
+    finish,
     stop: cleanup,
     setMuted: (muted: boolean) => {
       if (stopped || cancelled) return;
@@ -312,6 +314,8 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     const audioInterface = new sdk.BrowserAudioInterface();
     const internal = audioInterface as unknown as {
       mediaStream?: MediaStream;
+      playbackContext?: AudioContext;
+      nextPlayTime?: number;
       getMicStreamWithFallback: () => Promise<MediaStream>;
       start: (cb: (data: Uint8Array) => void) => Promise<void>;
       stop: () => Promise<void>;
@@ -322,6 +326,21 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         throw new Error("Voice session cancelled before audio start");
       }
       return preAcquiredStream;
+    };
+
+    // SDK 0.0.42 schedules PCM immediately. Place only the first packet
+    // slightly ahead on the same Web Audio timeline to absorb startup jitter.
+    // Its interrupt() still cancels all scheduled sources, including this one.
+    const output = audioInterface.output.bind(audioInterface);
+    let firstOutput = true;
+    audioInterface.output = async (audio, sampleRate) => {
+      if (cancelled || stopped || !opts.isCurrent()) return;
+      const context = internal.playbackContext;
+      if (firstOutput && audio.length && context && typeof internal.nextPlayTime === "number") {
+        firstOutput = false;
+        internal.nextPlayTime = Math.max(internal.nextPlayTime, context.currentTime + 0.15);
+      }
+      await output(audio, sampleRate);
     };
 
     const origStart = internal.start.bind(audioInterface);
@@ -341,7 +360,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
           throw new Error("Voice session cancelled after audio init");
         }
         captureReady = true;
-        if (transportConnected && opts.isCurrent()) {
+        if (transportConnected && opts.isCurrent() && !wasSpeaking) {
           opts.onStatus("listening");
         }
       } catch (err) {
@@ -445,7 +464,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         });
       },
       endCallback: async () => {
-        if (stopped) return;
+        if (stopped || finish()) return;
         await cleanup();
         if (opts.isCurrent()) opts.onEnd();
       },
@@ -455,7 +474,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
 
     sessionStartPerf = performance.now();
     maxTimer = setTimeout(() => {
-      if (!stopped && !cancelled && opts.isCurrent()) {
+      if (!stopped && !cancelled && opts.isCurrent() && !finish()) {
         void cleanup();
         opts.onError("session-cap");
       }
@@ -490,7 +509,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         return;
       }
       transportConnected = true;
-      if (captureReady && opts.isCurrent()) {
+      if (captureReady && opts.isCurrent() && !wasSpeaking) {
         opts.onStatus("listening");
         armIdleWindow(false);
       }

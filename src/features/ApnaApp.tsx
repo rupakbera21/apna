@@ -2366,7 +2366,11 @@ export function ApnaApp() {
     } else if (kind === "GO_HOME") {
       navigateTo(home, "tab");
     } else if (kind === "GO_BACK") {
-      navigateTo(saathiHistoryRef.current.pop() ?? home, "back");
+      const previous = saathiHistoryRef.current.pop();
+      if (!previous && screen === home) {
+        setToastMsg(hindiVoice ? "आप घर पर हैं।" : "You’re already home.");
+      }
+      navigateTo(previous ?? home, "back");
     } else if (kind === "OPEN_CONVERSATION" || kind === "PLAY_UPDATE" || kind === "DRAFT_REMINDER") {
       saathiProposalSeqRef.current += 1;
       setPendingSaathiProposal({ id: saathiProposalSeqRef.current, proposal });
@@ -2859,6 +2863,8 @@ export function ApnaApp() {
             />
           )}
           <VoiceGuideSheet
+            screen={screen}
+            onVoiceHint={setToastMsg}
             open={saathiSheetOpen}
             locale={activeDisplayLocale}
             viewerId={activeActor}

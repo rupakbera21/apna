@@ -46,7 +46,7 @@ const CONTACT_ALIASES: Array<{ id: ActorId; patterns: RegExp[] }> = [
   { id: "papa", patterns: [/\bpapa\b/i, /\bdad\b/i, /\bfather\b/i, /पापा/] },
 ];
 
-function matchContacts(text: string, viewerId: ActorId): ActorId[] {
+export function matchContacts(text: string, viewerId: ActorId): ActorId[] {
   const hits: ActorId[] = [];
   for (const entry of CONTACT_ALIASES) {
     if (entry.id === viewerId) continue;
@@ -83,7 +83,7 @@ export function resolveVoiceIntent(options: {
   }
 
   // Stop / cancel always wins over every other command
-  if (/^(?:stop|stop listening|stop saathi|बस करो|रुक जाओ|सुनना बंद करो|बंद कर दो|band karo|cancel|never mind|रुको|बस|बंद करो|रद्द करो|छोड़ो)[.!।?]*$/i.test(lower)) {
+  if (/^(?:stop|stop listening|stop saathi|end (?:the )?(?:session|conversation)|goodbye|bye|alvida|bas karo|bas|बाय|अलविदा|बात खत्म करो|बस करो|रुक जाओ|सुनना बंद करो|बंद कर दो|band karo|cancel|never mind|रुको|बस|बंद करो|रद्द करो|छोड़ो)[.!।?]*$/i.test(lower)) {
     return {
       kind: "STOP",
       message: hi ? "ठीक है, रुक गए।" : "Okay, stopped.",
@@ -115,6 +115,14 @@ export function resolveVoiceIntent(options: {
   // Samvaad can change script in consecutive turns. Match navigation locally
   // on user transcripts only. Never turn a name into an identity switch.
   const text = lower.replace(/[.,!?।]+/g, " ").trim().replace(/\s+/g, " ");
+  // Collapse repeated ASR fragments into a single action. Explicit home wins
+  // over a preceding "back", regardless of script or comma placement.
+  const back = /^(?:(?:go back|back|peeche|piche|[wv]a+pas|वापस|पीछे)(?: (?:karo|chalo|jao|jaao|करो|चलो|जाओ|जाइए|चलिए))? )+/;
+  const destination = (text + " ").replace(back, "").trim();
+  if (/^(?:go (?:to )?(?:the )?home(?: screen)?|(?:home|ghar|होम|घर)(?: screen| स्क्रीन)?(?: pe| par| mein| me| पर| पे| में)?(?: jaao| jao| chalo| le chalo| kholo| जाओ| चलो| ले चलो| खोलो)?)$/.test(destination)) {
+    return { kind: "GO_HOME", message: hi ? "घर चलें" : "Go home" };
+  }
+  if (text && !destination) return { kind: "GO_BACK", message: hi ? "वापस चलें" : "Go back" };
   const contacts = matchContacts(text, viewerId);
   const open = /\b(?:open|show|view|kholo|khol|dikhao|kholna|kholiye)\b|खोल|दिखा/.test(text);
   const memory = /\b(?:memories|yaadein|yadein|archive|stories|recipes)\b|यादें|यादे|यादों/.test(text);
@@ -254,7 +262,7 @@ export function resolveVoiceIntent(options: {
   return {
     kind: "NONE",
     message: hi
-      ? "माफ़ कीजिए, समझ नहीं आया। कहें: “मेरी यादें खोलो” या नीचे बटन चुनें।"
-      : "Sorry, I didn't catch a supported action. Try “Open my memories” or use the buttons below.",
+      ? "आप कहाँ जाना चाहेंगे? कहें: “मेरी यादें खोलो” या नीचे बटन चुनें।"
+      : "Where would you like to go? Try “Open my memories” or use the buttons below.",
   };
 }

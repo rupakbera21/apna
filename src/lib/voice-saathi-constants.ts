@@ -59,10 +59,16 @@ export function speakGoodbyeOnce(
   textOverride?: string
 ): () => void {
   let finished = false;
+  let fallback: ReturnType<typeof setTimeout> | undefined;
+  // Retain readable text if synthesis is missing or no voice is installed.
+  const showText = () => {
+    if (!finished && !fallback) fallback = setTimeout(finish, 1800);
+  };
   const finish = () => {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
+    clearTimeout(fallback);
     onDone();
   };
 
@@ -78,9 +84,10 @@ export function speakGoodbyeOnce(
   }, 5_000);
 
   if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    finish();
+    showText();
     return () => {
       clearTimeout(timer);
+      clearTimeout(fallback);
     };
   }
 
@@ -91,11 +98,12 @@ export function speakGoodbyeOnce(
     utter.lang = locale;
     utter.rate = 0.96;
     utter.onend = finish;
-    utter.onerror = finish;
+    utter.onerror = showText;
     synth.speak(utter);
     return () => {
       finished = true;
       clearTimeout(timer);
+      clearTimeout(fallback);
       try {
         synth.cancel();
       } catch {
@@ -103,9 +111,10 @@ export function speakGoodbyeOnce(
       }
     };
   } catch {
-    finish();
+    showText();
     return () => {
       clearTimeout(timer);
+      clearTimeout(fallback);
     };
   }
 }

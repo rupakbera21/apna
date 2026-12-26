@@ -88,6 +88,15 @@ async function run() {
 
     await simPage.addInitScript(() => {
       window.__lateMicTracks = [];
+      window.__farewells = [];
+      Object.defineProperty(window, "speechSynthesis", { value: {
+        cancel() {},
+        speak(u) {
+          window.__farewells.push({ text: u.text, lang: u.lang,
+            live: window.__lateMicTracks.some(t => t.readyState === "live") });
+          setTimeout(() => u.onend?.(), 200);
+        },
+      } });
       window.__holdMic = false;
       window.__denyMic = false;
       window.__gumCalls = 0;
@@ -530,11 +539,48 @@ async function run() {
     await say("फैमिली रेडियो खोलो", "radio");
     await say("घर चलो", "dadi-home");
     assert(await simPage.evaluate(() => window.__wsCount) === sockets, "21. One socket through phone navigation");
+    const requests = [];
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await simPage.route("**/api/assistant/voice-intent", async route => {
+      const data = route.request().postDataJSON();
+      requests.push(data);
+      if (data.text === "Purane pal yaad karne hain") await pending;
+      const action = data.text === "Anjali Kolav." ? "CLARIFY"
+        : data.text === "Sandesh." ? "OPEN_MESSAGE" : "OPEN_MEMORIES";
+      await route.fulfill({ json: { action } }).catch(() => {});
+    });
+    await say("Wahi purane kisse dikha do", "yaadein");
+    assert(requests.length === 1 && requests[0].screen === "dadi-home" &&
+      Object.keys(requests[0]).sort().join() === "hasRecentContact,locale,screen,text",
+      "23. An unfamiliar utterance uses a minimal 105B request");
+    await say("Back karo.", "dadi-home");
+    await say("Family Radio kholo", "radio");
+    await say("Wapas jao, ghar mein jao.", "dadi-home");
+    assert(requests.length === 1, "24. Back and explicit home work without another model call");
+    await say("Anjali Kolav.");
+    await simPage.waitForResponse(r => r.url().endsWith("/api/assistant/voice-intent"));
+    await say("Sandesh.", "family");
+    await card.getByText(/ceramic pickle jar/).waitFor({ timeout: 4000 });
+    assert(requests.at(-1).hasRecentContact && requests.at(-1).text === "Sandesh.",
+      "25. Follow-up binds locally, without sending previous text");
+    await say("Purane pal yaad karne hain");
+    await simPage.waitForRequest(r => r.url().endsWith("/api/assistant/voice-intent"));
+    await say("Wapas jao home jao", "dadi-home");
+    release();
+    await simPage.waitForTimeout(450);
+    assert(await simPage.locator('main[data-screen="dadi-home"]').count() === 1,
+      "26. A stale prediction cannot override a newer destination");
+    const previousGoodbyes = await simPage.evaluate(() => window.__farewells.length);
     await say("बंद करो");
     await simPage.locator(".apna-saathi-strip").waitFor({ state: "hidden", timeout: 4000 });
     assert(await simPage.evaluate(() => window.__lateMicTracks.every(t => t.readyState === "ended")),
       "22. Dadi spoken stop ends every mic track");
 
+    const endings = await simPage.evaluate(() => window.__farewells);
+    assert(endings.length === previousGoodbyes + 1 && endings.at(-1).lang === "hi-IN" &&
+      endings.at(-1).text.includes("दादी") && !endings.at(-1).live,
+      "27. One localized goodbye follows mic teardown");
     assert(pageErrors.length === 0, `12. Zero uncaught page errors (got ${pageErrors.length}: ${pageErrors.join("; ")})`);
     await ctxSim.close();
     console.log("\n=== ALL DAY 2.4B.2 VOICE AGENTS E2E CHECKS PASSED ===");

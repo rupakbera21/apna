@@ -993,6 +993,8 @@ export function CallsAssistantView({
 
       <VoiceGuideSheet
         open={voiceSheetOpen}
+        screen="calls"
+        onVoiceHint={setVoiceNotice}
         locale={locale}
         viewerId={viewerId}
         members={SHARMA_MEMBERS}

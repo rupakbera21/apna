@@ -34,11 +34,13 @@ export interface DraftCapture {
 interface RecordViewProps {
   member: FamilyMember;
   replyTo?: FamilyMember;
+  familyName?: string;
+  samplePrompt?: string;
   onBack: () => void;
   onComplete: (draft: DraftCapture) => void;
 }
 
-export function RecordView({ member, replyTo, onBack, onComplete }: RecordViewProps) {
+export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, onComplete }: RecordViewProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -49,9 +51,17 @@ export function RecordView({ member, replyTo, onBack, onComplete }: RecordViewPr
   const [opening, setOpening] = useState(false);
   const busy = useRef(false);
   const pending = useRef<AbortController | null>(null);
+  const resolvedFamilyName = familyName ?? SANDBOX_FAMILY_NAME;
   const hindi = member.locale === "hi-IN";
-  const sample = replyTo && !hindi ? `${replyTo.name}, when can we talk about this?` : hindi ? "तेल डालने से पहले आम बिल्कुल सूखे होने चाहिए। मसाला कब डालना है, वो अगली बार बताऊँगी।"
-    : member.id === "rohan" ? REFERENCE_ROHAN_NOTE : "Rohan, shall we catch up this weekend?";
+  const sample = samplePrompt
+    ? samplePrompt
+    : replyTo && !hindi
+      ? `${replyTo.name}, when can we talk about this?`
+      : hindi
+        ? "तेल डालने से पहले आम बिल्कुल सूखे होने चाहिए। मसाला कब डालना है, वो अगली बार बताऊँगी।"
+        : member.id === "rohan"
+          ? REFERENCE_ROHAN_NOTE
+          : `${resolvedFamilyName}, shall we catch up this weekend?`;
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -311,7 +321,7 @@ export function RecordView({ member, replyTo, onBack, onComplete }: RecordViewPr
             {hindi ? "आप क्या कहना चाहेंगी?" : "What’s new at home?"}
           </h2>
           <p className="apna-muted" style={{ marginTop: "6px" }}>
-            {hindi ? `${replyTo?.hindiName ?? "शर्मा परिवार"} के लिए · ३० सेकंड तक` : `${replyTo ? "For " + replyTo.name : SANDBOX_FAMILY_NAME} · Up to ${MAX_RECORDING_SECONDS} sec`}
+            {hindi ? `${replyTo?.hindiName ?? resolvedFamilyName} के लिए · ३० सेकंड तक` : `${replyTo ? "For " + replyTo.name : resolvedFamilyName} · Up to ${MAX_RECORDING_SECONDS} sec`}
           </p>
         </div>
 

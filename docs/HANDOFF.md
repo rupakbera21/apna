@@ -1,5 +1,36 @@
 # APNA — Session Handoff
 
+## Day 3.2A · Finish household routing on draft PR #10 · 27 December 2026 IST · feature/day3-2-family-stories
+
+Targeted QA remediation on draft PR #10 (`fb31d64` → current HEAD). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.
+
+### Root Causes Fixed
+1. **Household identity & send path (`RecordView.tsx`, `ReviewView.tsx`, `ApnaApp.tsx`):**
+   - Passed active `familyName`, `members`, and `allowedMemberIds` through `RecordView` and `ReviewView` (recipient dropdown, Dictate names hint, suggestion, and disclosure).
+   - Hardened `handleShareNote` to reject any recipient not in `activeDemoMemberIds` / `activeDemoMembers` (fail closed).
+   - Removed implicit `SHARMA_MEMBERS` / `SANDBOX_FAMILY_ID` / `SANDBOX_FAMILY_NAME` fallbacks in `showEdition`, `changeActor`, `demoContact`, `replyToMember`, `editionSpeakerMember`, Ghar update rows, Family copy, and 1440px desktop rail.
+   - `changeActor` now checks `activeDemoMemberIds.includes(actor)`, passes `activeDemoFamilyId` into `visibleNotes` / `selectEdition`, restores member `listeningLocale`, uses `activeDemoFamily.createOpeningEdition(...)` when empty, and routes via `member.simpleView`.
+2. **Generalized elder view & Yaadein isolation (`ApnaApp.tsx`, `YaadeinView.tsx`):**
+   - Replaced hardcoded Sharma/Dadi/Rohan elder screen with active member avatar, native Bengali/Tamil/Hindi/English greeting, `elder-family-switch`, localized `Listen` / `Reply` / `Call` / `Saathi` / `Calls` labels, and actual incoming author name (`Mili`/`Kavin`/`Rohan`).
+   - Passed household-specific `familyName`, `storyArt`, `storyCaption`, and `showPickleSamples={activeDemoFamilyId === SANDBOX_FAMILY_ID}` to `YaadeinView`; passed `activeDemoFamilyId` to `YaadeinComposer`.
+   - Fixed `selectedMemory` `Take to Calls` recipient validation to check `activeDemoMemberIds`.
+3. **Scoped voice aliases, per-household media cleanup, picker sizing & scene motion (`voice-intent.ts`, `VoiceGuideSheet.tsx`, `CallsAssistantView.tsx`, `HomeScene.tsx`, `globals.css`):**
+   - Scoped `matchContacts` and `resolveVoiceIntent` to `allowedMemberIds` + `memberAliases` (Bengali/Tamil/Hindi/English). Rejects absent `Papa`/`Dadi`/`Anjali` in Chatterjee/Iyer.
+   - `confirmResetSampleData` now revokes only blob URLs belonging to the reset household's active notes instead of clearing all entries in `clips.current`.
+   - Fixed `.apna-story-thumb` sizing so `56px` picker thumbnails fit cleanly inside their grid column.
+   - Added subtle `.apna-jali-sweep` (Sharma) and `.apna-leaf-sway` (Iyer) animations alongside tea steam, all paused under `prefers-reduced-motion`.
+
+### Verification (offline, `$0` API spend)
+- `typecheck`: **PASS** (0 errors)
+- `lint`: **PASS** (0 errors, **0 warnings**)
+- `test --no-file-parallelism`: **19/19 files, 302/302 tests PASS** (incl. new red→green scoped voice alias test)
+- Clean flag-OFF build (`298 kB` First Load JS): **PASS**
+- All 7 public Playwright suites on final flag-OFF build (`127.0.0.1:3386`):
+  - `day3-2-family-stories.mjs` (Run 1 & Run 2): **ALL PASS**
+  - `day3-1-multilingual.mjs`, `day2-4b-voice-agents.mjs`, `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Post-splash, `document.fonts.ready` screenshots inspected (`apna-day3-2-screenshots\01..07`).
+- Live Sarvam audio proof for all three households and physical device QA remain pending for the owner.
+
 ## Day 3.2 · Three Families, Three Reasons to Call · 27 December 2026 IST · feature/day3-2-family-stories
 
 Implemented in isolated worktree `apna-day3-2` branched from `origin/main` (`a6069ef87ad6fe00c6407aedefd343ecb98c9806`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.

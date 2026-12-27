@@ -51,9 +51,47 @@ const CONTACT_ALIASES: Array<{ id: ActorId; patterns: RegExp[] }> = [
   { id: "papa", patterns: [/\bpapa\b/i, /\bdad\b/i, /\bfather\b/i, /पापा/] },
 ];
 
-export function matchContacts(text: string, viewerId: ActorId): ActorId[] {
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildScopedAliases(
+  members: Record<ActorId, FamilyMember>,
+  allowedMemberIds?: readonly ActorId[],
+  memberAliases?: Partial<Record<ActorId, readonly string[]>>
+): Array<{ id: ActorId; patterns: RegExp[]; terms: string[] }> {
+  if (!allowedMemberIds) return CONTACT_ALIASES.map((e) => ({ ...e, terms: [] }));
+  return allowedMemberIds
+    .filter((id) => Boolean(members[id]))
+    .map((id) => {
+      const m = members[id];
+      const rawTerms = [
+        ...(memberAliases?.[id] ?? []),
+        m.name,
+        m.hindiName,
+      ]
+        .map((t) => t.normalize("NFC").trim().toLowerCase())
+        .filter((t) => t.length > 0);
+      const uniqueTerms = Array.from(new Set(rawTerms));
+      const patterns = uniqueTerms.map((term) => {
+        const esc = escapeRegex(term);
+        // Use ASCII word boundaries for Latin-only aliases so "ma" doesn't match "may"
+        return /^[a-z0-9 ]+$/.test(term)
+          ? new RegExp(`\\b${esc}\\b`, "iu")
+          : new RegExp(esc, "u");
+      });
+      return { id, patterns, terms: uniqueTerms };
+    });
+}
+
+export function matchContacts(
+  text: string,
+  viewerId: ActorId,
+  scopedAliases?: Array<{ id: ActorId; patterns: RegExp[] }>
+): ActorId[] {
   const hits: ActorId[] = [];
-  for (const entry of CONTACT_ALIASES) {
+  const list = scopedAliases ?? CONTACT_ALIASES;
+  for (const entry of list) {
     if (entry.id === viewerId) continue;
     if (entry.patterns.some((re) => re.test(text))) {
       hits.push(entry.id);
@@ -73,9 +111,15 @@ export function resolveVoiceIntent(options: {
   viewerId: ActorId;
   members: Record<ActorId, FamilyMember>;
   locale: SaathiLocale;
+  allowedMemberIds?: readonly ActorId[];
+  memberAliases?: Partial<Record<ActorId, readonly string[]>>;
   now?: Date;
 }): VoiceActionProposal {
-  const { utterance, viewerId, members, locale, now = new Date() } = options;
+  const { utterance, viewerId, members, locale, allowedMemberIds, memberAliases, now = new Date() } = options;
+  const scopedAliases = buildScopedAliases(members, allowedMemberIds, memberAliases);
+  const validIds = allowedMemberIds
+    ? allowedMemberIds.filter((id) => id !== viewerId && Boolean(members[id]))
+    : (Object.keys(members) as ActorId[]).filter((id) => id !== viewerId);
   const hi = locale === "hi-IN";
   const raw = utterance.normalize("NFC").trim().replace(/\s+/g, " ");
   const lower = raw.replace(/[\u2018\u2019]/g, "'").toLowerCase();
@@ -152,9 +196,13 @@ export function resolveVoiceIntent(options: {
   if (/^(?:call up karo|call karo|call|कॉल करो|फोन करो|फ़ोन करो)$/.test(phrasing)) {
     return { kind: "CLARIFY", message: hi ? "किसका कॉल प्रीव्यू देखें? या ऊपर स्क्रॉल करें?" : "Whose call preview? Or did you mean scroll up?" };
   }
-  const who = matchContacts(phrasing, viewerId);
+  const who = matchContacts(phrasing, viewerId, scopedAliases);
   if (who.length === 1) {
-    const target = phrasing.replace(/(?:anjali|dadi|rohan|papa|अंजल[िी]|दादी|रोहन|पापा)(?: ji| जी)?/u, "@");
+    const entry = scopedAliases.find((a) => a.id === who[0]);
+    const replaceRe = allowedMemberIds && entry && entry.terms.length > 0
+      ? new RegExp(`(?:${entry.terms.map(escapeRegex).sort((a, b) => b.length - a.length).join("|")})(?: ji| जी)?`, "iu")
+      : /(?:anjali|dadi|rohan|papa|अंजल[िी]|दादी|रोहन|पापा)(?: ji| जी)?/u;
+    const target = phrasing.replace(replaceRe, "@");
     if (/^(?:call @|(?:open )?call preview (?:for )?@|@ (?:ko |को )?(?:call karo|phone karo|कॉल करो|फ़?ोन करो))$/.test(target))
       return { ...simple("CALL_PREVIEW"), contactId: who[0] };
     if (/^(?:choose |select |चुनो )?@(?: को चुनो)?$/.test(target))
@@ -172,7 +220,7 @@ export function resolveVoiceIntent(options: {
     return { kind: "GO_HOME", message: hi ? "घर चलें" : "Go home" };
   }
   if (text && !destination) return { kind: "GO_BACK", message: hi ? "वापस चलें" : "Go back" };
-  const contacts = matchContacts(text, viewerId);
+  const contacts = matchContacts(text, viewerId, scopedAliases);
   const open = /\b(?:open|show|view|kholo|khol|dikhao|kholna|kholiye)\b|खोल|दिखा/.test(text);
   const memory = /\b(?:memories|yaadein|yadein|archive|stories|recipes)\b|यादें|यादे|यादों/.test(text);
   const memoryNumber = ["first|pehli|पहली|पहला", "second|doosri|दूसरी|दूसरा", "third|teesri|तीसरी|तीसरा"]
@@ -261,7 +309,7 @@ export function resolveVoiceIntent(options: {
     }
     return {
       kind: "CLARIFY",
-      ambiguousContactIds: contacts.length > 1 ? contacts : (Object.keys(members) as ActorId[]).filter((id) => id !== viewerId),
+      ambiguousContactIds: contacts.length > 1 ? contacts : validIds,
       message: hi
         ? "आप किसकी ख़बर सुनना चाहते हैं?"
         : "Whose update would you like to hear?",
@@ -297,7 +345,7 @@ export function resolveVoiceIntent(options: {
       dueAtIso: parsedTime.dueAtIso,
       needsTimeClarification: parsedTime.needsClarification,
       rawTimePhrase: parsedTime.rawPhrase,
-      ambiguousContactIds: contacts.length === 1 ? undefined : (Object.keys(members) as ActorId[]).filter((id) => id !== viewerId),
+      ambiguousContactIds: contacts.length === 1 ? undefined : validIds,
       message: contactName
         ? hi
           ? `${contactName} के लिए रिमाइंडर ड्राफ़्ट तैयार — पुष्टि से पहले समय जाँचें।`

@@ -60,7 +60,7 @@ export function HomeSceneBackdrop({ familyId, className = "" }: HomeSceneBackdro
           <path d="M44 108 C58 118, 58 138, 44 148 C30 138, 30 118, 44 108 Z" />
           <circle cx="44" cy="128" r="2.5" fill="#8C6D2E" />
         </g>
-        <g opacity="0.11" fill="#245C46">
+        <g opacity="0.11" fill="#245C46" className="apna-leaf-sway">
           <ellipse cx="322" cy="24" rx="26" ry="9" transform="rotate(-18 322 24)" />
           <ellipse cx="342" cy="48" rx="20" ry="7" transform="rotate(-32 342 48)" />
         </g>
@@ -83,7 +83,7 @@ export function HomeSceneBackdrop({ familyId, className = "" }: HomeSceneBackdro
           <stop offset="100%" stopColor="#F2AF4B" stopOpacity="0" />
         </linearGradient>
       </defs>
-      <path d="M220 0 H360 V150 H280 Z" fill={`url(#jali-${uid})`} />
+      <path className="apna-jali-sweep" d="M220 0 H360 V150 H280 Z" fill={`url(#jali-${uid})`} />
       <g opacity="0.15" fill="none" stroke="#9C5D24" strokeWidth="1.4">
         <path d="M28 148 L44 128 L60 148" />
         <path d="M52 148 L68 128 L84 148" />
@@ -114,7 +114,7 @@ export function StoryObjectArt({ kind, alt, size = 76 }: StoryObjectArtProps) {
         role="img"
         aria-label={alt}
         className="apna-story-thumb"
-        style={{ background: "#EBF1F5" }}
+        style={{ background: "#EBF1F5", width: size, height: size, flexShrink: 0 }}
       >
         {/* Rain window frame */}
         <rect x="6" y="6" width="68" height="44" rx="6" fill="#D2E0EA" stroke="#284B63" strokeWidth="1.8" />
@@ -148,7 +148,7 @@ export function StoryObjectArt({ kind, alt, size = 76 }: StoryObjectArtProps) {
         role="img"
         aria-label={alt}
         className="apna-story-thumb"
-        style={{ background: "#FBF5E3" }}
+        style={{ background: "#FBF5E3", width: size, height: size, flexShrink: 0 }}
       >
         {/* Soft leaf shadow */}
         <ellipse cx="62" cy="18" rx="16" ry="6" fill="#245C46" opacity="0.14" transform="rotate(-24 62 18)" />
@@ -177,7 +177,7 @@ export function StoryObjectArt({ kind, alt, size = 76 }: StoryObjectArtProps) {
       role="img"
       aria-label={alt}
       className="apna-story-thumb"
-      style={{ background: "#FFF2D6" }}
+      style={{ background: "#FFF2D6", width: size, height: size, flexShrink: 0 }}
     >
       <rect x="24" y="14" width="32" height="10" rx="3" fill="#B33C20" />
       <rect x="20" y="24" width="40" height="44" rx="10" fill="#F3B04C" stroke="#8C4E19" strokeWidth="1.8" />

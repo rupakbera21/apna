@@ -45,6 +45,8 @@ interface CallsAssistantViewProps {
   familyName: string;
   familyId: string;
   members?: Record<ActorId, FamilyMember>;
+  allowedMemberIds?: readonly ActorId[];
+  memberAliases?: Partial<Record<ActorId, readonly string[]>>;
   isPrivateMode: boolean;
   viewerId: ActorId;
   locale: SupportedLocale;
@@ -113,6 +115,8 @@ export function CallsAssistantView({
   familyName,
   familyId,
   members = SHARMA_MEMBERS,
+  allowedMemberIds,
+  memberAliases,
   isPrivateMode,
   viewerId,
   locale,
@@ -1013,6 +1017,8 @@ export function CallsAssistantView({
         locale={resolveSaathiLocale(locale, viewerId === "dadi")}
         viewerId={viewerId}
         members={members}
+        allowedMemberIds={allowedMemberIds}
+        memberAliases={memberAliases}
         isPrivateMode={isPrivateMode}
         canPlayCurrentPrompt={Boolean(playableText)}
         isGeneratingCallsAudio={isGeneratingCallsAudio}

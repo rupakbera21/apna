@@ -25,6 +25,8 @@ interface VoiceGuideSheetProps {
   locale: SaathiLocale;
   viewerId: ActorId;
   members: Record<ActorId, FamilyMember>;
+  allowedMemberIds?: readonly ActorId[];
+  memberAliases?: Partial<Record<ActorId, readonly string[]>>;
   isPrivateMode: boolean;
   canPlayCurrentPrompt: boolean;
   isGeneratingCallsAudio: boolean;
@@ -57,6 +59,8 @@ export function VoiceGuideSheet({
   locale,
   viewerId,
   members,
+  allowedMemberIds,
+  memberAliases,
   isPrivateMode,
   canPlayCurrentPrompt,
   isGeneratingCallsAudio,
@@ -341,6 +345,8 @@ export function VoiceGuideSheet({
             utterance: trimmed,
             viewerId,
             members,
+            allowedMemberIds,
+            memberAliases,
             locale,
             now: new Date(),
           });
@@ -479,6 +485,8 @@ export function VoiceGuideSheet({
       utterance: caption,
       viewerId,
       members,
+      allowedMemberIds,
+      memberAliases,
       locale,
       now: utteranceTime,
     });

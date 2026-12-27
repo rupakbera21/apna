@@ -24,6 +24,9 @@ interface ReviewViewProps {
   draft: DraftCapture;
   replyTo?: ActorId;
   retrying: boolean;
+  /** Active demo household members and allowed slot IDs (prevents placeholder slot leaks). */
+  members?: Record<ActorId, FamilyMember>;
+  allowedMemberIds?: readonly ActorId[];
   /** Present ONLY in authenticated private family mode. */
   privateRecipients?: PrivateRecipientOption[];
   replyRecipientUserId?: string;
@@ -40,6 +43,8 @@ export function ReviewView({
   draft,
   replyTo,
   retrying,
+  members = SHARMA_MEMBERS,
+  allowedMemberIds,
   privateRecipients,
   replyRecipientUserId,
   isSending = false,
@@ -50,15 +55,21 @@ export function ReviewView({
   onShare,
 }: ReviewViewProps) {
   const isPrivateMode = Boolean(privateRecipients);
+  const demoMemberList = (allowedMemberIds ?? (Object.keys(members) as ActorId[]))
+    .map((id) => members[id])
+    .filter((m): m is FamilyMember => Boolean(m));
+  const isAllowedDemoId = (id: ActorId | null | undefined): id is ActorId =>
+    Boolean(id && id !== member.id && (!allowedMemberIds || allowedMemberIds.includes(id)) && members[id]);
   const hindi = member.locale === "hi-IN";
   const [edited, setEdited] = useState<string | null>(null);
   const text = edited ?? draft.transcript;
   const [choice, setChoice] = useState<ActorId | null | undefined>();
   const [privateChoice, setPrivateChoice] = useState<string>("");
   // undefined allows the initial suggestion. null explicitly requires a choice.
-  const recipient = isPrivateMode
+  const rawRecipient = isPrivateMode
     ? undefined
-    : (replyTo ?? (choice === undefined ? suggestedRecipient(text, member.id) : choice));
+    : (replyTo ?? (choice === undefined ? suggestedRecipient(text, member.id, members, allowedMemberIds) : choice));
+  const recipient = isAllowedDemoId(rawRecipient) ? rawRecipient : undefined;
   const selectedPrivateRecipient = isPrivateMode
     ? privateRecipients?.find(
         (m) => m.userId === (replyRecipientUserId ?? privateChoice)
@@ -102,7 +113,7 @@ export function ReviewView({
     dictateAbortRef.current = controller;
     setRefining(true);
     setRefineError(null);
-    const names = Object.values(SHARMA_MEMBERS).flatMap((m) => [m.name, m.hindiName]);
+    const names = demoMemberList.flatMap((m) => [m.name, m.hindiName]);
     const result = await refineClipWithDictate(
       draft.blob,
       draft.languageCode,
@@ -441,7 +452,7 @@ export function ReviewView({
                 if (beforeRefine) setBeforeRefine({ ...beforeRefine, choice: selected });
               }}>
               <option disabled value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
-              {Object.values(SHARMA_MEMBERS).filter(m => m.id !== member.id).map(m =>
+              {demoMemberList.filter(m => m.id !== member.id).map(m =>
                 <option key={m.id} value={m.id}>{hindi ? m.hindiName : m.name}</option>
               )}
             </select>
@@ -467,8 +478,8 @@ export function ReviewView({
             : (
               <>
                 {hindi
-                  ? `डेमो · ${recipient ? SHARMA_MEMBERS[recipient].hindiName : "परिवार"} के लिए · सिर्फ़ इस टैब में। रीलोड पर मिटेगा।`
-                  : `Demo · ${recipient ? "For " + SHARMA_MEMBERS[recipient].name : "This tab only"} · Cleared on reload`}
+                  ? `डेमो · ${recipient ? members[recipient].hindiName : "परिवार"} के लिए · सिर्फ़ इस टैब में। रीलोड पर मिटेगा।`
+                  : `Demo · ${recipient ? "For " + members[recipient].name : "This tab only"} · Cleared on reload`}
                 {draft.audioUrl && (hindi ? " मूल आवाज़ भी सुनाई देगी।" : " · Includes original audio")}
               </>
             )}

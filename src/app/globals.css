@@ -2244,9 +2244,11 @@ main,
 .apna-story-thumb {
   width: 76px;
   height: 76px;
+  max-width: 100%;
   border-radius: 12px;
   object-fit: cover;
   display: block;
+  flex-shrink: 0;
   background: var(--sunlight-soft);
 }
 
@@ -2386,8 +2388,28 @@ main,
   animation: apnaSteamDrift 3.6s ease-in-out infinite;
 }
 
+@keyframes apnaJaliSweep {
+  0%, 100% { opacity: 0.72; }
+  50% { opacity: 1; }
+}
+
+@keyframes apnaLeafSway {
+  0%, 100% { transform: translate(0, 0); }
+  50% { transform: translate(-2px, 1.5px); }
+}
+
+.apna-jali-sweep {
+  animation: apnaJaliSweep 7s ease-in-out infinite;
+}
+
+.apna-leaf-sway {
+  animation: apnaLeafSway 6.5s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .apna-steam-line {
+  .apna-steam-line,
+  .apna-jali-sweep,
+  .apna-leaf-sway {
     animation: none !important;
   }
 }

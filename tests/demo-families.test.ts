@@ -12,6 +12,7 @@ import {
   validateDemoRegistry,
 } from "@/lib/demo-families";
 import { selectEdition, suggestedRecipient, visibleNotes } from "@/lib/selection";
+import { resolveVoiceIntent } from "@/lib/voice-intent";
 
 describe("Day 3.2 demo family registry", () => {
   it("contains three unique, referentially valid fictional households", () => {
@@ -103,5 +104,46 @@ describe("Day 3.2 demo family registry", () => {
     expect(isDemoFamiliesEnabled()).toBe(false);
     if (prev === undefined) delete process.env.APNA_DEMO_FAMILIES_ENABLED;
     else process.env.APNA_DEMO_FAMILIES_ENABLED = prev;
+  });
+
+  it("resolves voice aliases strictly from the active household (rejects absent Papa/Dadi)", () => {
+    const chat = getDemoFamily("chatterjee-sandbox");
+    const iyer = getDemoFamily("iyer-sandbox");
+
+    const callMa = resolveVoiceIntent({
+      utterance: "Call Ma",
+      viewerId: "rohan",
+      members: chat.members,
+      locale: "en-IN",
+      // Day 3.2A: scoped household identity
+      ...( { allowedMemberIds: chat.memberIds, memberAliases: chat.memberAliases } as Record<string, unknown> ),
+    });
+    expect(callMa.kind).toBe("CALL_PREVIEW");
+    expect(callMa.contactId).toBe("dadi");
+
+    const callPaati = resolveVoiceIntent({
+      utterance: "Call Paati",
+      viewerId: "rohan",
+      members: iyer.members,
+      locale: "en-IN",
+      ...( { allowedMemberIds: iyer.memberIds, memberAliases: iyer.memberAliases } as Record<string, unknown> ),
+    });
+    expect(callPaati.kind).toBe("CALL_PREVIEW");
+    expect(callPaati.contactId).toBe("dadi");
+
+    // Absent Sharma slots must NEVER resolve inside Chatterjee or Iyer
+    for (const fam of [chat, iyer]) {
+      for (const badUtterance of ["Call Papa", "Call Dadi", "Call Anjali"]) {
+        const res = resolveVoiceIntent({
+          utterance: badUtterance,
+          viewerId: "rohan",
+          members: fam.members,
+          locale: "en-IN",
+          ...( { allowedMemberIds: fam.memberIds, memberAliases: fam.memberAliases } as Record<string, unknown> ),
+        });
+        expect(res.kind).not.toBe("CALL_PREVIEW");
+        expect(res.contactId).toBeUndefined();
+      }
+    }
   });
 });

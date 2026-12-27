@@ -152,8 +152,7 @@ export function ApnaApp() {
   const [languageSheetMode, setLanguageSheetMode] = useState<"ui" | "radio">("ui");
   const [demoDisplayLocale, setDemoDisplayLocale] = useState<SupportedLocale | null>(null);
   const [demoListeningLocale, setDemoListeningLocale] = useState<SupportedLocale | null>(null);
-  const [demoCaptureLocale, setDemoCaptureLocale] = useState<SupportedLocale | null>(null);
-  const [radioOverrideLocale, setRadioOverrideLocale] = useState<SupportedLocale | null>(null);
+  const [demoCaptureLocale, setDemoCaptureLocale] = useState<SupportedLocale | "auto" | null>(null);
   const [pendingCallsAudioToken, setPendingCallsAudioToken] = useState<number | null>(null);
   const callsAudioTokenRef = useRef(0);
   const [gharNowTick, setGharNowTick] = useState<number>(() => Date.now());
@@ -828,6 +827,8 @@ export function ApnaApp() {
   const uiCatalog = getUiCatalog(activeDisplayLocale);
   const activeLangMeta = getLanguageMeta(activeDisplayLocale);
   const activeListeningMeta = getLanguageMeta(activeListeningLocale);
+  // The active edition belongs to one note. A previous note's temporary choice must not follow it.
+  const radioItemLocale = pendingLanguage ?? edition.languageCode;
 
   // Hydrate scoped demo language prefs on persona switch (never stores notes/private data).
   useEffect(() => {
@@ -835,8 +836,7 @@ export function ApnaApp() {
     const loaded = loadLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, currentMember.locale);
     setDemoDisplayLocale(loaded.displayLocale);
     setDemoListeningLocale(loaded.listeningLocale);
-    setDemoCaptureLocale(loaded.captureLocale === "auto" ? loaded.displayLocale : loaded.captureLocale);
-    setRadioOverrideLocale(null);
+    setDemoCaptureLocale(loaded.captureLocale);
   }, [isPrivateMode, activeActor, currentMember.locale]);
 
   // Keep <html lang> synced to the active reading language.
@@ -858,6 +858,7 @@ export function ApnaApp() {
       }
       setDemoDisplayLocale(next);
       setDemoListeningLocale(next);
+      setDemoCaptureLocale(next);
       clearPlayer();
       setEdition((prev) =>
         prev.id.startsWith("edition-sample-") ? createLocalizedSampleEdition(next) : prev
@@ -1485,6 +1486,7 @@ export function ApnaApp() {
     clearLanguagePrefs(SANDBOX_FAMILY_ID);
     setDemoDisplayLocale(null);
     setDemoListeningLocale(null);
+    setDemoCaptureLocale(null);
     sessionScopeEpochRef.current += 1;
     clearPlayer();
     const toRevoke = new Set<string>();
@@ -2530,7 +2532,7 @@ export function ApnaApp() {
                   ? activeAvatarMember
                   : {
                       ...activeAvatarMember,
-                      locale: demoCaptureLocale ?? activeDisplayLocale,
+                      locale: demoCaptureLocale === "auto" ? activeDisplayLocale : (demoCaptureLocale ?? activeDisplayLocale),
                     }
               }
               onBack={() =>
@@ -3033,14 +3035,13 @@ export function ApnaApp() {
         uiLocale={activeDisplayLocale}
         currentLocale={
           languageSheetMode === "radio"
-            ? (radioOverrideLocale ?? activeListeningLocale)
+            ? radioItemLocale
             : activeDisplayLocale
         }
         onClose={() => setLanguageSheetOpen(false)}
         onSelect={(next) => {
           if (languageSheetMode === "radio") {
             // Item-only override: NEVER fall through to selectAppLanguage when latestNote is absent!
-            setRadioOverrideLocale(next);
             const activeSourceNote =
               notes.find((n) => n.id === edition.sourceIds[0]) ?? latestNote;
             if (activeSourceNote) {
@@ -3048,15 +3049,14 @@ export function ApnaApp() {
             }
             return;
           }
-          setRadioOverrideLocale(null);
           selectAppLanguage(next);
         }}
         defaultAction={
-          languageSheetMode === "radio" && !isPrivateMode
+          languageSheetMode === "radio" && !isPrivateMode && !pendingLanguage && !retryLanguage
             ? {
                 label: uiCatalog.language.useAsDefault,
                 onTrigger: () => {
-                  const chosen = radioOverrideLocale ?? activeListeningLocale;
+                  const chosen = radioItemLocale;
                   setDemoListeningLocale(chosen);
                   saveLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, {
                     version: 1,

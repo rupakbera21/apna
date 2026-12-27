@@ -1,5 +1,29 @@
 # APNA — Session Handoff
 
+## Day 3.1D · Capture locale sync & per-edition Radio picker scoping · 27 December 2026 IST · feature/day3-1-multilingual-apna
+
+Applied the Day 3.1D candidate patch cleanly on `6ae8e3a` in draft PR #8 (`feature/day3-1-multilingual-apna`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, PR #7, `feature/saathi-v5`, or production.
+
+### What Fixed (`src/features/ApnaApp.tsx`)
+- **Recorder capture locale sync & `"auto"` preservation:**
+  - Widened `demoCaptureLocale` to `SupportedLocale | "auto" | null` so explicit `"auto"` preferences survive listening-only changes.
+  - Updated `selectAppLanguage` to set `demoCaptureLocale(next)` alongside `demoDisplayLocale` and `demoListeningLocale`.
+  - Updated `confirmResetSampleData` to clear `demoCaptureLocale(null)` even when already on Rohan.
+  - Resolved `RecordView` member locale as `demoCaptureLocale === "auto" ? activeDisplayLocale : (demoCaptureLocale ?? activeDisplayLocale)`.
+- **Per-edition Radio picker scoping:**
+  - Removed shared `radioOverrideLocale` state and derived `const radioItemLocale = pendingLanguage ?? edition.languageCode` directly from the active edition.
+  - A temporary language choice on one item can no longer bleed into another item's picker, and `"Use as my default"` is hidden while `pendingLanguage` or `retryLanguage` is active so failed/in-flight targets are never saved.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run lint`: **PASS** (0 errors, **0 warnings**)
+- `npm run test`: **16/16 files, 206/206 tests PASS**
+- `git diff --check`: **PASS**
+- Clean offline flag-OFF build (`266 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3384`): `day3-1-multilingual.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`, `day2-4-assistant.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`266 kB` First Load JS) & private regressions (`127.0.0.1:3385`): `day2-2g-receiver.mjs` (`1`–`7`), `day2-2h-regressions.mjs`: **ALL PASS**
+- **Actual spend:** `$0`. Live Sarvam audio QA and native-speaker review remain pending for the owner. Keep PR #8 in draft.
+
 ## Day 3.1C · Per-note author isolation, Radio override isolation & zero lint warnings · 27 December 2026 IST · feature/day3-1-multilingual-apna
 
 Narrow correctness pass on draft PR #8 (`feature/day3-1-multilingual-apna`, base `12d04a3`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, PR #7, `feature/saathi-v5`, or production.

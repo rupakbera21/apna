@@ -1,336 +1,276 @@
 "use client";
 
-import React, { useId, useState } from "react";
+import React, { useId } from "react";
 import type { FamilyMember } from "@/lib/contracts";
 
-interface FamilyAvatarProps {
+export const portraits = [
+  "rohan",
+  "dadi",
+  "anjali",
+  "papa",
+  "mili",
+  "ma",
+  "kavin",
+  "paati",
+] as const;
+export type Portrait = (typeof portraits)[number];
+
+// Skin, hair, fabric, lining, backdrop, face width, blink period.
+const paint = {
+  rohan: ["#ce8659", "#2b2130", "#225574", "#82b7be", "#ffe0a2", 30, 4.6],
+  dadi: ["#d99268", "#e4dcd0", "#bd422b", "#ffce60", "#ffe3b5", 32, 5.3],
+  anjali: ["#ba754e", "#302239", "#93537e", "#ffc391", "#efcfde", 29, 3.9],
+  papa: ["#bb7249", "#3b3030", "#276050", "#e5d5a2", "#c6ddc5", 32, 5.9],
+  mili: ["#b66e4a", "#241b29", "#df6042", "#ffcd60", "#ffd6c5", 28, 4.1],
+  ma: ["#d88e62", "#302331", "#fff0d4", "#bb3542", "#bde2df", 30, 4.9],
+  kavin: ["#995536", "#231d25", "#156567", "#f5ba46", "#f7d189", 31, 3.8],
+  paati: ["#a85e40", "#8b7c7a", "#682e67", "#ffc554", "#ffddae", 30, 5.6],
+} as const;
+
+export function FamilyAvatar({
+  member,
+  size = 48,
+  portrait,
+  bare = false,
+}: {
   member: FamilyMember;
   size?: number;
-}
-
-const AVATAR_IMAGE_PATHS: Record<FamilyMember["id"], string> = {
-  rohan: "/avatars/rohan.png",
-  dadi: "/avatars/dadi.png",
-  anjali: "/avatars/anjali.png",
-  papa: "/avatars/papa.png",
-};
-
-/**
- * Renders original local portrait avatars.
- * - If a raster 3D portrait exists at /public/avatars/<id>.png it is used automatically.
- * - Otherwise renders an original soft-3D shaded vector portrait (radial clay
- *   lighting, specular eye highlights, blush, hair sheen, fabric depth) so every
- *   family member looks warm, dimensional, and razor-sharp at any DPI.
- */
-export function FamilyAvatar({ member, size = 48 }: FamilyAvatarProps) {
-  const [useVector, setUseVector] = useState(true);
-  const uid = useId().replace(/:/g, "");
-
-  // Allow optional drop-in PNG override later without code changes
-  const rasterSrc = AVATAR_IMAGE_PATHS[member.id];
-
-  const isDadi = member.hairStyle === "bun";
-  const isAnjali = member.hairStyle === "ponytail";
-  const isPapa = member.hairStyle === "mustache";
-
-  const skinHighlight =
-    member.id === "rohan"
-      ? "#D59C73"
-      : member.id === "dadi"
-        ? "#DAA37B"
-        : member.id === "anjali"
-          ? "#E1AC84"
-          : "#BA835C";
-  const skinShadow =
-    member.id === "rohan"
-      ? "#945E39"
-      : member.id === "dadi"
-        ? "#96613D"
-        : member.id === "anjali"
-          ? "#9E6945"
-          : "#7B4E2F";
-
-  const hairBase = isDadi ? "#9B9A94" : isPapa ? "#362C27" : "#282321";
-  const hairHighlight = isDadi ? "#D6D4CC" : isPapa ? "#5C524C" : "#4A433F";
-
+  portrait?: Portrait;
+  bare?: boolean;
+}) {
+  const who = portrait ?? member.portrait ?? member.id;
+  const [skin, hair, shirt, trim, bg, w, pace] = paint[who];
+  const k = useId().replace(/:/g, "");
+  const ink = "#352027",
+    gold = "#ffd366";
+  const elder = who === "dadi" || who === "paati",
+    sari = elder || who === "ma";
+  const bindi = sari || who === "anjali";
+  const glasses = elder || who === "mili";
+  const hairline = {
+    rohan:
+      "M25 55 Q12 42 22 26 L15 25 Q28 6 52 11 Q80 1 90 20 L96 18 Q95 27 89 31 Q100 45 87 59 L82 44 Q77 40 76 29 Q56 43 31 38Z",
+    dadi: "M23 60 C8 15 41 6 56 14 C83 7 102 33 89 58 L82 47 Q61 35 56 23 Q49 40 28 45Z",
+    anjali:
+      "M25 60 Q6 13 47 11 Q87 5 92 36 L88 59 L79 40 Q64 39 46 25 Q43 40 29 47Z",
+    papa: "M23 62 Q11 22 33 17 Q54 1 82 17 Q99 22 89 60 L83 54 Q86 32 73 30 Q58 38 35 31 Q28 32 27 55Z",
+    mili: "M22 61 Q4 21 40 11 C87 -5 105 41 89 61 Q80 51 77 29 Q65 42 41 39 L47 32 Q38 39 28 40Z",
+    ma: "M23 61 Q11 39 20 26 Q27 6 55 12 Q87 5 93 35 L88 63 L80 43 Q65 39 53 22 Q49 36 30 43Z",
+    kavin:
+      "M22 57 Q5 44 19 33 Q8 18 29 17 Q33 3 46 11 Q58 -1 69 11 Q86 6 88 21 Q107 27 92 41 Q96 52 88 57 L80 37 Q73 45 66 35 Q53 45 45 36 Q37 43 28 37Z",
+    paati:
+      "M24 61 C4 28 31 7 53 13 Q88 4 93 36 L87 61 L81 46 Q58 39 53 22 Q47 39 30 44Z",
+  }[who];
   return (
     <span
-      className="apna-avatar-frame"
-      style={{
-        width: `${size}px`,
-        height: `${size}px`,
-        background: member.avatarBg,
-      }}
+      className={bare ? "kin-bust" : "apna-avatar-frame"}
+      data-portrait={who}
+      style={
+        {
+          width: size,
+          height: size,
+          background: bare ? "transparent" : bg,
+          "--blink": pace + "s",
+        } as React.CSSProperties
+      }
+      aria-hidden="true"
     >
-      {!useVector && rasterSrc ? (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src={rasterSrc}
-          alt={member.name}
-          width={size}
-          height={size}
-          className="apna-avatar-img"
-          onError={() => setUseVector(true)}
+      <svg width="100%" height="100%" viewBox="0 0 112 112" fill="none">
+        <defs>
+          <radialGradient id={k + "s"} cx=".39" cy=".33" r=".73">
+            <stop stopColor="#fff0cd" />
+            <stop offset=".31" stopColor={skin} stopOpacity=".25" />
+            <stop offset=".69" stopColor={skin} stopOpacity=".1" />
+            <stop offset="1" stopColor="#551725" stopOpacity=".75" />
+          </radialGradient>
+          <linearGradient id={k + "f"} x2="0" y2="1">
+            <stop stopColor="#fff" stopOpacity=".22" />
+            <stop offset="1" stopOpacity=".22" />
+          </linearGradient>
+        </defs>
+        {who === "mili" && (
+          <path
+            fill={hair}
+            d="M17 42C11 64 21 77 10 91Q45 110 58 85Q80 110 103 91Q94 82 95 45Z"
+          />
+        )}
+        {who === "anjali" && (
+          <path fill={hair} d="M35 19Q2 9 10 57Q15 81 5 87Q39 92 33 48Z" />
+        )}
+        {sari && (
+          <circle
+            cx={who === "paati" ? 86 : 32}
+            cy={elder ? 24 : 56}
+            r={18}
+            fill={hair}
+          />
+        )}
+        <path d="M6 118Q9 86 43 84H69Q102 85 106 118" fill={shirt} />
+        <path
+          d="M6 118Q9 86 43 84H69Q102 85 106 118"
+          fill={"url(#" + k + "f)"}
         />
-      ) : (
-        <svg
-          width={size}
-          height={size}
-          viewBox="0 0 80 80"
-          role="img"
-          aria-label={member.name}
-          style={{ display: "block" }}
-        >
-          <defs>
-            <radialGradient id={`bg-${uid}`} cx="35%" cy="25%" r="80%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.45" />
-              <stop offset="55%" stopColor={member.avatarBg} stopOpacity="0" />
-              <stop offset="100%" stopColor="#203C32" stopOpacity="0.12" />
-            </radialGradient>
-            <radialGradient id={`skin-${uid}`} cx="38%" cy="32%" r="68%">
-              <stop offset="0%" stopColor={skinHighlight} />
-              <stop offset="65%" stopColor={member.skinTone} />
-              <stop offset="100%" stopColor={skinShadow} />
-            </radialGradient>
-            <radialGradient id={`hair-${uid}`} cx="35%" cy="22%" r="72%">
-              <stop offset="0%" stopColor={hairHighlight} />
-              <stop offset="62%" stopColor={hairBase} />
-              <stop offset="100%" stopColor="#1B1715" />
-            </radialGradient>
-            <linearGradient id={`shirt-${uid}`} x1="0%" y1="0%" x2="0%" y2="100%">
-              <stop offset="0%" stopColor="#FFFFFF" stopOpacity="0.22" />
-              <stop offset="45%" stopColor={member.shirtColor} stopOpacity="0" />
-              <stop offset="100%" stopColor="#000000" stopOpacity="0.2" />
-            </linearGradient>
-            <radialGradient id={`blush-${uid}`} cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#D66D52" stopOpacity="0.34" />
-              <stop offset="100%" stopColor="#D66D52" stopOpacity="0" />
-            </radialGradient>
-            <clipPath id={`clip-${uid}`}>
-              <circle cx="40" cy="40" r="40" />
-            </clipPath>
-          </defs>
-
-          <g clipPath={`url(#clip-${uid})`}>
-            {/* Soft dimensional circular studio backdrop */}
-            <circle cx="40" cy="40" r="40" fill={member.avatarBg} />
-            <circle cx="40" cy="40" r="40" fill={`url(#bg-${uid})`} />
-
-            {/* Subtle neck cast shadow */}
-            <ellipse cx="40" cy="59" rx="22" ry="12" fill="#203C32" opacity="0.08" />
-
-            {/* Back hair / bun / ponytail */}
-            {isDadi && (
-              <>
-                <circle cx="54" cy="24" r="11" fill={`url(#hair-${uid})`} />
-                <circle cx="52" cy="21" r="4" fill="#FFFFFF" opacity="0.2" />
-              </>
-            )}
-            {isAnjali && (
-              <ellipse cx="40" cy="39" rx="21.5" ry="23" fill={`url(#hair-${uid})`} />
-            )}
-
-            {/* Shoulders & layered garment */}
+        <path d="M44 75V89Q56 103 68 89V75" fill={skin} />
+        <path d="M44 75V89Q56 97 68 84V75" fill="#692120" opacity=".45" />
+        {sari ? (
+          <>
+            <path d="M87 86L38 116" stroke={trim} strokeWidth="20" />
+            <path d="M87 86L38 116" stroke={shirt} strokeWidth="10" />
             <path
-              d="M14 80c2.5-15.5 13-22.5 26-22.5s23.5 7 26 22.5z"
-              fill={member.shirtColor}
+              d="M87 86L38 116"
+              stroke={gold}
+              strokeDasharray="2 4"
+              strokeWidth="4"
             />
+            <path d="M37 86Q49 113 74 86" stroke={gold} strokeWidth="2" />
+          </>
+        ) : (
+          <path
+            d={
+              who === "kavin"
+                ? "M41 86Q56 112 71 86"
+                : "M38 85L48 100L56 94L65 100L74 85"
+            }
+            stroke={trim}
+            strokeWidth="5"
+          />
+        )}
+        <g className="kin-head">
+          {[24, 88].map((x) => (
+            <g key={x}>
+              <ellipse cx={x} cy="57" rx="7" ry="9" fill={skin} />
+              <ellipse
+                cx={x}
+                cy="58"
+                rx="3"
+                ry="5"
+                fill="#792e25"
+                opacity=".4"
+              />
+              {(bindi || who === "mili") && (
+                <>
+                  <circle cx={x} cy="64" r="3" fill={gold} />
+                  <path
+                    d="M24 67v2"
+                    transform={"translate(" + (x - 24) + " 0)"}
+                    stroke="#fff0be"
+                    strokeWidth="5"
+                    strokeLinecap="round"
+                  />
+                </>
+              )}
+            </g>
+          ))}
+          <rect
+            x={56 - w}
+            y="17"
+            width={2 * w}
+            height="72"
+            rx={w - 1}
+            fill={skin}
+          />
+          <rect
+            x={56 - w}
+            y="17"
+            width={2 * w}
+            height="72"
+            rx={w - 1}
+            fill={"url(#" + k + "s)"}
+          />
+          <path d={hairline} fill={hair} />
+          <path d={hairline} fill={"url(#" + k + "f)"} />
+          {who === "kavin" ? (
             <path
-              d="M14 80c2.5-15.5 13-22.5 26-22.5s23.5 7 26 22.5z"
-              fill={`url(#shirt-${uid})`}
+              d="M23 25Q28 16 36 23M40 17Q47 12 52 20M60 17Q69 10 74 19"
+              stroke="#695458"
+              strokeWidth="3"
+              strokeLinecap="round"
             />
-            {/* Collar / shawl detail */}
-            {isDadi && (
-              <path
-                d="M21 75c11-4.5 25-9.5 36-15l5 5.5c-12 6.5-25 12-38 15.5z"
-                fill="#E3B146"
+          ) : (
+            <path
+              d={
+                sari
+                  ? "M48 18Q41 30 28 33M60 18Q71 32 83 32"
+                  : "M31 23Q44 15 63 18"
+              }
+              stroke={elder ? "#fffaf2" : "#c39e91"}
+              opacity=".46"
+              strokeWidth="3"
+              strokeLinecap="round"
+            />
+          )}
+          {who === "paati" &&
+            [0, 1, 2, 3, 4].map((i) => (
+              <circle
+                key={i}
+                cx={89 + 6 * Math.sin(i * 0.74)}
+                cy={25 + i * 6}
+                r="4.4"
+                fill={i % 2 ? "#ffedbd" : "#fffcdf"}
               />
-            )}
-            {isPapa && (
-              <path
-                d="M32 58l8 8 8-8-3-2-5 5-5-5z"
-                fill="#FFFFFF"
-                opacity="0.22"
+            ))}
+          {bindi && (
+            <circle cx="56" cy="43" r={who === "ma" ? 4 : 3} fill="#a21322" />
+          )}
+          {[42, 70].map((x) => (
+            <g key={x}>
+              <ellipse
+                cx={x + (x < 50 ? -5 : 5)}
+                cy="64"
+                rx="7"
+                ry="4.5"
+                fill="#ee6959"
+                opacity=".43"
               />
-            )}
-            {member.hairStyle === "short" && (
               <path
-                d="M31 58c3 5 15 5 18 0"
-                fill="none"
-                stroke="#0F3E31"
-                strokeWidth="2.4"
+                d={`M${x - 7} 48q7 -5 14 -1`}
+                stroke={ink}
+                opacity=".85"
+                strokeWidth={who === "papa" ? 4 : 2.7}
                 strokeLinecap="round"
               />
-            )}
-
-            {/* Neck with under-chin soft shadow */}
-            <rect x="33.5" y="49" width="13" height="12" rx="6" fill={`url(#skin-${uid})`} />
-            <ellipse cx="40" cy="52.5" rx="7.5" ry="3.2" fill={skinShadow} opacity="0.45" />
-
-            {/* Ears with inner depth */}
-            <circle cx="22.5" cy="39.5" r="5" fill={`url(#skin-${uid})`} />
-            <circle cx="22.8" cy="39.8" r="2.1" fill={skinShadow} opacity="0.32" />
-            <circle cx="57.5" cy="39.5" r="5" fill={`url(#skin-${uid})`} />
-            <circle cx="57.2" cy="39.8" r="2.1" fill={skinShadow} opacity="0.32" />
-
-            {/* Tiny gold earrings for Anjali */}
-            {isAnjali && (
-              <>
-                <circle cx="22" cy="43.5" r="1.7" fill="#F2C85B" />
-                <circle cx="58" cy="43.5" r="1.7" fill="#F2C85B" />
-              </>
-            )}
-
-            {/* Sculpted 3D head */}
-            <ellipse cx="40" cy="37" rx="17" ry="19.5" fill={`url(#skin-${uid})`} />
-
-            {/* Soft cheek warmth */}
-            <ellipse cx="29.5" cy="42.5" rx="4.8" ry="3" fill={`url(#blush-${uid})`} />
-            <ellipse cx="50.5" cy="42.5" rx="4.8" ry="3" fill={`url(#blush-${uid})`} />
-
-            {/* Dimensional hair crown */}
-            {isDadi && (
-              <path
-                d="M22.5 34.5c0-11 7.8-18.5 17.5-18.5s17.5 7.5 17.5 18.5c-5-5.5-11.2-8-17.5-8s-12.5 2.5-17.5 8z"
-                fill={`url(#hair-${uid})`}
-              />
-            )}
-            {isAnjali && (
-              <>
-                <path
-                  d="M22.5 35.5c0-12 7.8-19 17.5-19s17.5 7 17.5 19c-4.5-6.2-10-8.8-17.5-8.8s-13 2.6-17.5 8.8z"
-                  fill={`url(#hair-${uid})`}
-                />
-                <path
-                  d="M29 22.5c5.5-3.2 14.5-3.2 21 0"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="2.2"
-                  strokeLinecap="round"
-                  opacity="0.16"
-                />
-              </>
-            )}
-            {isPapa && (
-              <>
-                <path
-                  d="M22.5 33.5c0-10.8 7.5-17.5 17.5-17.5s17.5 6.7 17.5 17.5c-4-4.8-9.5-6.8-17.5-6.8s-13.5 2-17.5 6.8z"
-                  fill={`url(#hair-${uid})`}
-                />
-                {/* Subtle silver temple touches */}
-                <path d="M23 30c1.5-2.5 3.5-4 5.5-4.5" stroke="#CFCBC2" strokeWidth="2" strokeLinecap="round" fill="none" />
-                <path d="M57 30c-1.5-2.5-3.5-4-5.5-4.5" stroke="#CFCBC2" strokeWidth="2" strokeLinecap="round" fill="none" />
-              </>
-            )}
-            {member.hairStyle === "short" && (
-              <>
-                <path
-                  d="M22.5 34.5c-1-12 6.8-19.5 17.5-19.5s18.2 7.2 17.2 19.5c-4.2-5.4-10-7.8-17.2-7.8s-13 2.4-17.5 7.8z"
-                  fill={`url(#hair-${uid})`}
-                />
-                <path
-                  d="M31 20.5c5-2.6 13-2.6 18 0"
-                  fill="none"
-                  stroke="#FFFFFF"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  opacity="0.18"
-                />
-              </>
-            )}
-
-            {/* Eyebrows */}
-            <path
-              d="M29.5 33.5c2-1.4 4.8-1.4 6.6-0.2"
-              fill="none"
-              stroke={isDadi ? "#75746F" : "#2D2520"}
-              strokeWidth="1.9"
-              strokeLinecap="round"
-            />
-            <path
-              d="M43.9 33.3c1.8-1.2 4.6-1.2 6.6 0.2"
-              fill="none"
-              stroke={isDadi ? "#75746F" : "#2D2520"}
-              strokeWidth="1.9"
-              strokeLinecap="round"
-            />
-
-            {/* Expressive glossy eyes */}
-            <circle cx="33" cy="38" r="2.45" fill="#231A15" />
-            <circle cx="33.8" cy="37.1" r="0.85" fill="#FFFFFF" />
-            <circle cx="47" cy="38" r="2.45" fill="#231A15" />
-            <circle cx="47.8" cy="37.1" r="0.85" fill="#FFFFFF" />
-
-            {/* Soft nose bridge */}
-            <path
-              d="M40 39.2c-0.8 2.2-1.1 3.6 0 4.3 1.1 0.5 2-0.1 2-0.8"
-              fill="none"
-              stroke={skinShadow}
-              strokeWidth="1.4"
-              strokeLinecap="round"
-              opacity="0.52"
-            />
-
-            {/* Dadi bindi & round rim glasses with subtle lens sheen */}
-            {isDadi && (
-              <>
-                <circle cx="40" cy="31" r="2.1" fill="#B33C20" />
+              <g className="kin-eye">
+                <ellipse cx={x} cy="56.5" rx="4.3" ry="5.3" fill={ink} />
+                <circle cx={x + 1.4} cy="54.4" r="1.55" fill="#fffcf0" />
+              </g>
+              {glasses && (
                 <circle
-                  cx="33"
-                  cy="38.2"
-                  r="5.6"
-                  fill="#FFFFFF"
-                  fillOpacity="0.14"
-                  stroke="#3A3029"
-                  strokeWidth="1.5"
+                  cx={x}
+                  cy="57"
+                  r={who === "mili" ? 12 : 11}
+                  fill="#fff"
+                  fillOpacity=".07"
+                  stroke={who === "paati" ? "#ffd384" : ink}
+                  strokeWidth="2.35"
                 />
-                <circle
-                  cx="47"
-                  cy="38.2"
-                  r="5.6"
-                  fill="#FFFFFF"
-                  fillOpacity="0.14"
-                  stroke="#3A3029"
-                  strokeWidth="1.5"
-                />
-                <path
-                  d="M38.6 38c0.9-0.8 1.9-0.8 2.8 0"
-                  fill="none"
-                  stroke="#3A3029"
-                  strokeWidth="1.5"
-                />
-              </>
-            )}
-
-            {/* Papa classic tidy moustache */}
-            {isPapa && (
-              <path
-                d="M31.2 46.2c2.8-2.8 6.2-2.7 8.8-0.9 2.6-1.8 6-1.9 8.8 0.9-2.8 1-6.1 0.7-8.8-0.2-2.7 0.9-6 1.2-8.8 0.2z"
-                fill="#2E2520"
-              />
-            )}
-
-            {/* Warm smile */}
-            {!isPapa ? (
-              <path
-                d="M34.5 46.5c2.5 3.1 8.5 3.1 11 0"
-                fill="none"
-                stroke="#43261B"
-                strokeWidth="2.1"
-                strokeLinecap="round"
-              />
-            ) : (
-              <path
-                d="M36.2 49c2.2 1.8 5.4 1.8 7.6 0"
-                fill="none"
-                stroke="#43261B"
-                strokeWidth="1.7"
-                strokeLinecap="round"
-              />
-            )}
-          </g>
-        </svg>
-      )}
+              )}
+            </g>
+          ))}
+          {glasses && (
+            <path d="M53 56Q56 54 59 56" stroke={ink} strokeWidth="2" />
+          )}
+          <path
+            d="M55 58L53 64Q56 66 59 64"
+            stroke="#823629"
+            strokeWidth="1.6"
+            strokeLinecap="round"
+          />
+          {who === "paati" && <circle cx="61" cy="64" r="2" fill={gold} />}
+          <path d="M46 71Q56 76 66 71Q56 85 46 71" fill="#792c29" />
+          <path
+            d="M49 73Q56 76 63 73"
+            stroke="#fff4d8"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+          {who === "papa" && (
+            <path
+              d="M56 69Q46 62 38 75Q48 76 56 72Q64 76 74 75Q67 63 56 69"
+              fill={hair}
+            />
+          )}
+        </g>
+      </svg>
     </span>
   );
 }

@@ -82,6 +82,7 @@ const CHATTERJEE_MEMBERS: Record<ActorId, FamilyMember> = {
   rohan: {
     id: "rohan",
     name: "Mili",
+    portrait: "mili",
     hindiName: "মিলি",
     role: "Daughter · Delhi",
     locale: "bn-IN",
@@ -94,6 +95,7 @@ const CHATTERJEE_MEMBERS: Record<ActorId, FamilyMember> = {
   dadi: {
     id: "dadi",
     name: "Ma",
+    portrait: "ma",
     hindiName: "মা",
     role: "Mother · Kolkata",
     locale: "bn-IN",
@@ -108,6 +110,7 @@ const CHATTERJEE_MEMBERS: Record<ActorId, FamilyMember> = {
   anjali: {
     id: "anjali",
     name: "Mili",
+    portrait: "mili",
     hindiName: "মিলি",
     role: "Daughter · Delhi",
     locale: "bn-IN",
@@ -120,6 +123,7 @@ const CHATTERJEE_MEMBERS: Record<ActorId, FamilyMember> = {
   papa: {
     id: "papa",
     name: "Ma",
+    portrait: "ma",
     hindiName: "মা",
     role: "Mother · Kolkata",
     locale: "bn-IN",
@@ -288,6 +292,7 @@ const IYER_MEMBERS: Record<ActorId, FamilyMember> = {
   rohan: {
     id: "rohan",
     name: "Kavin",
+    portrait: "kavin",
     hindiName: "கவின்",
     role: "Grandson · Hyderabad",
     locale: "ta-IN",
@@ -300,6 +305,7 @@ const IYER_MEMBERS: Record<ActorId, FamilyMember> = {
   dadi: {
     id: "dadi",
     name: "Paati",
+    portrait: "paati",
     hindiName: "பாட்டி",
     role: "Grandmother · Chennai",
     locale: "ta-IN",
@@ -312,6 +318,7 @@ const IYER_MEMBERS: Record<ActorId, FamilyMember> = {
   anjali: {
     id: "anjali",
     name: "Kavin",
+    portrait: "kavin",
     hindiName: "கவின்",
     role: "Grandson · Hyderabad",
     locale: "ta-IN",
@@ -324,6 +331,7 @@ const IYER_MEMBERS: Record<ActorId, FamilyMember> = {
   papa: {
     id: "papa",
     name: "Paati",
+    portrait: "paati",
     hindiName: "பாட்டி",
     role: "Grandmother · Chennai",
     locale: "ta-IN",
@@ -652,11 +660,11 @@ export const DEMO_FAMILIES: Record<DemoFamilyId, DemoFamilyConfig> = {
     },
     sceneClass: "apna-scene-iyer",
     themeVars: {
-      "--primary": "#245C46",
-      "--primary-dark": "#173F30",
-      "--sunlight": "#F2DC9F",
-      "--sunlight-soft": "#FBF5E3",
-      "--paper": "#FEFCF6",
+      "--primary": "#59395C",
+      "--primary-dark": "#382443",
+      "--sunlight": "#FFDA93",
+      "--sunlight-soft": "#FBEAD8",
+      "--paper": "#FFFAF2",
       "--paper-elevated": "#FFFFFF",
     },
     openingNoteId: IYER_NOTE_ID,

@@ -1,0 +1,351 @@
+.apna-splash-inner {
+  pointer-events: none;
+}
+.splash-skip {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.chime,
+.create-home,
+.setup-nav button:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--primary);
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  padding: 10px 18px;
+  min-height: 46px;
+  font-weight: 600;
+  border-radius: 28px;
+  cursor: pointer;
+}
+.chime {
+  position: absolute;
+  bottom: 12%;
+  font-size: 14px;
+}
+.create-home {
+  width: 100%;
+  margin: 16px auto 0;
+  background: var(--primary);
+  color: var(--paper);
+}
+.home-setup,
+.setup-grid,
+.setup-grid label {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.home-setup small {
+  color: var(--ink-muted);
+  line-height: 1.45;
+}
+.setup-steps,
+.setup-nav,
+.setup-grid .simple-choice {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.setup-steps i {
+  flex: 1;
+  background: var(--primary);
+  height: 4px;
+  border-radius: 4px;
+}
+.setup-nav button:last-child {
+  flex: 1;
+}
+.setup-grid label {
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.setup-grid input:not([type="checkbox"]),
+.setup-grid select {
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: white;
+  color: var(--ink);
+  height: 46px;
+}
+.simple-choice input {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--primary);
+}
+.portrait-row,
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.swatches {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+.portrait-row button,
+.swatches button {
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  min-height: 46px;
+  background: transparent;
+  border: 2px solid transparent;
+  cursor: pointer;
+}
+.swatches i {
+  display: block;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+}
+.home-setup [aria-pressed="true"] {
+  border-color: var(--primary);
+  background: var(--sunlight-soft);
+}
+.home-setup button:disabled {
+  opacity: 0.4;
+}
+.setup-preview {
+  border-radius: 22px;
+  text-align: center;
+  padding: 18px;
+  overflow-wrap: anywhere;
+}
+.setup-preview h3 {
+  font:
+    500 24px Fraunces,
+    serif;
+  margin: 10px 0 3px;
+}
+[data-family-option],
+.apna-family-switch-btn {
+  overflow-wrap: anywhere;
+}
+.apna-scene-iyer {
+  --primary: #59395c;
+  --primary-dark: #382443;
+  --sunlight: #ffda93;
+  --sunlight-soft: #fbead8;
+  --paper: #fffaf2;
+}
+[data-demo-family] .apna-hero-card {
+  background: linear-gradient(
+    115deg,
+    var(--primary-dark),
+    var(--primary) 60%,
+    color-mix(in srgb, var(--primary), var(--sunlight) 16%)
+  );
+  box-shadow: 0 9px 18px -10px
+    color-mix(in srgb, var(--primary), transparent 45%);
+  isolation: isolate;
+  gap: 18px;
+}
+.home-window {
+  width: 41%;
+  height: 91%;
+  max-width: 178px;
+  position: absolute;
+  bottom: 0;
+  right: 4%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 100px 100px 0 0;
+  background: linear-gradient(#f2ad73, #ffdf97 56%, #e48e48);
+  box-shadow:
+    0 0 0 4px #ffdc9229,
+    0 0 0 5px #ffdda971;
+  overflow: hidden;
+}
+.apna-scene-chatterjee .home-window {
+  background: linear-gradient(#79b8c9, #ffe2bd 70%);
+  border-radius: 20px 20px 0 0;
+}
+.apna-scene-iyer .home-window {
+  background: linear-gradient(#ed9093, #ffd688 70%);
+  border-radius: 50% 50% 0 0;
+}
+.home-sun {
+  position: absolute;
+  width: 24%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: #fff5c9;
+  top: 19%;
+  right: 10%;
+  box-shadow: 0 0 22px 10px #fff4bc88;
+}
+.kin-bust {
+  display: block;
+  position: relative;
+  max-width: 95%;
+  filter: drop-shadow(2px 4px 6px #60272138);
+}
+[data-demo-family] .apna-hero-art {
+  width: 24%;
+  max-width: 100px;
+  bottom: -4%;
+  right: -2%;
+}
+[data-demo-family] .apna-hero-copy {
+  max-width: 54%;
+  overflow-wrap: anywhere;
+}
+[data-demo-family] .apna-hero-title {
+  line-height: 1.3 !important;
+}
+[data-demo-family] .apna-listen-btn {
+  max-width: 63%;
+  white-space: normal;
+  line-height: 1.3;
+}
+.apna-quick-action-btn {
+  border: 1px solid color-mix(in srgb, var(--primary), transparent 91%);
+  box-shadow: 0 3px 8px #50291107;
+}
+.apna-quick-action-btn svg {
+  background: var(--sunlight-soft);
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  border-radius: 13px;
+}
+.apna-quick-action-btn:nth-child(2) svg {
+  background: #ffe5d7;
+  color: #984821;
+}
+.apna-quick-action-btn:nth-child(3) svg {
+  background: color-mix(in srgb, var(--primary) 12%, white);
+}
+.apna-story-bridge {
+  background: linear-gradient(
+    115deg,
+    var(--sunlight-soft),
+    var(--paper-elevated)
+  );
+  border-color: transparent;
+}
+.apna-story-question,
+.apna-story-btn {
+  line-height: 1.55;
+  letter-spacing: normal;
+}
+.kin-eye,
+.kin-head {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.kin-head {
+  transform-origin: center 85%;
+}
+@keyframes blink33 {
+  0%,
+  94%,
+  99%,
+  100% {
+    transform: scaleY(1);
+  }
+  96.5% {
+    transform: scaleY(0.07);
+  }
+}
+@keyframes breathe33 {
+  0%,
+  100% {
+    transform: translateY(0) rotate(-1deg);
+  }
+  50% {
+    transform: translateY(-1.7px) rotate(2deg);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-eye {
+    animation: blink33 var(--blink) ease-in-out -1.8s infinite;
+  }
+  .kin-bust .kin-head {
+    animation: breathe33 6s ease-in-out infinite;
+  }
+}
+.window-detail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+[data-demo-family] .apna-hero-card {
+  gap: 14px;
+}
+[data-demo-family] .apna-listen-btn {
+  margin-top: 0;
+  padding: 5px 13px;
+}
+[data-demo-family] .apna-hero-art {
+  right: -1%;
+  bottom: -2%;
+}
+[data-demo-family] .apna-heading {
+  overflow-wrap: anywhere;
+}
+[data-demo-family] .apna-content:has(.home-window) {
+  gap: 16px;
+}
+[data-demo-family] .apna-content:has(.home-window) .apna-pull-indicator {
+  margin-bottom: -10px;
+}
+@font-face {
+  font-family: ApnaTamil;
+  font-display: swap;
+  font-weight: 400;
+  src: url("/fonts/tamil-400.woff2") format("woff2");
+  unicode-range: U+0B80-0BFF;
+}
+@font-face {
+  font-family: ApnaTamil;
+  font-display: swap;
+  font-weight: 600;
+  src: url("/fonts/tamil-600.woff2") format("woff2");
+  unicode-range: U+0B80-0BFF;
+}
+:root {
+  --font-body: "DM Sans", ApnaTamil, system-ui, sans-serif;
+  --font-display: Fraunces, ApnaTamil, Georgia, serif;
+}
+:lang(ta) .apna-hero-title {
+  font-size: 18px !important;
+  line-height: 1.45 !important;
+}
+:lang(ta) .apna-listen-btn {
+  font-size: 13px;
+}
+:lang(ta) .apna-quick-action-btn {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+:lang(ta) .apna-story-question,
+:lang(ta) .apna-story-btn {
+  font-family: ApnaTamil, var(--font-body);
+  line-height: 1.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-birds {
+    animation: drift33 9s ease-in-out infinite alternate;
+  }
+}
+@keyframes drift33 {
+  to {
+    transform: translate(12px, -5px);
+  }
+}

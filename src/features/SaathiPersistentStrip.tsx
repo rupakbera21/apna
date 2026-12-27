@@ -6,9 +6,10 @@ import { Mic, MicOff, Square } from "lucide-react";
 
 import type { VoiceSessionStatus } from "@/lib/voice-agent-client";
 import { getListeningLabel, SAATHI_STATUS_LABELS } from "@/lib/voice-saathi-constants";
-import { ApnaVoiceAura } from "@/components/ApnaVoiceAura";
+import { Pihu } from "@/components/Pihu";
 
 interface SaathiPersistentStripProps {
+  scene?: string;
   isSharmaDadi: boolean;
   locale: SaathiLocale;
   status: VoiceSessionStatus;
@@ -22,11 +23,12 @@ interface SaathiPersistentStripProps {
 }
 
 /**
- * Compact persistent in-app APNA Saathi strip rendered on controlled
+ * Compact persistent in-app Pihu strip rendered on controlled
  * destinations (e.g. Yaadein or Dadi Home) while a hands-free session
  * continues with the SAME microphone stream and WebSocket.
  */
 export function SaathiPersistentStrip({
+  scene,
   isSharmaDadi,
   locale,
   status,
@@ -71,8 +73,8 @@ export function SaathiPersistentStrip({
       role="region"
       aria-label={
         isEnded
-          ? hindi ? "अपना साथी बंद हो रहा है" : "APNA Saathi ending"
-          : hindi ? "अपना साथी सक्रिय है" : "APNA Saathi active"
+          ? hindi ? "पीहू बंद हो रही है" : "Pihu ending"
+          : hindi ? "पीहू सक्रिय है" : "Pihu active"
       }
       data-saathi-status={status}
     >
@@ -93,7 +95,7 @@ export function SaathiPersistentStrip({
           textAlign: "left",
         }}
       >
-        <ApnaVoiceAura volume={isEnded ? 0 : audioLevel} state={status} variant="compact" />
+        <Pihu scene={scene} level={isEnded || muted ? 0 : audioLevel} mood={muted?"muted":status} size={44} />
         <span className="apna-saathi-strip-label">{text}</span>
       </button>
 
@@ -115,7 +117,7 @@ export function SaathiPersistentStrip({
 
       <button
         type="button"
-        aria-label={hindi ? "अपना साथी बंद करें" : "Stop APNA Saathi"}
+        aria-label={hindi ? "पीहू बंद करें" : "Stop Pihu"}
         onClick={onStop}
         style={{
           minWidth: "48px",

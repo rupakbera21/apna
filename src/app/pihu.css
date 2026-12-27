@@ -1,0 +1,288 @@
+.pihu {
+  display: block;
+  flex: none;
+  overflow: visible;
+  pointer-events: none;
+}
+.pihu
+  :is(.pi-eye, .pi-head, .pi-breathe, .pi-beak, .pi-hop, .pi-wave, .pi-wing) {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.pi-smile {
+  display: none;
+}
+.pihu[data-mood="happy"] .pi-eye,
+.pihu[data-mood="muted"] .pi-eye {
+  display: none;
+}
+.pihu:is([data-mood="happy"], [data-mood="muted"]) .pi-smile {
+  display: block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pi-eye {
+    animation: piblink 4.7s infinite;
+  }
+  .pi-head {
+    animation: pitilt 7s ease-in-out infinite;
+  }
+  .pi-breathe {
+    animation: pibreathe 3s ease-in-out infinite;
+  }
+  .pi-hop {
+    transform: translateY(var(--lift));
+    transition: transform 0.11s;
+  }
+  .pihu .pi-wave {
+    transform-origin: 15% 70%;
+    transform: rotate(var(--flap));
+    transition: transform 0.12s;
+  }
+  .pihu[data-mood="responding"] .pi-beak {
+    transform-origin: center top;
+    animation: pitalk 0.28s infinite alternate;
+  }
+  .pihu:is([data-mood="thinking"], [data-mood="connecting"]) .pi-head {
+    animation: piwonder 0.88s infinite alternate ease-in-out;
+  }
+  .pihu[data-mood="knock"] .pi-wave {
+    animation: piknock 0.28s 4 alternate;
+  }
+  .pihu[data-mood="happy"] .pi-hop {
+    animation: pihop 0.45s 2;
+  }
+  .pihu[data-mood="fly"] .pi-wing,
+  .pihu[data-mood="fly"] .pi-wave {
+    animation: pifly 0.14s infinite alternate;
+  }
+  .pihu[data-mood="fly"] .pi-hop {
+    animation: pidodge 0.8s ease-in-out infinite alternate;
+  }
+  @keyframes piblink {
+    0%,
+    41%,
+    45%,
+    92%,
+    96%,
+    100% {
+      transform: scaleY(1);
+    }
+    43%,
+    94% {
+      transform: scaleY(0.05);
+    }
+  }
+  @keyframes pitilt {
+    0%,
+    62%,
+    93%,
+    100% {
+      transform: none;
+    }
+    72%,
+    82% {
+      transform: rotate(-7deg);
+    }
+  }
+  @keyframes pibreathe {
+    50% {
+      transform: translateY(-2px) scale(1.01);
+    }
+  }
+  @keyframes pitalk {
+    from {
+      transform: scaleY(0.45);
+    }
+    to {
+      transform: scaleY(var(--gape));
+    }
+  }
+  @keyframes piwonder {
+    to {
+      transform: rotate(10deg) translateY(-3px);
+    }
+  }
+  @keyframes piknock {
+    to {
+      transform: rotate(-29deg) translateY(-4px);
+    }
+  }
+  @keyframes pihop {
+    50% {
+      transform: translateY(-12px) rotate(7deg);
+    }
+  }
+  @keyframes pifly {
+    to {
+      transform: rotate(58deg) translateY(-14px);
+    }
+  }
+  @keyframes pidodge {
+    to {
+      transform: translate(16px, -12px) rotate(-8deg);
+    }
+  }
+}
+.pi-guide {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: -9px 0 -6px;
+  position: relative;
+  min-height: 78px;
+}
+.pi-guide button,
+.pi-panel button,
+.pi-widget {
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+  color: var(--primary-dark);
+  background: transparent;
+  padding: 0;
+}
+.pi-perch {
+  touch-action: none;
+  flex: none;
+  position: relative;
+  z-index: 2;
+  user-select: none;
+}
+.pi-perch span {
+  display: block;
+  filter: drop-shadow(0 4px 3px #62321915);
+}
+.pi-guide .pi-bubble {
+  position: relative;
+  background: #fffef9;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 2px 6px;
+  padding: 9px 13px;
+  border: 1px solid color-mix(in srgb, var(--primary) 14%, transparent);
+  border-radius: 18px 18px 18px 5px;
+  box-shadow: 0 5px 14px -9px #5331224a;
+  font-size: 15px;
+  line-height: 1.32;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.pi-bubble::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  bottom: 9px;
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  border: 1px solid color-mix(in srgb, var(--primary) 14%, transparent);
+  border-right: 0;
+  border-top: 0;
+  background: #fffef9;
+}
+.pi-bubble strong {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--primary);
+}
+.pi-bubble span {
+  color: var(--ink);
+  font-weight: 500;
+}
+.pi-bubble svg {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+.pi-senior .pi-bubble {
+  font-size: 18px;
+}
+.pi-guide .pi-bubble:hover,
+.pi-panel button:hover {
+  background: var(--sunlight-soft);
+}
+.pi-panel {
+  display: grid;
+  gap: 16px;
+  line-height: 1.4;
+}
+.pi-intro {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+.pi-intro p {
+  margin: 3px 0;
+}
+.pi-intro button {
+  width: 44px;
+  height: 44px;
+  flex: none;
+  background: var(--sunlight-soft);
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+}
+.pi-actions {
+  border: 1px solid var(--rule);
+  background: var(--paper-elevated);
+  border-radius: 20px;
+  overflow: hidden;
+}
+.pi-actions button {
+  font-weight: 600;
+  display: grid;
+  grid-template-columns: 24px 1fr 18px;
+  gap: 14px;
+  align-items: center;
+  padding: 14px;
+  text-align: left;
+  min-height: 56px;
+  width: 100%;
+}
+.pi-actions button + button {
+  border-top: 1px solid var(--rule);
+}
+.pi-options {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-around;
+  gap: 6px;
+}
+.pi-options button {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+}
+.pi-widget {
+  width: 100%;
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #fff9ef;
+  font-size: 18px;
+  line-height: 1.5;
+  text-align: left;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pi-perch:hover .pihu {
+    transform: rotate(-7deg) scale(1.08);
+    transition: transform 0.28s;
+  }
+  .pi-guide .pi-bubble {
+    animation: piinvite 0.38s ease-out both;
+    transform-origin: bottom left;
+  }
+  @keyframes piinvite {
+    from {
+      transform: scale(0.93);
+      opacity: 0.2;
+    }
+  }
+}

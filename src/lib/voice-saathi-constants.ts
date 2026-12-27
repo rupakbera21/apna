@@ -18,12 +18,12 @@ export const SAATHI_LANGUAGE_NAME: Record<SaathiLocale, "Hindi" | "English"> = {
 };
 
 export const SAATHI_GREETINGS: Record<SaathiLocale, string> = {
-  "hi-IN": "नमस्ते, मैं अपना का एआई सहायक हूँ। क्या मदद करूँ?",
-  "en-IN": "Hello, I’m APNA’s AI assistant. How can I help?",
+  "hi-IN": "नमस्ते! मैं पीहू हूँ, अपना की एआई साथी। कैसे हो?",
+  "en-IN": "Hi, I’m Pihu, APNA’s AI guide. How are you?",
 };
 
 export const SAATHI_GOODBYE: Record<SaathiLocale, string> = {
-  "hi-IN": "दादी, अभी मैं चलता हूँ। जब मन हो, फिर से बात कीजिए।",
+  "hi-IN": "दादी, अभी मैं चलती हूँ। जब मन हो, फिर से बात कीजिए।",
   "en-IN": "I’ll stop here for now. I’m here whenever you want to talk.",
 };
 
@@ -31,7 +31,7 @@ export function getSaathiGoodbye(locale: SaathiLocale, isDadi: boolean): string 
   if (locale === "hi-IN") {
     return isDadi
       ? SAATHI_GOODBYE["hi-IN"]
-      : "अभी मैं चलता हूँ। जब मन हो, फिर से बात कीजिए।";
+      : "अभी मैं चलती हूँ। जब मन हो, फिर से बात कीजिए।";
   }
   return SAATHI_GOODBYE["en-IN"];
 }
@@ -45,8 +45,8 @@ export const SAATHI_STATUS_LABELS = {
   "hi-IN": {
     connecting: "जुड़ रहा है…",
     listening: "आप बोलिए, दादी",
-    thinking: "समझ रहा हूँ…",
-    responding: "अपना साथी बोल रहा है",
+    thinking: "समझ रही हूँ…",
+    responding: "पीहू बोल रही है",
     muted: "माइक बंद है",
     stopping: "बंद हो रहा है…",
     ended: "बातचीत समाप्त",
@@ -55,7 +55,7 @@ export const SAATHI_STATUS_LABELS = {
     connecting: "Connecting…",
     listening: "I’m listening",
     thinking: "Understanding…",
-    responding: "APNA Saathi is speaking",
+    responding: "Pihu is speaking",
     muted: "Microphone muted",
     stopping: "Stopping…",
     ended: "Conversation ended",

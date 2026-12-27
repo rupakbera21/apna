@@ -112,9 +112,18 @@ Open http://localhost:3000.
 
 ---
 
-### Try APNA Saathi
+### Meet Pihu on Ghar
 
-Open **Ghar → APNA Saathi**, **Calls → Voice guide**, or Dadi’s **अपना साथी से बोलें**. The sheet offers tap shortcuts even without a voice key. Opening it checks configuration without starting the mic or requesting a signed session.
+Tap the sparrow beside the incoming update. Open the sender’s Radio message, preview a call or choose **Busy? Draft a reply**. Edit the suggested text and check the person before you send. In the demo, only the current tab changes. Drag Pihu for a playful invitation to call.
+
+- Pihu wears a different accessory in each of the three demo homes. Language changes keep the outfit. The guide has 10 Indian languages plus English. The speaker button can send fixed interface phrases to Bulbul. A matching local device voice is a fallback. No microphone is needed for this.
+- **Quiet for today** suppresses the knock until the next IST day. Only a day and interaction state are saved per home and person in local storage. Pihu does not monitor other apps.
+- **Pin Pihu** opens a floating companion on browsers supporting Document Picture-in-Picture. Keep the APNA tab open. Other browsers use the in-app guide. This is a browser feature, with no native lock-screen widget or push delivery.
+- Run `node tests/e2e/day4-2-pihu.mjs` against a local demo build for the mocked walkthrough. The guide never activates a live voice session automatically.
+
+### Talk to Pihu
+
+Open **Ghar → Talk to Pihu**, **Calls → Voice guide**, or Dadi’s **पीहू से बोलें**. The sheet offers tap shortcuts even without a voice key. Opening it checks configuration without starting the mic or requesting a signed session.
 
 1. In your local `.env.local`, set the four server-only Voice Agents credentials above, `SARVAM_VOICE_AGENT_VERSION=5` for the committed APNA V5 agent and `APNA_VOICE_AGENT_ENABLED=true`. Keep both private flags off. The general Sarvam key supports intent classification and does not sign voice sessions.
 2. Run `npm run dev` on localhost, choose Hindi or English, tap **Start voice**, then grant microphone access. Use fictional details only. Sarvam may retain voice and transcripts.
@@ -132,7 +141,7 @@ Open **Ghar → APNA Saathi**, **Calls → Voice guide**, or Dadi’s **अप�
 | **Sarvam 105B** | `sarvam-105b` | Grounded radio summary (`/api/edition`) |
 | **Bulbul** | `bulbul:v4-flash` | Spoken WAV narration (`/api/narrate`) |
 | **Prism** | `sarvam-prism` | Follow-up intent & sensitivity decision (`/api/assistant/follow-up`) |
-| **Voice Agents** | `@sarvam/voice-agents-sdk@0.0.42` | APNA Saathi in Hindi or English, with tap shortcuts when voice is off |
+| **Voice Agents** | `@sarvam/voice-agents-sdk@0.0.42` | Pihu in Hindi or English, with tap shortcuts when voice is off |
 
 ---
 

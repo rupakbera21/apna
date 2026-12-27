@@ -245,7 +245,7 @@ async function run() {
     assert(await simPage.evaluate(() => document.documentElement.lang === "bn-IN" &&
       window.__voiceLocale === "Hindi" && window.__wsCount === 1),
       "Hindi Saathi opens Bengali Radio without changing the Bengali UI");
-    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop APNA Saathi/i }).click();
+    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop Pihu/i }).click();
     await simPage.waitForFunction(() => window.__lateMicTracks.every(t => t.readyState === "ended"));
     await simPage.evaluate(() => localStorage.clear());
 
@@ -269,7 +269,7 @@ async function run() {
     assert(true, "6. Hands-free OPEN_MEMORIES navigated to Yaadein with compact Saathi strip visible");
 
     // Stop the active hands-free session via the compact strip Stop button
-    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop APNA Saathi|अपना साथी बंद करें/i }).click();
+    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop Pihu|पीहू बंद करें/i }).click();
     await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
 
     const allLogs = capturedConsole.join("\n");
@@ -342,7 +342,7 @@ async function run() {
     await simPage.locator("[data-saathi-reminder]").waitFor({ timeout: 8000 });
     const confirmDisabled = await simPage.getByRole("button", { name: "Confirm reminder", exact: true }).isDisabled();
     assert(confirmDisabled, "10. Unnamed voice reminder disables Confirm until contact is chosen");
-    await simPage.getByRole("dialog").getByRole("button", {name:"Stop Saathi"}).click();
+    await simPage.getByRole("dialog").getByRole("button", {name:"Stop Pihu"}).click();
     await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"));
     await simPage.getByRole("button", { name: "Close sheet" }).click();
 
@@ -354,7 +354,7 @@ async function run() {
     await simPage.getByRole("button", { name: /Start voice/i }).click();
     await simPage.waitForFunction(() => !document.querySelector('[role="dialog"]'), null, { timeout: 8000 });
     await simPage.waitForTimeout(150);
-    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop APNA Saathi|अपना साथी बंद करें/i }).click();
+    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop Pihu|पीहू बंद करें/i }).click();
     await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
     assert(true, "11. Hands-free OPEN_CONVERSATION minimized sheet and kept compact strip usable");
 
@@ -498,10 +498,10 @@ async function run() {
     });
     await simPage.getByRole("heading", { name: /Adhuri baat|अधूरी बात/i }).waitFor({ state: "visible", timeout: 5000 });
     assert(true, "16. GO_BACK returned to Calls (Adhuri baat) from Yaadein");
-    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop APNA Saathi|अपना साथी बंद करें/i }).click();
+    await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop Pihu|पीहू बंद करें/i }).click();
     await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
 
-    // 17. P1.9: Theme override on <main> propagates to portal & Aura canvas fill
+    // 17. P1.9: Theme override on <main> propagates to portal & Pihu scarf fill
     await simPage.getByRole("button", { name: /Voice guide/i }).click();
     await simPage.evaluate(() => {
       const m = document.querySelector("main");
@@ -513,17 +513,17 @@ async function run() {
     await simPage.waitForTimeout(200);
     const themeCheck = await simPage.evaluate(() => {
       const portal = document.querySelector(".apna-sheet-backdrop");
-      const canvas = portal?.querySelector("canvas");
+      const scarf = portal?.querySelector("[data-pihu-scarf]");
       const portalCs = portal ? window.getComputedStyle(portal) : null;
       return {
         saathiAura: portalCs?.getPropertyValue("--saathi-aura").trim() || "",
-        canvasFill: canvas?.dataset.auraFill || "",
-        canvasGlow: canvas?.dataset.auraGlow || "",
+        scarfFill: scarf && getComputedStyle(scarf).fill,
+        
       };
     });
     assert(
-      themeCheck.saathiAura === "#880088" && themeCheck.canvasFill === "#880088",
-      `17. Theme override propagated to portal & Aura canvas (${JSON.stringify(themeCheck)})`
+      themeCheck.saathiAura === "#880088" && themeCheck.scarfFill === "rgb(136, 0, 136)",
+      `17. Theme override propagated to portal & Pihu scarf (${JSON.stringify(themeCheck)})`
     );
 
     // 18. P1.6: Play current prompt enabled when Calls has an eligible source
@@ -537,7 +537,7 @@ async function run() {
     await simPage.setViewportSize({ width: 360, height: 640 });
     await simPage.getByRole("button", { name: "Family", exact: true }).click();
     await simPage.locator("main .apna-person-row").filter({ hasText: "Dadi" }).first().click();
-    await simPage.getByRole("button", { name: "अपना साथी से बोलें" }).click();
+    await simPage.getByRole("button", { name: "पीहू से बोलें" }).click();
     const dadiLanguages = simPage.getByRole("group", { name: "जवाब की भाषा" });
     await dadiLanguages.waitFor({ state: "visible" });
     assert(await dadiLanguages.getByRole("button", { name: "हिन्दी" }).getAttribute("aria-pressed") === "true",

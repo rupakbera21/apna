@@ -1815,13 +1815,6 @@ export function ApnaApp({
         targetLanguage: currentMember.locale,
       });
 
-  const dadiStarter = resolveCallStarter({
-    note: incoming,
-    edition,
-    viewerId: activeActor,
-    targetLanguage: activeDisplayLocale,
-  });
-
   const renderGhar = () => {
     const recentNotes = received.slice(1);
     const playingHere = isPlaying && (isPrivateMode || (incoming?.id === latestNote?.id && !activeAudioKey?.startsWith("calls:") && !activeAudioKey?.startsWith("yaadein:")));
@@ -2453,11 +2446,7 @@ export function ApnaApp({
       </div>
 
       <p className="apna-muted apna-hindi" style={{ fontSize: "15px" }}>
-        {incoming
-          ? dadiStarter.question
-            ? `${dadiStarter.heading}: “${dadiStarter.question}”`
-            : `${incomingDisplayName} · Demo`
-          : elderEmptyLabel}
+        {incoming ? uiCatalog.common.demoNote : elderEmptyLabel}
       </p>
 
       <button

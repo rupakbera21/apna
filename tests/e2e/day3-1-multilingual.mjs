@@ -280,7 +280,9 @@ async function run() {
     await page.getByTestId("ghar-lang-btn").click();
     await page.locator('[data-lang-option="bn-IN"]').click();
     await page.waitForFunction(() => document.documentElement.lang === "bn-IN");
-    await page.getByRole("button", { name: /Papa/i }).first().click();
+    assert(await page.getByTestId("ghar-letter").getAttribute("data-sender") === "papa", "Anjali receives Papa's latest update");
+    await page.locator(".apna-listen-btn").click();
+    await page.locator(".apna-play-circle").waitFor();
     await page.waitForTimeout(300);
     const anjaliPapaScreen = await page.innerText("body");
     assert(

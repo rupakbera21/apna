@@ -372,7 +372,7 @@ async function run() {
 
     // CHECK 6 & 7: Sign out (test WITH delayed failing remote logout!) → immediately hides private UI
     logoutBehavior = "fail-delayed";
-    await page.getByRole("button", { name: "Open family settings" }).click();
+    await page.getByRole("button", { name: /Open family settings|Switch person|सदस्य बदलें/i }).click();
     await page.waitForTimeout(300);
     await page.getByRole("button", { name: /Sign out/i }).click();
     // Immediately check BEFORE the 800ms delayed logout responds
@@ -380,12 +380,12 @@ async function run() {
     const signedOutGhar = await page.innerText("body");
     assert(!signedOutGhar.includes("Private train update"), "6a. Demo Ghar cleared Private train update immediately on sign-out");
     assert(!signedOutGhar.includes("The train is late."), "6b. Demo Ghar cleared train transcript immediately on sign-out");
-    assert(signedOutGhar.includes("Sharma family"), "6c. Restored Demo Ghar safely");
+    assert(/sharma family/i.test(signedOutGhar), "6c. Restored Demo Ghar safely");
     await page.screenshot({ path: path.join(OUT_DIR, "04-signed-out-demo-ghar.png") });
     results.push("Check 6: PASS");
 
     // Tap Listen while signed out
-    await page.getByRole("button", { name: /Listen to Family Radio/i }).click();
+    await page.getByRole("button", { name: /Listen to Family Radio|Listen in/i }).click();
     await page.waitForTimeout(400);
     const signedOutRadio = await page.innerText("body");
     assert(!signedOutRadio.includes("The train is late."), "7a. Signed-out Listen does NOT expose private train note");

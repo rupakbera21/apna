@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { isAcceptedAudioMime, MAX_AUDIO_BYTES } from "@/lib/audio";
+import { normalizeLocaleTag } from "@/lib/languages";
 import { SarvamApiError } from "@/lib/server/sarvam/client";
 import { transcribeWithSaaras } from "@/lib/server/sarvam/transcribe";
 import {
@@ -67,8 +68,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const languageCode =
-      rawLocale === "hi-IN" || rawLocale === "en-IN" ? rawLocale : "unknown";
+    const languageCode = normalizeLocaleTag(rawLocale) ?? "unknown";
 
     const filename =
       file instanceof File && file.name ? file.name : "note.webm";

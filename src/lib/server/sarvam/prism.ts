@@ -1,3 +1,4 @@
+import type { SupportedLocale } from "@/lib/contracts";
 import { SarvamApiError, sarvamFetch } from "./client";
 import {
   PrismIntentSchema,
@@ -18,7 +19,7 @@ export async function decideWithPrism(options: {
   text: string;
   speakerRole: "self" | "other";
   sourceKind: "note" | "memory";
-  locale: "en-IN" | "hi-IN";
+  locale: SupportedLocale;
 }): Promise<PrismNormalizedDecision> {
   const { text, speakerRole, sourceKind, locale } = options;
 

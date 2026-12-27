@@ -1,9 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import {
   Bell,
   ChevronRight,
+  Globe,
+  Image as ImageIcon,
   Mic,
   Phone,
   Play,
@@ -37,7 +40,7 @@ import {
   SHARMA_MEMBERS,
   createInitialSampleEdition,
   createInitialSampleNotes,
-  formatDisplayDate,
+  createLocalizedSampleEdition,
   formatRelativeNoteTime,
   getTimeAwareGreeting,
 } from "@/lib/sample-data";
@@ -58,6 +61,14 @@ import { ToastNotice } from "@/components/MotionPrimitives";
 import { RecordView, type DraftCapture } from "./RecordView";
 import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
+import { LanguageSheet } from "./LanguageSheet";
+import { getLanguageMeta, resolveNoteSourceLocale } from "@/lib/languages";
+import { getUiCatalog, interpolate } from "@/lib/i18n/messages";
+import {
+  clearLanguagePrefs,
+  loadLanguagePrefs,
+  saveLanguagePrefs,
+} from "@/lib/language-prefs";
 import { YaadeinView } from "./YaadeinView";
 import { YaadeinComposer } from "./YaadeinComposer";
 import { YaadeinDetailView } from "./YaadeinDetailView";
@@ -66,9 +77,11 @@ import type { ActiveCallsHandoff, CallReminder } from "@/lib/assistant-contracts
 import { resolveActiveCallsSource, selectViewerReminders } from "@/lib/assistant-selectors";
 import { formatIstReminderLabel } from "@/lib/assistant-time";
 import { canViewMemory } from "@/lib/yaadein-selectors";
-import type { MemoryKind, YaadeinMemory } from "@/lib/yaadein-contracts";
-import { createSamplePickleMemory } from "@/lib/yaadein-selectors";
-import { chunkTextForNarration } from "@/lib/yaadein-selectors";
+import { SAMPLE_PICKLE_MEMORY_ID, type MemoryKind, type YaadeinMemory } from "@/lib/yaadein-contracts";
+import {
+  chunkTextForNarration,
+  createSamplePickleMemory,
+} from "@/lib/yaadein-selectors";
 
 type ActiveScreen =
   | "ghar"
@@ -131,9 +144,15 @@ export function ApnaApp() {
   const [yaadeinPreset, setYaadeinPreset] = useState<
     { imageUrl: string; title?: string; locale?: SupportedLocale } | undefined
   >(undefined);
+  const [yaadeinDetailFromGhar, setYaadeinDetailFromGhar] = useState(false);
   const [reminders, setReminders] = useState<CallReminder[]>([]);
   const [callsHandoff, setCallsHandoff] = useState<ActiveCallsHandoff | null>(null);
   const [focusedReminderId, setFocusedReminderId] = useState<string | null>(null);
+  const [languageSheetOpen, setLanguageSheetOpen] = useState(false);
+  const [languageSheetMode, setLanguageSheetMode] = useState<"ui" | "radio">("ui");
+  const [demoDisplayLocale, setDemoDisplayLocale] = useState<SupportedLocale | null>(null);
+  const [demoListeningLocale, setDemoListeningLocale] = useState<SupportedLocale | null>(null);
+  const [demoCaptureLocale, setDemoCaptureLocale] = useState<SupportedLocale | "auto" | null>(null);
   const [pendingCallsAudioToken, setPendingCallsAudioToken] = useState<number | null>(null);
   const callsAudioTokenRef = useRef(0);
   const [gharNowTick, setGharNowTick] = useState<number>(() => Date.now());
@@ -166,7 +185,7 @@ export function ApnaApp() {
   const narrationQueueRef = useRef<{
     chunks: string[];
     index: number;
-    languageCode: "en-IN" | "hi-IN";
+    languageCode: SupportedLocale;
     actorId?: VoiceActorId;
     deliveryTone?: DeliveryTone;
     isMixedSource?: boolean;
@@ -176,7 +195,7 @@ export function ApnaApp() {
   const failedNarrationChunkRef = useRef<{
     chunks: string[];
     index: number;
-    languageCode: "en-IN" | "hi-IN";
+    languageCode: SupportedLocale;
     actorId?: VoiceActorId;
     deliveryTone?: DeliveryTone;
     isMixedSource?: boolean;
@@ -375,7 +394,7 @@ export function ApnaApp() {
   const requestNarration = useCallback(
     async (options: {
       text: string;
-      languageCode: "en-IN" | "hi-IN";
+      languageCode: SupportedLocale;
       actorId?: VoiceActorId;
       deliveryTone?: DeliveryTone;
       isMixedSource?: boolean;
@@ -722,7 +741,7 @@ export function ApnaApp() {
     setDraft(prev => prev?.blob === draft.blob ? { ...prev, ...result } : prev);
   };
 
-  const clearPlayer = () => {
+  const clearPlayer = useCallback(() => {
     editionController.current?.abort();
     narrationReqSeqRef.current += 1;
     narrationQueueRef.current = null;
@@ -738,7 +757,7 @@ export function ApnaApp() {
     setOverrideAudioUrl(null);
     setActiveAudioKey(null);
     setActiveAudioSource("narration");
-  };
+  }, [pauseSharedAudio]);
 
   const isPrivateMode = Boolean(
     privateFamily.enabled && privateFamily.family && privateFamily.session
@@ -801,7 +820,63 @@ export function ApnaApp() {
   const activePrivateMember = isPrivateMode ? privateFamily.currentMember : null;
   const activeDisplayLocale: SupportedLocale = isPrivateMode
     ? (activePrivateMember?.preferred_locale ?? "en-IN")
-    : currentMember.locale;
+    : (demoDisplayLocale ?? currentMember.locale);
+  const activeListeningLocale: SupportedLocale = isPrivateMode
+    ? activeDisplayLocale
+    : (demoListeningLocale ?? activeDisplayLocale);
+  const uiCatalog = getUiCatalog(activeDisplayLocale);
+  const activeLangMeta = getLanguageMeta(activeDisplayLocale);
+  const activeListeningMeta = getLanguageMeta(activeListeningLocale);
+  // The active edition belongs to one note. A previous note's temporary choice must not follow it.
+  const radioItemLocale = pendingLanguage ?? edition.languageCode;
+
+  // Hydrate scoped demo language prefs on persona switch (never stores notes/private data).
+  useEffect(() => {
+    if (isPrivateMode) return;
+    const loaded = loadLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, currentMember.locale);
+    setDemoDisplayLocale(loaded.displayLocale);
+    setDemoListeningLocale(loaded.listeningLocale);
+    setDemoCaptureLocale(loaded.captureLocale);
+  }, [isPrivateMode, activeActor, currentMember.locale]);
+
+  // Keep <html lang> synced to the active reading language.
+  useEffect(() => {
+    if (typeof document !== "undefined") {
+      document.documentElement.lang = activeDisplayLocale;
+    }
+  }, [activeDisplayLocale]);
+
+  const selectAppLanguage = useCallback(
+    (next: SupportedLocale) => {
+      if (isPrivateMode) {
+        setToastMsg(
+          next === "en-IN" || next === "hi-IN"
+            ? uiCatalog.language.savedToast.replace("{lang}", getLanguageMeta(next).nativeName)
+            : "Private family storage supports English and Hindi right now. Demo supports all 10 Indian languages."
+        );
+        return;
+      }
+      setDemoDisplayLocale(next);
+      setDemoListeningLocale(next);
+      setDemoCaptureLocale(next);
+      clearPlayer();
+      setEdition((prev) =>
+        prev.id.startsWith("edition-sample-") ? createLocalizedSampleEdition(next) : prev
+      );
+      saveLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, {
+        version: 1,
+        displayLocale: next,
+        listeningLocale: next,
+        captureLocale: next,
+      });
+      setToastMsg(
+        interpolate(getUiCatalog(next).language.savedToast, {
+          lang: getLanguageMeta(next).nativeName,
+        })
+      );
+    },
+    [isPrivateMode, activeActor, uiCatalog.language.savedToast, clearPlayer]
+  );
   const activeDisplayName = isPrivateMode
     ? (activePrivateMember?.display_name ?? "Family")
     : currentMember.name;
@@ -877,6 +952,25 @@ export function ApnaApp() {
       return;
     }
     const { key, request } = selected;
+    // Reserve the 11-locale prepared Friday bulletin strictly for the unmodified
+    // Rohan seed note when viewed by someone authorized to see all 3 seed notes.
+    // Individual notes (Papa, Anjali, user-edited template notes, replies) ALWAYS
+    // keep their exact author, text, source ID, audience, and reply parent.
+    if (
+      !isPrivateSource &&
+      source.id === "note-sample-rohan" &&
+      !source.edited &&
+      (activeActor === "rohan" || activeActor === "dadi")
+    ) {
+      const localEd = createLocalizedSampleEdition(target);
+      setEdition(localEd);
+      setPendingLanguage(null);
+      setRetryLanguage(null);
+      setAnnouncement(
+        `Sample family radio ready in ${getLanguageMeta(target).englishName}.`
+      );
+      return;
+    }
     const controller = new AbortController();
     editionController.current = controller;
     const cached = editionCacheRef.current.get(key);
@@ -960,12 +1054,10 @@ export function ApnaApp() {
     setToastMsg("Sending…");
     const scopeEpoch = sessionScopeEpochRef.current;
     try {
-      const resolvedLocale: SupportedLocale =
-        /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
-          ? "hi-IN"
-          : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
-            ? "en-IN"
-            : draft.languageCode;
+      const resolvedLocale: SupportedLocale = resolveNoteSourceLocale(
+        editedTranscript,
+        draft.languageCode
+      );
 
       const res = await privateFamily.sendPrivateNote({
         recipientId: targetMember.user_id,
@@ -1026,12 +1118,10 @@ export function ApnaApp() {
     if (!draft || sending.current || retryRef.current || activeActor === recipientId) return;
     sending.current = true;
     const reqId = crypto.randomUUID();
-    const resolvedLocale: SupportedLocale =
-      /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
-        ? "hi-IN"
-        : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
-          ? "en-IN"
-          : draft.languageCode;
+    const resolvedLocale: SupportedLocale = resolveNoteSourceLocale(
+      editedTranscript,
+      draft.languageCode
+    );
 
     const nowIso = new Date().toISOString();
     const newNote: FamilyNote = {
@@ -1047,7 +1137,7 @@ export function ApnaApp() {
       durationSec: draft.durationSec,
       createdAt: nowIso,
       parentNoteId: replyParentNoteId ?? undefined,
-      isSample: draft.source === "sample",
+      isSample: false,
       source: draft.source,
       summaryLine: editedTranscript.length > 56 ? editedTranscript.slice(0, 56).trim() + "…" : editedTranscript,
       clientRequestId: reqId,
@@ -1107,7 +1197,7 @@ export function ApnaApp() {
         : saveToYaadein ? "Sent and saved to Yaadein" : "Added to this demo tab"
     );
     navigateTo("radio", "forward");
-    void showEdition(newNote, currentMember.locale);
+    void showEdition(newNote, activeListeningLocale);
   };
 
   const inbox = visibleNotes(notes, activeActor);
@@ -1294,7 +1384,7 @@ export function ApnaApp() {
 
   const openNote = (note: FamilyNote) => {
     navigateTo("radio", "forward");
-    void showEdition(note, isPrivateMode ? activeDisplayLocale : currentMember.locale);
+    void showEdition(note, activeListeningLocale);
   };
 
   const openPrivateNote = (privNote: PrivateNoteRow) => {
@@ -1336,7 +1426,12 @@ export function ApnaApp() {
       }
       return;
     }
-    if (latestNote && edition.noteTextFallback && !pendingLanguage && !retryLanguage && !activeAudioUrl) {
+    if (
+      latestNote &&
+      (edition.languageCode !== activeListeningLocale ||
+        !edition.sourceIds.includes(latestNote.id) ||
+        (edition.noteTextFallback && !pendingLanguage && !retryLanguage && !activeAudioUrl))
+    ) {
       openNote(latestNote);
     } else {
       navigateTo("radio", "forward");
@@ -1388,6 +1483,10 @@ export function ApnaApp() {
   };
 
   const confirmResetSampleData = () => {
+    clearLanguagePrefs(SANDBOX_FAMILY_ID);
+    setDemoDisplayLocale(null);
+    setDemoListeningLocale(null);
+    setDemoCaptureLocale(null);
     sessionScopeEpochRef.current += 1;
     clearPlayer();
     const toRevoke = new Set<string>();
@@ -1509,9 +1608,6 @@ export function ApnaApp() {
 
   const renderGhar = () => {
     const recentNotes = inbox.filter(n => n.id !== latestNote?.id).slice(0, 2);
-    const activeDurationLabel = latestNote?.durationSec
-      ? `0:${String(latestNote.durationSec).padStart(2, "0")}`
-      : "Text";
 
     const homeAnimClass = hasPlayedHomeEntranceRef.current
       ? getTransitionClass("apna-trans-tab")
@@ -1566,27 +1662,43 @@ export function ApnaApp() {
             aria-label="APNA home"
             onClick={() => navigateTo("ghar", "tab")}
           >
-            <BrandLogo variant="dark" height={30} />
+            <BrandLogo variant="dark" height={28} />
           </button>
 
-          <button
-            type="button"
-            className="apna-header-right"
-            aria-label="Open family settings"
-            onClick={() => navigateTo("family", "tab")}
-          >
-            <span className="apna-family-label">
-              {isPrivateMode && privateFamily.family
-                ? privateFamily.family.name
-                : `${SANDBOX_FAMILY_NAME} · Demo`}
-            </span>
-            <FamilyAvatar member={activeAvatarMember} size={40} />
-          </button>
+          <div className="apna-header-controls">
+            <button
+              type="button"
+              className="apna-lang-pill"
+              data-testid="ghar-lang-btn"
+              aria-label={`${uiCatalog.language.chooseLanguage}: ${activeLangMeta.nativeName}`}
+              onClick={() => {
+                setLanguageSheetMode("ui");
+                setLanguageSheetOpen(true);
+              }}
+            >
+              <Globe size={15} aria-hidden="true" />
+              <span lang={activeLangMeta.code}>{activeLangMeta.nativeName}</span>
+            </button>
+
+            <button
+              type="button"
+              className="apna-header-right"
+              aria-label={uiCatalog.home.switchPerson}
+              onClick={() => navigateTo("family", "tab")}
+              style={{ gap: "6px" }}
+            >
+              <FamilyAvatar member={activeAvatarMember} size={38} />
+            </button>
+          </div>
         </header>
 
-        <section className="apna-greeting-block">
-          <p className="apna-kicker">{!showSplash && formatDisplayDate()}</p>
-          <h1 className="apna-heading">
+        <section className="apna-greeting-block" style={{ marginTop: "2px", gap: "2px" }}>
+          <p className="apna-kicker" style={{ fontSize: "12px" }}>
+            {isPrivateMode && privateFamily.family
+              ? privateFamily.family.name
+              : `${SANDBOX_FAMILY_NAME} · ${uiCatalog.home.demoSuffix}`}
+          </p>
+          <h1 className="apna-heading" style={{ fontSize: "24px", lineHeight: 1.2 }}>
             {!showSplash && getTimeAwareGreeting(
               activeAvatarMember.name,
               activeAvatarMember.hindiName,
@@ -1597,21 +1709,17 @@ export function ApnaApp() {
 
         <section
           className={`apna-hero-card ${isPlaying ? "is-playing" : ""}`}
-          aria-label="Family Radio"
+          aria-label={uiCatalog.home.familyRadio}
+          style={{ padding: "18px 18px 16px", minHeight: "152px" }}
         >
           <div className="apna-hero-glow" aria-hidden="true" />
           <div className="apna-hero-copy">
             <p className="apna-hero-kicker">
-              {isPrivateMode && privateFamily.family ? privateFamily.family.name : "Family Radio"}
+              {isPrivateMode && privateFamily.family ? privateFamily.family.name : uiCatalog.home.familyRadio}
             </p>
-            <h2 className="apna-hero-title">
-              Ghar ki
-              <br />
-              khabar
+            <h2 className="apna-hero-title" style={{ fontSize: "22px", lineHeight: 1.15 }}>
+              {heroSubtitle || uiCatalog.home.familyRadio}
             </h2>
-            {heroSubtitle && (
-              <p className="apna-hero-subtitle">{heroSubtitle}</p>
-            )}
           </div>
 
           <button
@@ -1622,7 +1730,7 @@ export function ApnaApp() {
                 ? "Family radio is playing, tap to expand player"
                 : isPrivateMode && !activePrivateNote
                   ? "Record your first private family update"
-                  : `Listen to Family Radio, ${activeDurationLabel}`
+                  : interpolate(uiCatalog.home.listenIn, { lang: activeListeningMeta.nativeName })
             }
             onClick={openSelected}
           >
@@ -1638,18 +1746,112 @@ export function ApnaApp() {
             ) : isPrivateMode && !activePrivateNote ? (
               <>
                 <Mic size={16} />
-                <span>{activeDisplayLocale === "hi-IN" ? "संदेश रिकॉर्ड करें" : "Record update"}</span>
+                <span>{uiCatalog.home.sendNote}</span>
               </>
             ) : (
               <>
                 <Play size={16} fill="currentColor" />
-                <span>Listen · {activeDurationLabel}</span>
+                <span>{interpolate(uiCatalog.home.listenIn, { lang: activeListeningMeta.nativeName })}</span>
               </>
             )}
           </button>
 
           <TransistorHero className="apna-hero-art" isPlaying={isPlaying} />
         </section>
+
+        <nav className="apna-quick-actions" aria-label="Quick actions">
+          <button
+            type="button"
+            className="apna-quick-action-btn"
+            data-testid="ghar-action-send"
+            onClick={() => {
+              setReplyParentNoteId(null);
+              setReplyTargetPrivate(null);
+              navigateTo("record", "forward");
+            }}
+          >
+            <Mic size={18} aria-hidden="true" />
+            <span>{uiCatalog.home.sendNote}</span>
+          </button>
+          <button
+            type="button"
+            className="apna-quick-action-btn"
+            data-testid="ghar-action-memory"
+            onClick={() => {
+              setYaadeinPreset(undefined);
+              navigateTo("yaadein-create", "forward");
+            }}
+          >
+            <ImageIcon size={18} aria-hidden="true" />
+            <span>{uiCatalog.home.addMemory}</span>
+          </button>
+          <button
+            type="button"
+            className="apna-quick-action-btn"
+            data-testid="ghar-action-call"
+            onClick={() => navigateTo("calls", "tab")}
+          >
+            <Phone size={18} aria-hidden="true" />
+            <span>{uiCatalog.home.planCall}</span>
+          </button>
+        </nav>
+
+        {!isPrivateMode && (() => {
+          const featuredPickle = demoMemories.find(
+            (m) => m.id === SAMPLE_PICKLE_MEMORY_ID && canViewMemory(m, activeActor)
+          );
+          if (!featuredPickle) return null;
+          return (
+            <section className="apna-story-bridge" aria-label={uiCatalog.home.pickleTitle} data-testid="ghar-story-bridge">
+              <Image
+                src={featuredPickle.imageUrl ?? "/samples/mango-pickle-jar.jpg"}
+                alt={uiCatalog.home.pickleTitle}
+                width={76}
+                height={76}
+                unoptimized
+                className="apna-story-thumb"
+              />
+              <div className="apna-story-body">
+                <p className="apna-story-title">{uiCatalog.home.pickleTitle}</p>
+                <p className="apna-story-question">{uiCatalog.home.pickleQuestion}</p>
+                <div className="apna-story-actions">
+                  <button
+                    type="button"
+                    className="apna-story-btn"
+                    data-testid="ghar-see-recipe"
+                    onClick={() => {
+                      setSelectedMemoryId(featuredPickle.id);
+                      setYaadeinDetailFromGhar(true);
+                      navigateTo("yaadein-detail", "forward");
+                    }}
+                  >
+                    {uiCatalog.home.seeRecipe}
+                  </button>
+                  <button
+                    type="button"
+                    className="apna-story-btn primary"
+                    data-testid="ghar-ask-dadi"
+                    onClick={() => {
+                      setCallsHandoff({
+                        sourceKind: "memory",
+                        sourceId: featuredPickle.id,
+                        sourceTitle: featuredPickle.title,
+                        sourceRevision: featuredPickle.approvedText,
+                        contactId: "dadi",
+                        question: featuredPickle.groundedQuestion ?? uiCatalog.home.pickleQuestion,
+                        evidenceQuote: featuredPickle.approvedText.slice(0, 140),
+                        origin: "sample",
+                      });
+                      navigateTo("calls", "forward");
+                    }}
+                  >
+                    {uiCatalog.home.askDadi}
+                  </button>
+                </div>
+              </div>
+            </section>
+          );
+        })()}
 
         {!isPrivateMode && (
         <section>
@@ -1811,6 +2013,19 @@ export function ApnaApp() {
       <header className="apna-header">
         <BrandLogo variant="dark" height={30} />
         <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+          <button
+            type="button"
+            className="apna-lang-pill"
+            data-testid="dadi-lang-btn"
+            aria-label={`${uiCatalog.language.chooseLanguage}: ${activeLangMeta.nativeName}`}
+            onClick={() => {
+              setLanguageSheetMode("ui");
+              setLanguageSheetOpen(true);
+            }}
+          >
+            <Globe size={15} aria-hidden="true" />
+            <span lang={activeLangMeta.code}>{activeLangMeta.nativeName}</span>
+          </button>
           <div
             className="apna-text-size-toggle"
             role="group"
@@ -2312,7 +2527,14 @@ export function ApnaApp() {
           {screen === "record" && (
             <RecordView
               replyTo={replyToMember}
-              member={activeAvatarMember}
+              member={
+                isPrivateMode
+                  ? activeAvatarMember
+                  : {
+                      ...activeAvatarMember,
+                      locale: demoCaptureLocale === "auto" ? activeDisplayLocale : (demoCaptureLocale ?? activeDisplayLocale),
+                    }
+              }
               onBack={() =>
                 navigateTo(!isPrivateMode && activeActor === "dadi" ? "dadi-home" : "ghar", "back")
               }
@@ -2378,6 +2600,14 @@ export function ApnaApp() {
               sample={!isPrivateMode && Boolean(latestNote?.isSample)}
               canReply={canReplyToCurrent}
               onSwitchLanguage={(lang) => latestNote && void showEdition(latestNote, lang)}
+              onOpenLanguageSheet={
+                isPrivateMode
+                  ? undefined
+                  : () => {
+                      setLanguageSheetMode("radio");
+                      setLanguageSheetOpen(true);
+                    }
+              }
               onToggleSource={() => {
                 narrationReqSeqRef.current += 1;
                 setIsGeneratingAudio(false);
@@ -2464,9 +2694,12 @@ export function ApnaApp() {
           )}
           {screen === "yaadein-detail" && selectedMemory && (
             <YaadeinDetailView
+              key={`${selectedMemory.id}:${yaadeinDetailFromGhar ? "recipe" : "photo"}`}
               memory={selectedMemory}
               viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
               locale={activeDisplayLocale}
+              initialShowSecondaryPage={yaadeinDetailFromGhar}
+              backLabel={yaadeinDetailFromGhar ? "Back to Ghar" : undefined}
               isPlaying={isPlaying}
               isCompleted={isCompleted}
               isGeneratingAudio={isGeneratingAudio}
@@ -2475,7 +2708,9 @@ export function ApnaApp() {
               activeSource={activeAudioSource}
               onBack={() => {
                 clearPlayer();
-                navigateTo("yaadein", "back");
+                const backTarget: ActiveScreen = yaadeinDetailFromGhar ? "ghar" : "yaadein";
+                setYaadeinDetailFromGhar(false);
+                navigateTo(backTarget, "back");
               }}
               onPlayNarration={(text, lang, assetKey) => {
                 void requestNarration({
@@ -2794,6 +3029,51 @@ export function ApnaApp() {
           Cancel
         </button>
       </BottomSheet>
+
+      <LanguageSheet
+        open={languageSheetOpen}
+        uiLocale={activeDisplayLocale}
+        currentLocale={
+          languageSheetMode === "radio"
+            ? radioItemLocale
+            : activeDisplayLocale
+        }
+        onClose={() => setLanguageSheetOpen(false)}
+        onSelect={(next) => {
+          if (languageSheetMode === "radio") {
+            // Item-only override: NEVER fall through to selectAppLanguage when latestNote is absent!
+            const activeSourceNote =
+              notes.find((n) => n.id === edition.sourceIds[0]) ?? latestNote;
+            if (activeSourceNote) {
+              void showEdition(activeSourceNote, next);
+            }
+            return;
+          }
+          selectAppLanguage(next);
+        }}
+        defaultAction={
+          languageSheetMode === "radio" && !isPrivateMode && !pendingLanguage && !retryLanguage
+            ? {
+                label: uiCatalog.language.useAsDefault,
+                onTrigger: () => {
+                  const chosen = radioItemLocale;
+                  setDemoListeningLocale(chosen);
+                  saveLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, {
+                    version: 1,
+                    displayLocale: activeDisplayLocale,
+                    listeningLocale: chosen,
+                    captureLocale: demoCaptureLocale ?? activeDisplayLocale,
+                  });
+                  setToastMsg(
+                    interpolate(uiCatalog.language.savedToast, {
+                      lang: getLanguageMeta(chosen).nativeName,
+                    })
+                  );
+                },
+              }
+            : undefined
+        }
+      />
 
       {toastMsg && <ToastNotice message={toastMsg} />}
     </div>

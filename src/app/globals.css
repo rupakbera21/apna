@@ -2094,3 +2094,143 @@ a {
     animation: none !important;
   }
 }
+
+/* ── Day 3.1: Persistent language pill, 3-verb quick actions & story bridge ── */
+.apna-header-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.apna-lang-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-elevated);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.apna-lang-pill:hover {
+  background: var(--sunlight-soft);
+}
+
+.apna-quick-actions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.apna-quick-action-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 68px;
+  padding: 10px 6px;
+  border-radius: 16px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-elevated);
+  color: var(--primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.apna-quick-action-btn:hover {
+  background: var(--sunlight-soft);
+}
+
+.apna-story-bridge {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-elevated);
+  align-items: center;
+}
+
+.apna-story-thumb {
+  width: 76px;
+  height: 76px;
+  border-radius: 12px;
+  object-fit: cover;
+  display: block;
+  background: var(--sunlight-soft);
+}
+
+.apna-story-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.apna-story-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+  line-height: 1.3;
+}
+
+.apna-story-question {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.apna-story-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.apna-story-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--rule-strong);
+  background: var(--paper);
+  color: var(--primary);
+}
+
+.apna-story-btn.primary {
+  background: var(--primary);
+  color: var(--paper-elevated);
+  border-color: var(--primary);
+}
+
+@media (max-width: 350px) {
+  .apna-quick-actions {
+    grid-template-columns: 1fr;
+  }
+  .apna-quick-action-btn {
+    flex-direction: row;
+    min-height: 48px;
+    justify-content: flex-start;
+    padding: 0 14px;
+    gap: 10px;
+  }
+}

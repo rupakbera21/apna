@@ -26,9 +26,9 @@ export interface YaadeinMemory {
   /** Explicit checkbox confirmation for Virasat handwritten pages. */
   textChecked: boolean;
   /** Page language for Virasat (independent of listening language). */
-  pageLocale: "en-IN" | "hi-IN";
+  pageLocale: z.infer<typeof SupportedLocaleSchema>;
   /** Listening / primary language of the memory. */
-  locale: "en-IN" | "hi-IN";
+  locale: z.infer<typeof SupportedLocaleSchema>;
   /** Confirmed calendar date from family memory ONLY (never upload/EXIF/OCR date). */
   confirmedDate: string | null;
   confirmedPlace?: string;

@@ -1,5 +1,10 @@
 import { z } from "zod";
 import type { SupportedLocale } from "@/lib/contracts";
+import {
+  detectScriptFamilyHint,
+  getLanguageMeta,
+  toSarvamTranslateLocale,
+} from "@/lib/languages";
 import { SARVAM_MODELS, SarvamApiError, sarvamFetch } from "./client";
 
 /** Mayura v1 enforces a 1,000-character limit per request. */
@@ -32,42 +37,45 @@ export interface TranslateResult {
 }
 
 /**
- * Counts Devanagari vs Latin letters to detect the dominant script of a string.
- * Used only as a safe fallback for ambiguous typed/edited text or verifying
- * that an edition genuinely matches the requested target language script.
+ * Detects a conservative locale hint from the dominant script of a string.
+ * Note: Hindi and Marathi share Devanagari; script alone cannot distinguish them,
+ * so callers with explicit source metadata MUST prefer that metadata over this hint.
  */
 export function detectScriptLocale(text: string): SupportedLocale | "unknown" {
-  // Keep letters and combining marks. Digits and sentence punctuation do
-  // not establish a language (for example, "१२:३०" or the danda in "Nisha।").
-  const letters = text.replace(/[^\p{L}\p{M}]/gu, "");
-  const devanagariMatches = letters.match(/\p{Script=Devanagari}/gu) ?? [];
-  const latinMatches = text.match(/[A-Za-z]/g) ?? [];
-
-  if (devanagariMatches.length === 0 && latinMatches.length === 0) {
-    return "unknown";
+  const hint = detectScriptFamilyHint(text);
+  switch (hint) {
+    case "Devanagari": return "hi-IN";
+    case "Bengali": return "bn-IN";
+    case "Tamil": return "ta-IN";
+    case "Telugu": return "te-IN";
+    case "Kannada": return "kn-IN";
+    case "Malayalam": return "ml-IN";
+    case "Gujarati": return "gu-IN";
+    case "Gurmukhi": return "pa-IN";
+    case "Odia": return "or-IN";
+    case "Latin": return "en-IN";
+    default: return "unknown";
   }
-  if (devanagariMatches.length >= latinMatches.length) {
-    return "hi-IN";
-  }
-  return "en-IN";
 }
 
 /**
  * Detects suspicious single-token mixed-script glitches such as "रohan"
- * (Devanagari and Latin letters fused inside the same word).
+ * (Indic and Latin letters fused inside the same word).
  */
 export function hasMixedScriptWord(text: string): boolean {
   const tokens = text.split(/[^\p{L}\p{M}]+/u);
   return tokens.some(
-    (token) => /[\u0900-\u097F]/.test(token) && /[A-Za-z]/.test(token)
+    (token) =>
+      /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Gujarati}\p{Script=Gurmukhi}\p{Script=Oriya}]/u.test(token) &&
+      /[A-Za-z]/.test(token)
   );
 }
 
 /**
  * Field-level script validator for generated edition fields:
- * - en-IN: MUST contain Latin letters and MUST NOT contain any Devanagari.
- * - hi-IN: MUST contain Devanagari letters and stay predominantly Devanagari
- *   (allowing proper nouns, acronyms, and numbers).
+ * - en-IN: MUST contain Latin letters and MUST NOT contain Indic scripts.
+ * - Any Indian locale: MUST contain letters from its expected script family
+ *   (allowing Latin proper nouns, acronyms, and numbers).
  * - Always rejects fused mixed-script words such as "रohan".
  */
 export function validateFieldScript(
@@ -78,16 +86,16 @@ export function validateFieldScript(
   const trimmed = text.trim();
   if (!trimmed || hasMixedScriptWord(trimmed)) return false;
 
-  const letters = trimmed.replace(/[^\p{L}\p{M}]/gu, "");
-  const devanagariCount = (letters.match(/\p{Script=Devanagari}/gu) ?? []).length;
+  const meta = getLanguageMeta(target);
   const latinCount = (trimmed.match(/[A-Za-z]/g) ?? []).length;
 
   if (target === "en-IN") {
-    return devanagariCount === 0 && latinCount > 0;
+    const hasIndic = /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Gujarati}\p{Script=Gurmukhi}\p{Script=Oriya}]/u.test(trimmed);
+    return !hasIndic && latinCount > 0;
   }
 
-  // hi-IN: require Devanagari script and ensure Hindi dominates Latin tokens
-  return devanagariCount > 0 && devanagariCount >= latinCount;
+  const hint = detectScriptFamilyHint(trimmed);
+  return hint === meta.scriptFamily;
 }
 
 /**
@@ -233,15 +241,15 @@ export async function translateWithMayura(
     const payload: Record<string, string> = {
       model: SARVAM_MODELS.translate,
       input: chunk,
-      source_language_code: input.sourceLanguage,
-      target_language_code: input.targetLanguage,
+      source_language_code: toSarvamTranslateLocale(input.sourceLanguage),
+      target_language_code: toSarvamTranslateLocale(input.targetLanguage),
       mode: "modern-colloquial",
     };
 
-    // Only include native-script and gender options when translating into Hindi.
-    if (input.targetLanguage === "hi-IN") {
+    // Include native-script and gender options when translating into Indic targets.
+    if (input.targetLanguage !== "en-IN") {
       payload.output_script = "fully-native";
-      if (input.speakerGender) {
+      if (input.speakerGender && input.targetLanguage === "hi-IN") {
         payload.speaker_gender = input.speakerGender;
       }
     }

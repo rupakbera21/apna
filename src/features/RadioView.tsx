@@ -11,7 +11,8 @@ import {
   Play,
   RotateCcw,
 } from "lucide-react";
-import type { FamilyMember, StoredEdition } from "@/lib/contracts";
+import type { FamilyMember, StoredEdition, SupportedLocale } from "@/lib/contracts";
+import { getLanguageMeta } from "@/lib/languages";
 import { formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { ProcessingWave } from "@/components/MotionPrimitives";
@@ -38,7 +39,9 @@ interface RadioViewProps {
   originalAudioError?: string | null;
   onRetryOriginalAudio?: () => void;
   onBack: () => void;
-  onSwitchLanguage: (lang: "en-IN" | "hi-IN") => void;
+  onSwitchLanguage: (lang: SupportedLocale) => void;
+  /** Optional 11-locale picker opener (falls back to cycling EN/HI when omitted). */
+  onOpenLanguageSheet?: () => void;
   onToggleSource: () => void;
   onTogglePlay: () => void;
   onSeek: (time: number) => void;
@@ -64,6 +67,7 @@ export function RadioView({
   onRetryOriginalAudio,
   onBack,
   onSwitchLanguage,
+  onOpenLanguageSheet,
   onToggleSource,
   onTogglePlay,
   onSeek,
@@ -164,7 +168,9 @@ export function RadioView({
               {speakerDisplayName}
             </p>
             <p className="apna-muted" style={{ fontSize: "13px" }}>
-              {isHindi ? "रेडियो · हिन्दी" : "Radio · English"}
+              {isHindi
+                ? "रेडियो · हिन्दी"
+                : `Radio · ${getLanguageMeta(edition.languageCode).nativeName}`}
               {sample ? (isHindi ? " · उदाहरण" : " · Sample") : ""}
             </p>
           </div>
@@ -173,13 +179,17 @@ export function RadioView({
         <button
           type="button"
           className="apna-text-link"
-          aria-label={`Switch radio language to ${nextLangLabel}`}
+          aria-label={
+            onOpenLanguageSheet
+              ? `Change radio language (current: ${getLanguageMeta(edition.languageCode).nativeName})`
+              : `Switch radio language to ${nextLangLabel}`
+          }
           disabled={Boolean(pendingLanguage)}
-          onClick={() => onSwitchLanguage(nextLang)}
-          style={{ color: "var(--record)", fontWeight: 700 }}
+          onClick={() => (onOpenLanguageSheet ? onOpenLanguageSheet() : onSwitchLanguage(nextLang))}
+          style={{ color: "var(--record)", fontWeight: 700, minHeight: "48px" }}
         >
           <Languages size={17} />
-          {nextLangLabel}
+          {onOpenLanguageSheet ? getLanguageMeta(edition.languageCode).nativeName : nextLangLabel}
         </button>
       </div>
 

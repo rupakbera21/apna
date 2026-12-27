@@ -1,5 +1,6 @@
 import { extensionForMimeType } from "./audio";
 import type { SupportedLocale } from "./contracts";
+import { normalizeLocaleTag } from "./languages";
 
 export async function transcribeClip(blob: Blob, locale: SupportedLocale, signal: AbortSignal) {
   const form = new FormData();
@@ -14,8 +15,8 @@ export async function transcribeClip(blob: Blob, locale: SupportedLocale, signal
     if (response.ok) {
       const result = await response.json();
       if (typeof result.transcript === "string" && result.transcript.trim()) {
-        const languageCode: SupportedLocale = result.languageCode === "hi-IN" || result.languageCode === "en-IN"
-          ? result.languageCode : locale;
+        const languageCode: SupportedLocale =
+          normalizeLocaleTag(result.languageCode) ?? locale;
         return {
           transcript: result.transcript.trim() as string,
           originalTranscript: result.transcript.trim() as string,

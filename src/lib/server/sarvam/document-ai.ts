@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import type { SupportedLocale } from "@/lib/contracts";
 import { SarvamApiError, sarvamFetch } from "./client";
 import { sanitizePlainText } from "@/lib/yaadein-selectors";
 import type {
@@ -11,7 +12,7 @@ const HANDLE_TTL_MS = 15 * 60 * 1000; // 15 minutes
 
 interface JobHandlePayload {
   jobId: string;
-  languageCode: "en-IN" | "hi-IN";
+  languageCode: SupportedLocale;
   scopeId: string;
   exp: number;
 }
@@ -36,7 +37,7 @@ function getHandleSecret(): string {
 
 export function createDocumentJobHandle(
   jobId: string,
-  languageCode: "en-IN" | "hi-IN",
+  languageCode: SupportedLocale,
   scopeId: string
 ): string {
   const payload: JobHandlePayload = {
@@ -100,7 +101,7 @@ export async function startDocumentAiJob(options: {
   imageBytes: Uint8Array;
   mimeType: "image/jpeg" | "image/png";
   fileName: string;
-  languageCode: "en-IN" | "hi-IN";
+  languageCode: SupportedLocale;
   contentType?: "handwritten" | "mixed";
   scopeId: string;
 }): Promise<DocumentJobStartResponse> {

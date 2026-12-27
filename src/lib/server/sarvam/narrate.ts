@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "@/lib/contracts";
+import { toSarvamTtsLocale } from "@/lib/languages";
 import { prepareSpeechText } from "@/lib/speech-prep";
 import {
   resolveVoiceProfile,
@@ -48,7 +49,7 @@ export async function narrateWithBulbul(input: NarrateInput) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       text: preparedText,
-      language_code: input.languageCode,
+      language_code: toSarvamTtsLocale(input.languageCode),
       speaker: voice.speakerId,
       model: SARVAM_MODELS.tts,
       pace: voice.pace,

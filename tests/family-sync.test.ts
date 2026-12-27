@@ -211,7 +211,7 @@ describe("Supabase migration SQL security hygiene", () => {
     // Strict recipient-scoped SELECT policy
     expect(sql).toContain("auth.uid() = sender_id or auth.uid() = recipient_id");
     // Private bucket only (never public) + regex-guarded insert path
-    expect(sql).toContain("'family-audio',\n  false,");
+    expect(sql.replace(/\r\n/g, "\n")).toContain("'family-audio',\n  false,");
     expect(sql).toContain("^[0-9a-f-]{36}/[0-9a-f-]{36}\\.[a-z0-9]+$");
     // Safe publication rollback (no invalid DROP TABLE IF EXISTS syntax)
     expect(rollback).not.toContain("drop table if exists public.voice_notes\n");

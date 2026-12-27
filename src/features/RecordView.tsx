@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Mic, Square } from "lucide-react";
-import type { FamilyMember } from "@/lib/contracts";
+import type { FamilyMember, SupportedLocale } from "@/lib/contracts";
 import {
   MAX_RECORDING_SECONDS,
   pickSupportedAudioMimeType,
@@ -24,7 +24,7 @@ export interface DraftCapture {
   durationSec: number;
   transcript: string;
   originalTranscript: string;
-  languageCode: "en-IN" | "hi-IN";
+  languageCode: SupportedLocale;
   source: "live-mic" | "typed" | "sample";
   transcribeError?: string;
   isLiveTranscript: boolean;

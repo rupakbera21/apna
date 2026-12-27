@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SupportedLocale } from "@/lib/contracts";
+import { getLanguageMeta } from "@/lib/languages";
 import type { YaadeinMemory } from "@/lib/yaadein-contracts";
 import { canRemoveMemory } from "@/lib/yaadein-selectors";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -38,6 +39,10 @@ interface YaadeinDetailViewProps {
   onTakeToCalls?: (personName: string, question: string, contactId?: string) => void;
   /** Non-self demo contact options for personal call prompts when memory has no recipient. */
   contactOptions?: Array<{ id: string; name: string; hindiName: string }>;
+  /** Open the secondary handwritten recipe page first (e.g. Ghar "See recipe"). */
+  initialShowSecondaryPage?: boolean;
+  /** Accessible label for the Back button matching the entry point. */
+  backLabel?: string;
   onRemoveMemory: (memoryId: string) => void;
 }
 
@@ -59,10 +64,14 @@ export function YaadeinDetailView({
   onOpenCallPreview,
   onTakeToCalls,
   contactOptions,
+  initialShowSecondaryPage = false,
+  backLabel,
   onRemoveMemory,
 }: YaadeinDetailViewProps) {
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
-  const [showSecondaryPage, setShowSecondaryPage] = useState(false);
+  const [showSecondaryPage, setShowSecondaryPage] = useState(
+    Boolean(initialShowSecondaryPage && memory.secondaryImageUrl)
+  );
   const [removeOpen, setRemoveOpen] = useState(false);
 
   const [translatedText, setTranslatedText] = useState<string | null>(null);
@@ -205,7 +214,7 @@ export function YaadeinDetailView({
         <button
           type="button"
           className="apna-icon-btn"
-          aria-label={hindi ? "वापस जाएँ" : "Back to Yaadein"}
+          aria-label={backLabel ?? (hindi ? "वापस जाएँ" : "Back to Yaadein")}
           onClick={() => {
             translateAbortRef.current?.abort();
             onStopAudio();
@@ -341,7 +350,9 @@ export function YaadeinDetailView({
           ) : (
             <>
               <Play size={18} fill="currentColor" />
-              {hindi ? "हिन्दी में सुनें · AI आवाज़" : "Listen in English · AI narration"}
+              {viewLang === "hi-IN"
+                ? "हिन्दी में सुनें · AI आवाज़"
+                : `Listen in ${getLanguageMeta(viewLang).nativeName} · AI narration`}
             </>
           )}
         </button>

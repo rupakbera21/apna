@@ -1,4 +1,9 @@
 import { z } from "zod";
+import {
+  normalizeLocaleTag,
+  toSarvamSttLocale,
+  type SupportedLocale,
+} from "@/lib/languages";
 import { SARVAM_MODELS, SarvamApiError, sarvamFetch } from "./client";
 
 const RawTranscribeSchema = z.object({
@@ -10,7 +15,7 @@ const RawTranscribeSchema = z.object({
 export interface TranscribeInput {
   file: Blob;
   filename: string;
-  languageCode?: "unknown" | "en-IN" | "hi-IN";
+  languageCode?: "unknown" | SupportedLocale;
 }
 
 export async function transcribeWithSaaras(input: TranscribeInput) {
@@ -25,7 +30,7 @@ export async function transcribeWithSaaras(input: TranscribeInput) {
   formData.append("model", SARVAM_MODELS.stt);
   formData.append("mode", "transcribe");
   if (input.languageCode && input.languageCode !== "unknown") {
-    formData.append("language_code", input.languageCode);
+    formData.append("language_code", toSarvamSttLocale(input.languageCode));
   }
 
   const res = await sarvamFetch("/speech-to-text", {
@@ -44,9 +49,15 @@ export async function transcribeWithSaaras(input: TranscribeInput) {
     });
   }
 
+  const normalizedDetected =
+    normalizeLocaleTag(parsed.data.language_code) ??
+    (input.languageCode && input.languageCode !== "unknown"
+      ? input.languageCode
+      : "en-IN");
+
   return {
     transcript: parsed.data.transcript.trim(),
-    languageCode: parsed.data.language_code ?? input.languageCode ?? "en-IN",
+    languageCode: normalizedDetected,
     modelId: SARVAM_MODELS.stt,
     requestId: parsed.data.request_id ?? null,
     isLive: true,

@@ -1,18 +1,30 @@
-import type { ActorId, FamilyNote, StoredEdition, SupportedLocale } from "./contracts";
+import type { ActorId, FamilyMember, FamilyNote, StoredEdition, SupportedLocale } from "./contracts";
 import { SANDBOX_FAMILY_ID, SHARMA_MEMBERS } from "./sample-data";
 
 // Demo routing only. Real households require authenticated, server-side membership.
-export function visibleNotes(notes: FamilyNote[], viewer: ActorId) {
-  return notes.filter(note => note.familyId === SANDBOX_FAMILY_ID &&
+export function visibleNotes(
+  notes: FamilyNote[],
+  viewer: ActorId,
+  authorisedFamilyId: string = SANDBOX_FAMILY_ID
+) {
+  return notes.filter(note => note.familyId === authorisedFamilyId &&
     (note.authorId === viewer || note.recipientId === viewer ||
       (note.isSample && !note.recipientId)));
 }
 
-export function suggestedRecipient(text: string, author: ActorId) {
-  const greeting = text.trim().replace(/^(?:hi|hello|hey|dear|नमस्ते)[, ]+/i, "")
+export function suggestedRecipient(
+  text: string,
+  author: ActorId,
+  members: Record<ActorId, FamilyMember> = SHARMA_MEMBERS,
+  allowedIds?: readonly ActorId[]
+) {
+  const greeting = text.trim().replace(/^(?:hi|hello|hey|dear|नमस्ते|নমস্কার|வணக்கம்)[, ]+/i, "")
     .split(/[\s,!.?।:]+/)[0].toLowerCase();
-  return Object.values(SHARMA_MEMBERS).find(member =>
-    member.id !== author && [member.name.toLowerCase(), member.hindiName].includes(greeting)
+  const candidates = allowedIds
+    ? allowedIds.map((id) => members[id]).filter(Boolean)
+    : Object.values(members);
+  return candidates.find(member =>
+    member.id !== author && [member.name.toLowerCase(), member.hindiName.toLowerCase()].includes(greeting)
   )?.id;
 }
 
@@ -20,15 +32,20 @@ export function otherPerson(note: FamilyNote, viewer: ActorId) {
   return note.authorId === viewer ? note.recipientId : note.authorId;
 }
 
-export function selectEdition(note: FamilyNote, viewer: ActorId, targetLanguage: SupportedLocale) {
-  if (!visibleNotes([note], viewer).length) throw new Error("Note unavailable");
+export function selectEdition(
+  note: FamilyNote,
+  viewer: ActorId,
+  targetLanguage: SupportedLocale,
+  authorisedFamilyId: string = SANDBOX_FAMILY_ID
+) {
+  if (!visibleNotes([note], viewer, authorisedFamilyId).length) throw new Error("Note unavailable");
   const { id, familyId, authorId, authorName, locale, transcript, createdAt, recipientId } = note;
   const request = {
     familyId, targetLanguage,
     notes: [{ id, authorId, authorName, locale, transcript, createdAt }],
   };
   // Never collect adjacent notes. An unrelated message can arrive at any time.
-  const key = JSON.stringify([viewer, recipientId, note.isSample, note.parentNoteId, request]);
+  const key = JSON.stringify([authorisedFamilyId, viewer, recipientId, note.isSample, note.parentNoteId, request]);
   return { key, request };
 }
 

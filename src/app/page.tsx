@@ -1,5 +1,7 @@
 import { ApnaApp } from "@/features/ApnaApp";
+import { isDemoFamiliesEnabled } from "@/lib/demo-families";
 
 export default function HomePage() {
-  return <ApnaApp />;
+  const demoFamiliesEnabled = isDemoFamiliesEnabled();
+  return <ApnaApp demoFamiliesEnabled={demoFamiliesEnabled} />;
 }

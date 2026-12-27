@@ -55,8 +55,9 @@ Open http://localhost:3000.
 - **Spoken Narration & Original Voice Toggle:** Play natural **Bulbul (`bulbul:v4-flash`)** WAV audio with a seekable scrubber and persistent mini-player, or switch back to the speaker's real recorded clip anytime.
 - **Dadi Simple View (`A / A+`):** Large, high-contrast Hindi interface (`खबरें सुनें`, `जवाब भेजें`, `रोहन को फ़ोन करें`) with a persistent text-size toggle for elderly users.
 - **Safe Call Preview & Adhuri baat Assistant:** Surfaces a grounded question from the latest note or Yaadein memory (`Take to Calls`), runs **Sarvam Prism (`sarvam-prism`)** follow-up analysis on demand with approved-text disclosure, pre-fills validated IST reminder proposals (with explicit confirm, reschedule, `We spoke`, `Undo`, and privacy-safe RFC 5545 `.ics` export), and previews the phone handoff without ever dialling automatically.
+- **Three Fictional Demo Families:** Switch directly on **Ghar** (or **Family**) between **Sharma** (Jaipur ↔ Bengaluru, Hindi/English, mango pickle jar), **Chatterjee** (Kolkata ↔ Delhi, Bengali/English, balcony evening tea), and **Iyer** (Chennai ↔ Hyderabad, Tamil/English, school play programme). Each household keeps isolated members, story objects, opening bulletins, notes, audio, and call starters in this browser tab.
 
-*Demo scope: Notes and recordings live in the current browser tab only (cleared on reload) and reset cleanly per session.*
+*Demo scope: Notes and recordings live in the current browser tab only (cleared on reload) and reset cleanly per household.*
 
 ---
 
@@ -76,6 +77,7 @@ Open http://localhost:3000.
 | Variable | Required | Notes |
 | --- | :---: | --- |
 | `SARVAM_API_KEY` | Yes | Server-only key for Sarvam AI (`https://api.sarvam.ai`) |
+| `APNA_DEMO_FAMILIES_ENABLED` | Optional | Defaults to `true`. Set `false` to hide the three fictional demo households |
 | `APNA_VOICE_AGENT_ENABLED` | Optional | Set `true` only when configuring Voice Agents |
 | `SARVAM_VOICE_AGENT_API_KEY` | Optional | Server-only key for optional Voice Agents proxy |
 | `SARVAM_VOICE_ORG_ID` | Optional | Server-only org ID for optional Voice Agents |

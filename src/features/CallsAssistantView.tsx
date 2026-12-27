@@ -14,7 +14,7 @@ import {
   Square,
   Trash2,
 } from "lucide-react";
-import type { ActorId, SupportedLocale } from "@/lib/contracts";
+import type { ActorId, FamilyMember, SupportedLocale } from "@/lib/contracts";
 import type {
   ActiveCallsHandoff,
   CallReminder,
@@ -44,6 +44,7 @@ import { SHARMA_MEMBERS } from "@/lib/sample-data";
 interface CallsAssistantViewProps {
   familyName: string;
   familyId: string;
+  members?: Record<ActorId, FamilyMember>;
   isPrivateMode: boolean;
   viewerId: ActorId;
   locale: SupportedLocale;
@@ -111,6 +112,7 @@ function downloadIcsFile(reminder: CallReminder) {
 export function CallsAssistantView({
   familyName,
   familyId,
+  members = SHARMA_MEMBERS,
   isPrivateMode,
   viewerId,
   locale,
@@ -335,7 +337,7 @@ export function CallsAssistantView({
     } else if (proposal.kind === "PLAY_UPDATE" && proposal.contactId) {
       const ok = onPlayAuthorUpdate ? onPlayAuthorUpdate(proposal.contactId) : false;
       if (!ok) {
-        const target = SHARMA_MEMBERS[proposal.contactId];
+        const target = members[proposal.contactId];
         const name = target ? (hindi ? target.hindiName : target.name) : "";
         setVoiceNotice(
           hindi
@@ -448,14 +450,14 @@ export function CallsAssistantView({
     }
 
     const effectiveContactId = proposalMode
-      ? draftContactId && draftContactId !== viewerId && draftContactId in SHARMA_MEMBERS
+      ? draftContactId && draftContactId !== viewerId && draftContactId in members
         ? draftContactId
         : null
-      : draftContactId && draftContactId !== viewerId && draftContactId in SHARMA_MEMBERS
+      : draftContactId && draftContactId !== viewerId && draftContactId in members
         ? draftContactId
         : source?.contactId ?? null;
     if (!effectiveContactId || effectiveContactId === viewerId) return;
-    const effectiveMember = SHARMA_MEMBERS[effectiveContactId];
+    const effectiveMember = members[effectiveContactId];
     const effectiveContactName = hindi ? effectiveMember.hindiName : effectiveMember.name;
     confirmingRef.current = true;
 
@@ -962,11 +964,11 @@ export function CallsAssistantView({
               data-saathi-control="contact" value={draftContactId ?? ""}
               onChange={(e) => {
                 const v = e.target.value as ActorId;
-                setDraftContactId(v && v !== viewerId && v in SHARMA_MEMBERS ? v : null);
+                setDraftContactId(v && v !== viewerId && v in members ? v : null);
               }}
             >
               <option value="">{hindi ? "सदस्य चुनें" : "Choose a family member"}</option>
-              {Object.values(SHARMA_MEMBERS)
+              {Object.values(members)
                 .filter((m) => m.id !== viewerId)
                 .map((m) => (
                   <option key={m.id} value={m.id}>
@@ -980,8 +982,8 @@ export function CallsAssistantView({
         {selectedDueIso && (
           <div className="apna-callout" style={{ fontSize: "13.5px" }}>
             <strong>{hindi ? "चयनित समय: " : "Reminder for: "}</strong>
-            {draftContactId && draftContactId in SHARMA_MEMBERS
-              ? `${hindi ? SHARMA_MEMBERS[draftContactId].hindiName : SHARMA_MEMBERS[draftContactId].name} · `
+            {draftContactId && draftContactId in members
+              ? `${hindi ? members[draftContactId].hindiName : members[draftContactId].name} · `
               : !proposalMode && contactName
                 ? `${contactName} · `
                 : ""}
@@ -1010,7 +1012,7 @@ export function CallsAssistantView({
         onVoiceHint={setVoiceNotice}
         locale={resolveSaathiLocale(locale, viewerId === "dadi")}
         viewerId={viewerId}
-        members={SHARMA_MEMBERS}
+        members={members}
         isPrivateMode={isPrivateMode}
         canPlayCurrentPrompt={Boolean(playableText)}
         isGeneratingCallsAudio={isGeneratingCallsAudio}
@@ -1046,7 +1048,7 @@ export function CallsAssistantView({
           } else if (proposal.kind === "PLAY_UPDATE" && proposal.contactId) {
             const ok = onPlayAuthorUpdate ? onPlayAuthorUpdate(proposal.contactId) : false;
             if (!ok) {
-              const target = SHARMA_MEMBERS[proposal.contactId];
+              const target = members[proposal.contactId];
               const name = target ? (hindi ? target.hindiName : target.name) : "";
               setVoiceNotice(
                 hindi

@@ -1,5 +1,32 @@
 # APNA — Session Handoff
 
+## Day 3.2 · Three Families, Three Reasons to Call · 27 December 2026 IST · feature/day3-2-family-stories
+
+Implemented in isolated worktree `apna-day3-2` branched from `origin/main` (`a6069ef87ad6fe00c6407aedefd343ecb98c9806`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.
+
+### What Shipped
+- **Typed three-household registry (`src/lib/demo-families.ts`):**
+  - **Sharma (`sharma-sandbox`, default):** Jaipur ↔ Bengaluru · `hi-IN`/`en-IN` · mango pickle jar & handwritten recipe · `"दादी, मसाला कब डालना है?"` · target `dadi` (Dadi)
+  - **Chatterjee (`chatterjee-sandbox`):** Kolkata ↔ Delhi · `bn-IN`/`en-IN` · balcony evening tea · `"মা, বৃহস্পতিবার কটা নাগাদ চা খাব?"` · target `dadi` (Ma)
+  - **Iyer (`iyer-sandbox`):** Chennai ↔ Hyderabad · `ta-IN`/`en-IN` · folded school play programme · `"பாட்டி, முதல் வசனத்தை உங்களிடம் சொல்லிப் பார்க்கலாமா?"` · target `dadi` (Paati)
+  - Includes all 3 × 11 locale opening bulletins (33 total), prepared replies (never auto-sent), `validateDemoRegistry()`, and server gate `isDemoFamiliesEnabled()` (`process.env.APNA_DEMO_FAMILIES_ENABLED !== "false"`).
+- **Local SVG backdrops & story object art (`src/components/HomeScene.tsx`, `src/app/globals.css`):** Scoped `.apna-scene-sharma`, `.apna-scene-chatterjee`, and `.apna-scene-iyer` themes with `prefers-reduced-motion` support and zero external network assets.
+- **Demo family switcher (`src/features/DemoFamilySheet.tsx`, `src/features/ApnaApp.tsx`):** Tappable kicker directly under the Ghar header (`data-testid="ghar-family-switch"`), Family tab switcher, unsent-draft Stay/Discard guard, per-family in-memory snapshot store, household-scoped `View as`, and `Reset this demo`.
+- **Cross-family isolation fixes (`src/lib/selection.ts`, `src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Scoped `visibleNotes`, `selectEdition`, and `suggestedRecipient` by `authorisedFamilyId` (fail closed for unknown/mismatched `familyId`).
+  - `showEdition` uses explicit `isPrivateMode` instead of `source.familyId !== SANDBOX_FAMILY_ID` so Chatterjee and Iyer notes never enter private mode.
+  - `CallsAssistantView` now receives active household `familyName`, `familyId`, and `members`, eliminating `Sharma family` / `Call Dadi` leaks on Chatterjee/Iyer Calls.
+  - Truncated `evidenceQuote` cleanly on word boundaries instead of mid-word slices.
+- **Tests (`tests/demo-families.test.ts`, `tests/e2e/day3-2-family-stories.mjs`, `tests/e2e/day2-3b-regressions.mjs`):** Added 6 unit tests and a full 3-family E2E suite; updated the `Reset this demo` locator in `day2-3b-regressions.mjs`.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run lint`: **PASS** (0 errors, **0 warnings**)
+- `npm run test -- --no-file-parallelism`: **19/19 files, 301/301 tests PASS**
+- Clean offline flag-OFF build (`296 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3386`): `day3-2-family-stories.mjs` (`1`–`7c`), `day2-3b-regressions.mjs`, `day2-4b-voice-agents.mjs`, `day3-1-multilingual.mjs`, `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`: **ALL PASS**
+- **Actual spend:** `$0`. Live Sarvam audio proof for all three households and physical device verification remain pending for the owner.
+
 ## Day 3.1 · Saathi V5 integration
 
 Integrated Saathi V5 with multilingual Ghar. Speech stays Hindi or English independently of the app locale. Voice and tap use the same Radio edition selection. Live sessions require an explicit mic start. Hosted activation needs an exact host, a committed version and dedicated credentials. Private modes disable this integration. See README for setup. Offline browser checks simulate provider and mic. Real-device verification is still pending for this combined build.

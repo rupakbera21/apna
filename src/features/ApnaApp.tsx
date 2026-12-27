@@ -1618,7 +1618,7 @@ export function ApnaApp({
     setDemoListeningLocale(nextPrefs.listeningLocale);
     setDemoCaptureLocale(nextPrefs.captureLocale);
     setEdition(nextEd);
-    setScreen("ghar");
+    setScreen(nextFam.members[nextActor]?.simpleView ? "dadi-home" : "ghar");
     setAnnouncement(`Switched to ${nextFam.name}.`);
     setToastMsg(`${nextFam.name} · ${nextFam.cities}`);
   };
@@ -2303,9 +2303,9 @@ export function ApnaApp({
         dadiLargeText ? "apna-dadi-large" : ""
       }`}
     >
-      <header className="apna-header">
+      <header className="apna-header apna-header-wrap">
         <BrandLogo variant="dark" height={30} />
-        <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
           <button
             type="button"
             className="apna-lang-pill"
@@ -3201,6 +3201,15 @@ export function ApnaApp({
             <RecordView
               replyTo={replyToMember}
               familyName={isPrivateMode && privateFamily.family ? privateFamily.family.name : getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale)}
+              samplePrompt={
+                isPrivateMode
+                  ? undefined
+                  : replyToMember
+                    ? `${replyToMember.name}, ${activeDemoFamilyId === "chatterjee-sandbox" ? "we can have tea after Thursday’s exam." : activeDemoFamilyId === "iyer-sandbox" ? "let’s practise the first line together." : "when can we talk about this?"}`
+                    : currentMember.simpleView
+                      ? `${activeDemoMembers[activeDemoFamily.defaultViewer]?.name ?? "beta"}, ${activeDemoFamilyId === "chatterjee-sandbox" ? "call me after your Thursday exam for tea." : activeDemoFamilyId === "iyer-sandbox" ? "tell me your first line on our next call." : "let’s talk on our next call."}`
+                      : activeDemoFamily.createSeedNotes()[0]?.transcript
+              }
               member={
                 isPrivateMode
                   ? activeAvatarMember
@@ -3422,19 +3431,25 @@ export function ApnaApp({
               }}
               contactOptions={
                 !isPrivateMode
-                  ? Object.values(SHARMA_MEMBERS)
-                      .filter((m) => m.id !== activeActor)
-                      .map((m) => ({ id: m.id, name: m.name, hindiName: m.hindiName }))
+                  ? activeDemoMemberIds
+                      .filter((id) => id !== activeActor && Boolean(activeDemoMembers[id]))
+                      .map((id) => {
+                        const m = activeDemoMembers[id];
+                        return { id: m.id, name: m.name, hindiName: m.hindiName };
+                      })
                   : undefined
               }
               onTakeToCalls={
                 !isPrivateMode
                   ? (_personName, question, chosenId) => {
                       if (!canViewMemory(selectedMemory, activeActor)) return;
+                      if (chosenId !== undefined && (chosenId === activeActor || !activeDemoMemberIds.includes(chosenId as ActorId) || !activeDemoMembers[chosenId as ActorId])) {
+                        return;
+                      }
                       const targetActor: ActorId | null =
-                        chosenId && chosenId !== activeActor && chosenId in SHARMA_MEMBERS
+                        chosenId
                           ? (chosenId as ActorId)
-                          : selectedMemory.storytellerAvatar !== activeActor
+                          : selectedMemory.storytellerAvatar !== activeActor && activeDemoMemberIds.includes(selectedMemory.storytellerAvatar)
                             ? selectedMemory.storytellerAvatar
                             : selectedMemory.recipientId &&
                                 selectedMemory.recipientId !== activeActor &&
@@ -3500,7 +3515,7 @@ export function ApnaApp({
           {screen === "calls" && renderCalls()}
           {saathiCompact?.active && !saathiSheetOpen && (
             <SaathiPersistentStrip
-              locale={resolveSaathiLocale(activeDisplayLocale, activeActor === "dadi")}
+              locale={resolveSaathiLocale(activeDisplayLocale, !isPrivateMode && activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi")}
               status={saathiCompact.status}
               muted={saathiCompact.muted}
               audioLevel={saathiCompact.audioLevel}
@@ -3515,11 +3530,12 @@ export function ApnaApp({
             screen={screen}
             onVoiceHint={setToastMsg}
             open={saathiSheetOpen}
-            locale={resolveSaathiLocale(activeDisplayLocale, currentMember.simpleView)}
+            locale={resolveSaathiLocale(activeDisplayLocale, activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi")}
             viewerId={activeActor}
             members={isPrivateMode ? SHARMA_MEMBERS : activeDemoMembers}
             allowedMemberIds={isPrivateMode ? undefined : activeDemoMemberIds}
             memberAliases={isPrivateMode ? undefined : activeDemoFamily.memberAliases}
+            isSharmaDadi={!isPrivateMode && activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi"}
             isPrivateMode={isPrivateMode}
             canPlayCurrentPrompt={Boolean(playableText)}
             isGeneratingCallsAudio={pendingCallsAudioToken !== null}

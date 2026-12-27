@@ -1,5 +1,30 @@
 # APNA — Session Handoff
 
+## Day 3.2B · Family-specific contacts, scoped voice fallback & elder navigation · 27 December 2026 IST · feature/day3-2-family-stories
+
+Targeted QA remediation on draft PR #10 (`4e76a99` → current HEAD). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.
+
+### Root Causes Fixed
+1. **User-created memory → call target (`src/features/ApnaApp.tsx`):**
+   - Replaced `Object.values(SHARMA_MEMBERS)` in `YaadeinDetailView` `contactOptions` with `activeDemoMemberIds.filter(id => id !== activeActor).map(id => activeDemoMembers[id])`.
+   - Hardened `onTakeToCalls` so an explicit invalid or foreign `chosenId` fails closed instead of falling back to another member.
+2. **Saathi model fallback & true Sharma-Dadi identity (`src/lib/voice-intent.ts`, `src/lib/voice-navigation.ts`, `src/features/VoiceGuideSheet.tsx`, `src/features/ApnaApp.tsx`):**
+   - Exported `buildScopedAliases` from `voice-intent.ts` and passed `VoiceNavScope` (`members`, `allowedMemberIds`, `memberAliases`) through `singleContact` and `asNavigation` across `CALL_PREVIEW`, `PLAY_UPDATE`, `PLAY_CURRENT`, `OPEN_CONTACT`, and `OPEN_MESSAGE`.
+   - Separated true Sharma-Dadi check (`activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi"`) from layout `simpleView` and passed `isSharmaDadi` to `VoiceGuideSheet` and `SaathiPersistentStrip` so Ma/Paati are never addressed as दादी.
+3. **Household `RecordView` sample prompt (`src/features/ApnaApp.tsx`):**
+   - Supplied active household/viewer/reply-aware `samplePrompt` to `<RecordView />` instead of falling back to `REFERENCE_ROHAN_NOTE` (mango pickle).
+4. **Elder screen restoration & Tamil Paati header wrap (`src/features/ApnaApp.tsx`, `src/app/globals.css`):**
+   - `switchDemoFamily` now restores `nextFam.members[nextActor]?.simpleView ? "dadi-home" : "ghar"` instead of unconditionally setting `"ghar"`.
+   - Added `.apna-header-wrap` on the elder header so Tamil Paati's `வெளியே` (`Exit`) button never clips at 390px (`right=340px`).
+
+### Verification (offline, `$0` API spend)
+- `typecheck`: **PASS** (0 errors)
+- `lint`: **PASS** (0 errors, **0 warnings**)
+- `test --no-file-parallelism`: **19/19 files, 303/303 tests PASS** (incl. new red→green scoped `asNavigation` model-fallback test)
+- Clean flag-OFF build (`298 kB` First Load JS): **PASS**
+- All 6 public Playwright suites on final flag-OFF build (`127.0.0.1:3386`): `day3-2-family-stories.mjs`, `day3-1-multilingual.mjs`, `day2-4b-voice-agents.mjs`, `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs` — **ALL PASS**
+- Live Sarvam audio proof for all three households and real mobile handset QA remain pending for the owner.
+
 ## Day 3.2A · Finish household routing on draft PR #10 · 27 December 2026 IST · feature/day3-2-family-stories
 
 Targeted QA remediation on draft PR #10 (`fb31d64` → current HEAD). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.

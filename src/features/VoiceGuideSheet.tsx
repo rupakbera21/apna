@@ -27,6 +27,7 @@ interface VoiceGuideSheetProps {
   members: Record<ActorId, FamilyMember>;
   allowedMemberIds?: readonly ActorId[];
   memberAliases?: Partial<Record<ActorId, readonly string[]>>;
+  isSharmaDadi?: boolean;
   isPrivateMode: boolean;
   canPlayCurrentPrompt: boolean;
   isGeneratingCallsAudio: boolean;
@@ -61,6 +62,7 @@ export function VoiceGuideSheet({
   members,
   allowedMemberIds,
   memberAliases,
+  isSharmaDadi,
   isPrivateMode,
   canPlayCurrentPrompt,
   isGeneratingCallsAudio,
@@ -380,7 +382,8 @@ export function VoiceGuideSheet({
             }
             const initialDialog = document.querySelector('[role="dialog"]');
             if (initialDialog && !initialDialog.querySelector("[data-saathi-guide]")) return;
-            const mentioned = singleContact(trimmed, viewerId);
+            const navScope = { members, allowedMemberIds, memberAliases };
+            const mentioned = singleContact(trimmed, viewerId, navScope);
             const recent = prior && performance.now() - prior.at < 15000 ? prior.id : undefined;
             if (mentioned) recentRef.current = { id: mentioned, at: performance.now() };
             const activeScreen = screenRef.current;
@@ -398,7 +401,7 @@ export function VoiceGuideSheet({
                   mutedRef.current || activeScreen !== screenRef.current) return;
               modelRef.current = null;
               if (document.querySelector('[role="dialog"]') !== initialDialog) return;
-              const target = controller.signal.aborted ? null : asNavigation(action, trimmed, viewerId, recent);
+              const target = controller.signal.aborted ? null : asNavigation(action, trimmed, viewerId, recent, navScope);
               if (!target) {
                 hint(hindi ? "कहाँ चलें? घर, यादें, कॉल्स या परिवार?" : "Where to? Home, memories, Calls or family?");
                 return;
@@ -457,7 +460,7 @@ export function VoiceGuideSheet({
             };
         setErrorMsg(map[code] ?? map["connect-failed"]);
       },
-      isDadi: viewerId === "dadi",
+      isDadi: isSharmaDadi ?? viewerId === "dadi",
       onEnd: () => {
         if (sessionGenRef.current === gen) {
           clearPendingNav();

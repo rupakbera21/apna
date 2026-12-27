@@ -125,10 +125,16 @@ async function run() {
       "3e. Chatterjee Yaadein hides Sharma pickle & recipe buttons"
     );
 
-    // 3f. Chatterjee -> Record -> type note -> Review dropdown has ONLY Ma
+    // 3f. Chatterjee -> Record -> verify household samplePrompt (no pickle/Dadi!) -> type note -> Review dropdown has ONLY Ma
     await page.locator("nav.apna-bottom-nav").getByRole("button", { name: /Home|বাড়ি|Ghar/i }).click();
     await waitStable(page);
     await page.getByRole("button", { name: /Record|Send a note|বার্তা পাঠান/i }).first().click();
+    await waitStable(page);
+    const chatRecordBody = await page.innerText("body");
+    assert(
+      /Ma|Thursday|tea/i.test(chatRecordBody) && !/mango pickle|Dadi/i.test(chatRecordBody),
+      "3f0. Chatterjee Record samplePrompt is household-specific (no pickle/Dadi)"
+    );
     await page.getByRole("button", { name: /Or type|या जवाब लिखें/i }).click();
     await page.locator("textarea").fill("Ma, I will reach on Thursday evening.");
     await page.getByRole("button", { name: /Review|Continue|পর্যালোচনা/i }).click();
@@ -151,6 +157,21 @@ async function run() {
     assert(maBody.includes("মা") && maBody.includes("চ্যাটার্জি পরিবার"), "3g. Ma elder view shows Bengali greeting & Chatterjee family");
     assert(!maBody.includes("शर्मा") && !maBody.includes("दादी") && !maBody.includes("रोहन"), "3h. Ma elder view has zero Sharma/Dadi/Rohan strings");
     await page.screenshot({ path: path.join(OUT_DIR, "05-chatterjee-ma-elder.png") });
+
+    // 3h2. Switch from Ma elder view -> Sharma -> back to Chatterjee -> MUST restore Ma elder view!
+    await page.getByTestId("elder-family-switch").click();
+    await page.locator('[data-family-option="sharma-sandbox"]').click();
+    await page.waitForFunction(
+      () => document.querySelector("main")?.getAttribute("data-demo-family") === "sharma-sandbox"
+    );
+    await waitToastGone(page);
+    await page.getByTestId("ghar-family-switch").click();
+    await page.locator('[data-family-option="chatterjee-sandbox"]').click();
+    await page.waitForFunction(
+      () => document.querySelector("main")?.getAttribute("data-demo-family") === "chatterjee-sandbox"
+    );
+    await page.getByTestId("elder-family-switch").waitFor({ state: "visible", timeout: 5000 });
+    console.log("PASS: 3h2. Returning to Chatterjee restored Ma elder view (no Ghar adult leak)");
 
     // Return to Mili -> Ask Ma -> Calls -> final preview dialog names Ma
     await page.getByRole("button", { name: /বেরোন|Exit|बाहर/i }).click();
@@ -191,9 +212,18 @@ async function run() {
     assert(!railText.includes("Rohan") && !railText.includes("Anjali") && !railText.includes("Papa"), "4d. 1440px desktop rail hides Sharma personas");
     await page.screenshot({ path: path.join(OUT_DIR, "07-iyer-desktop-rail.png") });
 
-    // 5. Switch back to Sharma cleanly
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByTestId("ghar-family-switch").click();
+    // 4e. Verify Iyer -> Family -> Paati elder view Exit button is NOT clipped at 390px
+    await page.locator("nav.apna-bottom-nav").getByRole("button", { name: /Family|குடும்பம்/i }).click();
+    await page.getByRole("button", { name: /^Paati/i }).first().click();
+    await page.getByTestId("elder-family-switch").waitFor({ state: "visible", timeout: 5000 });
+    await waitStable(page);
+    const exitBox = await page.getByRole("button", { name: /வெளியே|Exit/i }).boundingBox();
+    assert(exitBox && exitBox.x + exitBox.width <= 391, `4e. Tamil Paati Exit button unclipped at 390px (right=${exitBox ? Math.round(exitBox.x + exitBox.width) : -1})`);
+    await page.screenshot({ path: path.join(OUT_DIR, "08-iyer-paati-elder.png") });
+
+    // 5. Switch back to Sharma cleanly
+    await page.getByTestId("elder-family-switch").click();
     await page.locator('[data-family-option="sharma-sandbox"]').click();
     await page.waitForFunction(
       () => document.querySelector("main")?.getAttribute("data-demo-family") === "sharma-sandbox"

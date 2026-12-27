@@ -13,6 +13,7 @@ import {
 } from "@/lib/demo-families";
 import { selectEdition, suggestedRecipient, visibleNotes } from "@/lib/selection";
 import { resolveVoiceIntent } from "@/lib/voice-intent";
+import { asNavigation } from "@/lib/voice-navigation";
 
 describe("Day 3.2 demo family registry", () => {
   it("contains three unique, referentially valid fictional households", () => {
@@ -145,5 +146,30 @@ describe("Day 3.2 demo family registry", () => {
         expect(res.contactId).toBeUndefined();
       }
     }
+  });
+
+  it("scopes model-fallback asNavigation to active household members & aliases", () => {
+    const chat = getDemoFamily("chatterjee-sandbox");
+    const iyer = getDemoFamily("iyer-sandbox");
+    const chatScope = {
+      members: chat.members,
+      allowedMemberIds: chat.memberIds,
+      memberAliases: chat.memberAliases,
+    };
+    const iyerScope = {
+      members: iyer.members,
+      allowedMemberIds: iyer.memberIds,
+      memberAliases: iyer.memberAliases,
+    };
+
+    // Absent "Dadi" must NEVER be mapped to Ma/Paati via model fallback!
+    expect(asNavigation("CALL_PREVIEW", "Call Dadi", "rohan", undefined, chatScope as never)).toBeNull();
+    expect(asNavigation("CALL_PREVIEW", "Call Dadi", "rohan", undefined, iyerScope as never)).toBeNull();
+    expect(asNavigation("OPEN_CONTACT", "Could you pull up Dadi's profile?", "rohan", undefined, chatScope as never)).toBeNull();
+
+    // Legitimate household names resolve cleanly
+    expect(asNavigation("CALL_PREVIEW", "Call Ma please", "rohan", undefined, chatScope as never)?.contactId).toBe("dadi");
+    expect(asNavigation("OPEN_CONTACT", "Show Ma's profile", "rohan", undefined, chatScope as never)?.contactId).toBe("dadi");
+    expect(asNavigation("CALL_PREVIEW", "Call Paati please", "rohan", undefined, iyerScope as never)?.contactId).toBe("dadi");
   });
 });

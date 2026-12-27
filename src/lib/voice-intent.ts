@@ -55,7 +55,7 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-function buildScopedAliases(
+export function buildScopedAliases(
   members: Record<ActorId, FamilyMember>,
   allowedMemberIds?: readonly ActorId[],
   memberAliases?: Partial<Record<ActorId, readonly string[]>>

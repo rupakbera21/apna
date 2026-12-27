@@ -197,6 +197,11 @@ a {
   min-height: 46px;
 }
 
+.apna-header-wrap {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
 .apna-header-brand {
   display: inline-flex;
   align-items: center;

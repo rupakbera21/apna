@@ -40,6 +40,8 @@ interface YaadeinDetailViewProps {
   contactOptions?: Array<{ id: string; name: string; hindiName: string }>;
   /** Open the secondary handwritten recipe page first (e.g. Ghar "See recipe"). */
   initialShowSecondaryPage?: boolean;
+  /** Accessible label for the Back button matching the entry point. */
+  backLabel?: string;
   onRemoveMemory: (memoryId: string) => void;
 }
 
@@ -62,6 +64,7 @@ export function YaadeinDetailView({
   onTakeToCalls,
   contactOptions,
   initialShowSecondaryPage = false,
+  backLabel,
   onRemoveMemory,
 }: YaadeinDetailViewProps) {
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
@@ -210,7 +213,7 @@ export function YaadeinDetailView({
         <button
           type="button"
           className="apna-icon-btn"
-          aria-label={hindi ? "वापस जाएँ" : "Back to Yaadein"}
+          aria-label={backLabel ?? (hindi ? "वापस जाएँ" : "Back to Yaadein")}
           onClick={() => {
             translateAbortRef.current?.abort();
             onStopAudio();

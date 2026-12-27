@@ -116,26 +116,102 @@ export function createInitialSampleNotes(): FamilyNote[] {
   ];
 }
 
-export function createInitialSampleEdition(): StoredEdition {
-  return {
-    id: "edition-sample-01",
-    familyId: SANDBOX_FAMILY_ID,
+const SAMPLE_BULLETIN_BY_LOCALE: Record<
+  SupportedLocale,
+  { headline: string; spokenScript: string; certaintyNote: string }
+> = {
+  "en-IN": {
     headline: "Rohan might come home on Friday.",
     spokenScript:
       "Namaste from Ghar ki khabar. Rohan says he might come home on Friday, though his ticket isn’t confirmed yet. He wants to make Dadi’s mango pickle together. Anjali found the old pickle jar, and Papa brought fresh mangoes from the market.",
+    certaintyNote: "“Might” stays in the bulletin. The ticket is still pending.",
+  },
+  "hi-IN": {
+    headline: "रोहन शायद शुक्रवार को घर आ सकता है।",
+    spokenScript:
+      "घर की ख़बर में नमस्ते। रोहन ने कहा है कि वह शायद शुक्रवार को घर आ सकता है, लेकिन टिकट अभी पक्का नहीं है। वह दादी के साथ आम का अचार बनाना चाहता है। अंजलि को पुराना मर्तबान मिल गया है और पापा बाज़ार से ताज़े आम लाए हैं।",
+    certaintyNote: "“शायद” वैसे ही रखा गया है। टिकट अभी पक्का नहीं है।",
+  },
+  "bn-IN": {
+    headline: "রোহন হয়তো শুক্রবার বাড়ি আসতে পারে।",
+    spokenScript:
+      "ঘরের খবরে নমস্কার। রোহন বলেছে সে হয়তো শুক্রবার বাড়ি আসতে পারে, তবে টিকিট এখনও নিশ্চিত হয়নি। সে ঠাম্মার সঙ্গে আমের আচার বানাতে চায়। অঞ্জলি পুরোনো বয়ামটা খুঁজে পেয়েছে আর বাবা বাজার থেকে তাজা আম এনেছেন।",
+    certaintyNote: "“হয়তো” কথাটা রাখা হয়েছে। টিকিট এখনও নিশ্চিত হয়নি।",
+  },
+  "ta-IN": {
+    headline: "ரோஹன் வெள்ளிக்கிழமை வீட்டிற்கு வரக்கூடும்.",
+    spokenScript:
+      "குடும்ப செய்திகளில் வணக்கம். ரோஹன் வெள்ளிக்கிழமை வீட்டிற்கு வரக்கூடும் என கூறியுள்ளார், ஆனால் டிக்கெட் இன்னும் உறுதியாகவில்லை. பாட்டியுடன் மாங்காய் ஊறுகாய் செய்ய விரும்புகிறார். அஞ்சலி பழைய ஜாடியைக் கண்டுபிடித்தார், அப்பா புதிய மாங்காய்களை வாங்கியுள்ளார்.",
+    certaintyNote: "டிக்கெட் இன்னும் உறுதியாகாததால் “வரக்கூடும்” அப்படியே வைக்கப்பட்டுள்ளது.",
+  },
+  "te-IN": {
+    headline: "రోహన్ శుక్రవారం ఇంటికి రావచ్చు.",
+    spokenScript:
+      "కుటుంబ వార్తల్లో నమస్కారం. రోహన్ శుక్రవారం ఇంటికి రావచ్చని చెప్పాడు, కానీ టికెట్ ఇంకా నిర్ధారణ కాలేదు. నానమ్మతో కలిసి మామిడికాయ ఊరగాయ చేయాలనుకుంటున్నాడు. అంజలి పాత జాడీని కనుగొంది, నాన్న తాజా మామిడికాయలు తెచ్చారు.",
+    certaintyNote: "టికెట్ ఇంకా నిర్ధారణ కానందున “రావచ్చు” అలాగే ఉంచబడింది.",
+  },
+  "kn-IN": {
+    headline: "ರೋಹನ್ ಶುಕ್ರವಾರ ಮನೆಗೆ ಬರಬಹುದು.",
+    spokenScript:
+      "ಮನೆಯ ಸುದ್ದಿಯಲ್ಲಿ ನಮಸ್ಕಾರ. ರೋಹನ್ ಶುಕ್ರವಾರ ಮನೆಗೆ ಬರಬಹುದು ಎಂದು ಹೇಳಿದ್ದಾನೆ, ಆದರೆ ಟಿಕೆಟ್ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲ. ಅಜ್ಜಿಯೊಂದಿಗೆ ಮಾವಿನಕಾಯಿ ಉಪ್ಪಿನಕಾಯಿ ಮಾಡಲು ಬಯಸುತ್ತಾನೆ. ಅಂಜಲಿ ಹಳೆಯ ಭರಣಿಯನ್ನು ಹುಡುಕಿದ್ದಾಳೆ, ಅಪ್ಪ ತಾಜಾ ಮಾವಿನಕಾಯಿ ತಂದಿದ್ದಾರೆ.",
+    certaintyNote: "ಟಿಕೆಟ್ ಇನ್ನೂ ಖಚಿತವಾಗಿಲ್ಲದ ಕಾರಣ “ಬರಬಹುದು” ಹಾಗೆಯೇ ಉಳಿಸಲಾಗಿದೆ.",
+  },
+  "ml-IN": {
+    headline: "രോഹൻ വെള്ളിയാഴ്ച വീട്ടിൽ വന്നേക്കാം.",
+    spokenScript:
+      "വീട്ടിലെ വിശേഷങ്ങളിൽ നമസ്കാരം. രോഹൻ വെള്ളിയാഴ്ച വീട്ടിൽ വന്നേക്കാമെന്ന് പറഞ്ഞു, പക്ഷേ ടിക്കറ്റ് ഇതുവരെ ഉറപ്പായിട്ടില്ല. മുത്തശ്ശിയോടൊപ്പം മാങ്ങാ അച്ചാർ ഇടാൻ ആഗ്രഹിക്കുന്നു. അഞ്ജലി പഴയ ഭരണി കണ്ടെത്തി, അച്ഛൻ പുതിയ മാങ്ങകൾ വാങ്ങി.",
+    certaintyNote: "ടിക്കറ്റ് ഉറപ്പാകാത്തതിനാൽ “വന്നേക്കാം” നിലനിർത്തിയിട്ടുണ്ട്.",
+  },
+  "mr-IN": {
+    headline: "रोहन कदाचित शुक्रवारी घरी येऊ शकतो.",
+    spokenScript:
+      "घरच्या बातम्यांमध्ये नमस्कार. रोहन म्हणाला आहे की तो कदाचित शुक्रवारी घरी येऊ शकतो, पण तिकीट अजून पक्के झालेले नाही. त्याला आजीसोबत आंब्याचे लोणचे बनवायचे आहे. अंजलीला जुनी बरणी सापडली आहे आणि बाबा ताजे आंबे घेऊन आले आहेत.",
+    certaintyNote: "“कदाचित” तसेच ठेवले आहे. तिकीट अजून पक्के नाही.",
+  },
+  "gu-IN": {
+    headline: "રોહન કદાચ શુક્રવારે ઘરે આવી શકે છે.",
+    spokenScript:
+      "ઘરના સમાચારમાં નમસ્તે. રોહને કહ્યું છે કે તે કદાચ શુક્રવારે ઘરે આવી શકે છે, પણ ટિકિટ હજી પાક્કી થઈ નથી. તેને દાદી સાથે કેરીનું અથાણું બનાવવું છે. અંજલિને જૂની બરણી મળી છે અને પપ્પા તાજી કેરી લાવ્યા છે.",
+    certaintyNote: "“કદાચ” એમ જ રાખ્યું છે. ટિકિટ હજી પાક્કી નથી.",
+  },
+  "pa-IN": {
+    headline: "ਰੋਹਨ ਸ਼ਾਇਦ ਸ਼ੁੱਕਰਵਾਰ ਨੂੰ ਘਰ ਆ ਸਕਦਾ ਹੈ।",
+    spokenScript:
+      "ਘਰ ਦੀਆਂ ਖ਼ਬਰਾਂ ਵਿੱਚ ਸਤਿ ਸ੍ਰੀ ਅਕਾਲ। ਰੋਹਨ ਨੇ ਕਿਹਾ ਹੈ ਕਿ ਉਹ ਸ਼ਾਇਦ ਸ਼ੁੱਕਰਵਾਰ ਨੂੰ ਘਰ ਆ ਸਕਦਾ ਹੈ, ਪਰ ਟਿਕਟ ਅਜੇ ਪੱਕੀ ਨਹੀਂ ਹੋਈ। ਉਹ ਦਾਦੀ ਜੀ ਨਾਲ ਅੰਬ ਦਾ ਅਚਾਰ ਬਣਾਉਣਾ ਚਾਹੁੰਦਾ ਹੈ। ਅੰਜਲੀ ਨੂੰ ਪੁਰਾਣਾ ਮਰਤਬਾਨ ਮਿਲ ਗਿਆ ਹੈ ਅਤੇ ਪਾਪਾ ਤਾਜ਼ੇ ਅੰਬ ਲਿਆਏ ਹਨ।",
+    certaintyNote: "“ਸ਼ਾਇਦ” ਉਸੇ ਤਰ੍ਹਾਂ ਰੱਖਿਆ ਗਿਆ ਹੈ। ਟਿਕਟ ਅਜੇ ਪੱਕੀ ਨਹੀਂ ਹੈ।",
+  },
+  "or-IN": {
+    headline: "ରୋହନ ବୋଧହୁଏ ଶୁକ୍ରବାର ଘରକୁ ଆସିପାରେ।",
+    spokenScript:
+      "ଘର ଖବରରେ ନମସ୍କାର। ରୋହନ କହିଛି ସେ ବୋଧହୁଏ ଶୁକ୍ରବାର ଘରକୁ ଆସିପାରେ, କିନ୍ତୁ ଟିକେଟ ଏପର୍ଯ୍ୟନ୍ତ ନିଶ୍ଚିତ ହୋଇନାହିଁ। ସେ ଜେଜେମାଙ୍କ ସହ ଆମ୍ବ ଆଚାର ତିଆରି କରିବାକୁ ଚାହୁଁଛି। ଅଞ୍ଜଳି ପୁରୁଣା ବୟାମ ପାଇଛି ଏବଂ ବାପା ତାଜା ଆମ୍ବ ଆଣିଛନ୍ତି।",
+    certaintyNote: "“ବୋଧହୁଏ” ସେମିତି ରଖାଯାଇଛି। ଟିକେଟ ଏପର୍ଯ୍ୟନ୍ତ ନିଶ୍ଚିତ ହୋଇନାହିଁ।",
+  },
+};
+
+export function createLocalizedSampleEdition(locale: SupportedLocale): StoredEdition {
+  const copy = SAMPLE_BULLETIN_BY_LOCALE[locale] ?? SAMPLE_BULLETIN_BY_LOCALE["en-IN"];
+  return {
+    id: `edition-sample-${locale}`,
+    familyId: SANDBOX_FAMILY_ID,
+    headline: copy.headline,
+    spokenScript: copy.spokenScript,
     speaker: "Rohan",
     speakerId: "rohan",
     certainty: "tentative",
-    certaintyNote: "“Might” stays in the bulletin. The ticket is still pending.",
+    certaintyNote: copy.certaintyNote,
     openDetail: "Dadi, can we make mango pickle together if my ticket comes through?",
     suggestedQuestion: "Dadi, can we make mango pickle together if my ticket comes through?",
     sourceIds: ["note-sample-rohan", "note-sample-anjali", "note-sample-papa"],
-    languageCode: "en-IN",
+    languageCode: locale,
     sourceRevisions: ["note-sample-rohan"],
     createdAt: new Date().toISOString(),
     isLiveModel: false,
     isLiveAudio: false,
   };
+}
+
+export function createInitialSampleEdition(): StoredEdition {
+  return createLocalizedSampleEdition("en-IN");
 }
 
 export function formatDisplayDate(date: Date = new Date()): string {

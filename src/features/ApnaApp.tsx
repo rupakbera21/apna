@@ -40,6 +40,7 @@ import {
   SHARMA_MEMBERS,
   createInitialSampleEdition,
   createInitialSampleNotes,
+  createLocalizedSampleEdition,
   formatRelativeNoteTime,
   getTimeAwareGreeting,
 } from "@/lib/sample-data";
@@ -61,7 +62,7 @@ import { RecordView, type DraftCapture } from "./RecordView";
 import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
 import { LanguageSheet } from "./LanguageSheet";
-import { detectScriptFamilyHint, getLanguageMeta } from "@/lib/languages";
+import { getLanguageMeta, resolveNoteSourceLocale } from "@/lib/languages";
 import { getUiCatalog, interpolate } from "@/lib/i18n/messages";
 import {
   clearLanguagePrefs,
@@ -95,31 +96,6 @@ type ActiveScreen =
   | "dadi-home";
 
 type TransitionMode = "stagger" | "forward" | "back" | "tab";
-
-function resolveNoteSourceLocale(
-  text: string,
-  fallbackLocale: SupportedLocale
-): SupportedLocale {
-  const hint = detectScriptFamilyHint(text);
-  if (hint === "unknown") return fallbackLocale;
-  const fallbackMeta = getLanguageMeta(fallbackLocale);
-  // Preserve explicit metadata whenever the script family matches (e.g. Marathi
-  // shares Devanagari with Hindi; Bengali danda U+0964 is excluded by detectScriptFamilyHint).
-  if (hint === fallbackMeta.scriptFamily) return fallbackLocale;
-  switch (hint) {
-    case "Devanagari": return "hi-IN";
-    case "Bengali": return "bn-IN";
-    case "Tamil": return "ta-IN";
-    case "Telugu": return "te-IN";
-    case "Kannada": return "kn-IN";
-    case "Malayalam": return "ml-IN";
-    case "Gujarati": return "gu-IN";
-    case "Gurmukhi": return "pa-IN";
-    case "Odia": return "or-IN";
-    case "Latin": return "en-IN";
-    default: return fallbackLocale;
-  }
-}
 
 export function ApnaApp() {
   const [showSplash, setShowSplash] = useState(true);
@@ -879,6 +855,9 @@ export function ApnaApp() {
       setDemoDisplayLocale(next);
       setDemoListeningLocale(next);
       clearPlayer();
+      setEdition((prev) =>
+        prev.id.startsWith("edition-sample-") ? createLocalizedSampleEdition(next) : prev
+      );
       saveLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, {
         version: 1,
         displayLocale: next,
@@ -891,7 +870,7 @@ export function ApnaApp() {
         })
       );
     },
-    [isPrivateMode, activeActor, uiCatalog.language.savedToast]
+    [isPrivateMode, activeActor, uiCatalog.language.savedToast, clearPlayer]
   );
   const activeDisplayName = isPrivateMode
     ? (activePrivateMember?.display_name ?? "Family")
@@ -968,6 +947,16 @@ export function ApnaApp() {
       return;
     }
     const { key, request } = selected;
+    if (!isPrivateSource && source.isSample) {
+      const localEd = createLocalizedSampleEdition(target);
+      setEdition(localEd);
+      setPendingLanguage(null);
+      setRetryLanguage(null);
+      setAnnouncement(
+        `Sample family radio ready in ${getLanguageMeta(target).englishName}.`
+      );
+      return;
+    }
     const controller = new AbortController();
     editionController.current = controller;
     const cached = editionCacheRef.current.get(key);
@@ -1423,7 +1412,12 @@ export function ApnaApp() {
       }
       return;
     }
-    if (latestNote && edition.noteTextFallback && !pendingLanguage && !retryLanguage && !activeAudioUrl) {
+    if (
+      latestNote &&
+      (edition.languageCode !== activeListeningLocale ||
+        !edition.sourceIds.includes(latestNote.id) ||
+        (edition.noteTextFallback && !pendingLanguage && !retryLanguage && !activeAudioUrl))
+    ) {
       openNote(latestNote);
     } else {
       navigateTo("radio", "forward");
@@ -2687,6 +2681,7 @@ export function ApnaApp() {
               viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
               locale={activeDisplayLocale}
               initialShowSecondaryPage={yaadeinDetailFromGhar}
+              backLabel={yaadeinDetailFromGhar ? "Back to Ghar" : undefined}
               isPlaying={isPlaying}
               isCompleted={isCompleted}
               isGeneratingAudio={isGeneratingAudio}

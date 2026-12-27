@@ -18,6 +18,7 @@ import {
   ZoomOut,
 } from "lucide-react";
 import type { ActorId, SupportedLocale } from "@/lib/contracts";
+import { resolveNoteSourceLocale } from "@/lib/languages";
 import type {
   DocumentJobStartResponse,
   DocumentJobStatusResponse,
@@ -595,14 +596,10 @@ export function YaadeinComposer({
     setIsSaving(true);
     savedOwnedRef.current = true;
     const trimmedStory = storyText.trim();
-    const hasDevanagari = /[\u0900-\u097F]/.test(trimmedStory);
-    const hasLatin = /[A-Za-z]/.test(trimmedStory);
-    const detectedStoryLocale: SupportedLocale =
-      hasDevanagari && !hasLatin
-        ? "hi-IN"
-        : hasLatin && !hasDevanagari
-          ? "en-IN"
-          : locale;
+    const detectedStoryLocale: SupportedLocale = resolveNoteSourceLocale(
+      trimmedStory,
+      locale
+    );
     const nowIso = new Date().toISOString();
     const memory: YaadeinMemory = {
       id: opIdRef.current,

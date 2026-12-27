@@ -33,6 +33,30 @@ const LOCALES = [
   ["en-IN", "English"],
 ];
 
+function createWavBase64(durationSec = 0.4, freq = 440) {
+  const sampleRate = 16000;
+  const numSamples = Math.floor(sampleRate * durationSec);
+  const dataSize = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(dataSize, 40);
+  for (let i = 0; i < numSamples; i++) {
+    buf.writeInt16LE(Math.round(Math.sin((2 * Math.PI * freq * i) / sampleRate) * 6000), 44 + i * 2);
+  }
+  return buf.toString("base64");
+}
+
 function assert(cond, msg) {
   if (!cond) throw new Error(`FAIL: ${msg}`);
   console.log(`PASS: ${msg}`);
@@ -121,32 +145,52 @@ async function run() {
 
     assert(paidCalls === 0, `4c. Zero paid API calls during UI language switching (got ${paidCalls})`);
 
-    // 5. Story bridge: See recipe -> Yaadein detail (handwritten recipe page FIRST, Back -> Ghar!)
+    // 5. Story bridge: See recipe -> handwritten recipe page FIRST, real image loaded, Back to Ghar!
     await page.getByTestId("ghar-see-recipe").click();
-    await page.getByAltText(/handwritten/i).first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
-    await page.getByText(/Dadi’s mango pickle|mango pickle/i).first().waitFor({ state: "visible", timeout: 5000 });
-    assert(true, "5a. See recipe opened Dadi's mango pickle detail view (recipe page first)");
-    await page.getByRole("button", { name: /Back|वापस/i }).first().click();
+    const recipeImg = page.locator('img[src*="handwritten-pickle-recipe"]').first();
+    await recipeImg.waitFor({ state: "visible", timeout: 5000 });
+    const recipeLoaded = await recipeImg.evaluate((el) => el.complete && el.naturalWidth > 0);
+    assert(recipeLoaded, "5a. See recipe loaded handwritten-pickle-recipe image first");
+    await page.getByRole("button", { name: "Back to Ghar", exact: true }).click();
     await page.getByTestId("ghar-ask-dadi").waitFor({ state: "visible", timeout: 5000 });
-    assert(true, "5a-back. Back from Ghar See recipe returned straight to Ghar");
+    assert(true, "5a-back. 'Back to Ghar' returned straight to Ghar");
 
     // 6. Story bridge: Ask Dadi -> Calls with grounded question
     await page.getByTestId("ghar-ask-dadi").click();
     await page.getByRole("heading", { name: /Adhuri baat/i }).waitFor({ state: "visible", timeout: 5000 });
     assert(true, "5b. Ask Dadi opened Calls (Adhuri baat) with memory handoff");
 
-    // 7. Day 3.1A repro: Bengali selection -> Listen CTA says বাংলায় শুনুন -> typed Bengali note with danda keeps bn-IN
+    // 7. Day 3.1B: Fresh Bengali Listen -> Radio · বাংলা -> /api/narrate bn-IN + DOM playing event
     const editionPayloads = [];
-    await page.route("**/api/edition", async (route) => {
+    const narratePayloads = [];
+    const wavB64 = createWavBase64(0.45, 440);
+    await page.route("**/api/narrate", async (route) => {
       const body = JSON.parse(route.request().postData() || "{}");
-      editionPayloads.push(body);
+      narratePayloads.push(body);
       await route.fulfill({
         status: 200,
         json: {
-          id: "ed-bn-1",
+          audioBase64: wavB64,
+          mimeType: "audio/wav",
+          modelId: "bulbul:v4-flash",
+          speaker: "kavya_hi_conversational",
+          isLive: true,
+        },
+      });
+    });
+    await page.route("**/api/edition", async (route) => {
+      const body = JSON.parse(route.request().postData() || "{}");
+      editionPayloads.push(body);
+      const isTamil = body.targetLanguage === "ta-IN";
+      await route.fulfill({
+        status: 200,
+        json: {
+          id: isTamil ? "ed-ta-1" : "ed-bn-1",
           familyId: "sharma-sandbox",
-          headline: "অঞ্জলি পুরোনো বয়াম পেয়েছেন।",
-          spokenScript: "আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।",
+          headline: isTamil ? "அஞ்சலி பழைய ஜாடியைக் கண்டுபிடித்தார்." : "অঞ্জলি পুরোনো বয়াম পেয়েছেন।",
+          spokenScript: isTamil
+            ? "பாட்டி, பழைய மாங்காய் ஊறுகாய் ஜாடியை கண்டுபிடித்தேன்."
+            : "আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।",
           speaker: "Rohan",
           certainty: "confirmed",
           deliveryTone: "everyday",
@@ -164,26 +208,57 @@ async function run() {
     await page.getByTestId("ghar-lang-btn").click();
     await page.locator('[data-lang-option="bn-IN"]').click();
     await page.waitForFunction(() => document.documentElement.lang === "bn-IN");
-    const listenBtnText = await page.getByRole("button", { name: /বাংলায় শুনুন/i }).innerText();
-    assert(listenBtnText.includes("বাংলায় শুনুন"), `7a. Bengali grammar CTA is বাংলায় শুনুন (got: ${listenBtnText})`);
+    const listenBtn = page.getByRole("button", { name: /বাংলায় শুনুন/i });
+    assert((await listenBtn.innerText()).includes("বাংলায় শুনুন"), "7a. Bengali grammar CTA is বাংলায় শুনুন");
+    await listenBtn.click();
+    await page.getByText("Radio · বাংলা").first().waitFor({ state: "visible", timeout: 5000 });
+    assert(true, "7b. Fresh Bengali sample opened with truthful 'Radio · বাংলা' label");
 
-    // Send typed Bengali note WITH Bengali danda U+0964
+    // Click Play and verify /api/narrate receives bn-IN + Bengali script
+    await page.locator("button.apna-play-circle").click();
+    await page.waitForTimeout(350);
+    assert(narratePayloads.length >= 1, `7c. Fresh Bengali Play called /api/narrate (count=${narratePayloads.length})`);
+    assert(
+      narratePayloads[0].languageCode === "bn-IN",
+      `7d. Fresh Bengali /api/narrate languageCode is bn-IN (got: ${narratePayloads[0].languageCode})`
+    );
+    assert(
+      /[\u0980-\u09FF]/.test(narratePayloads[0].text || ""),
+      "7e. Fresh Bengali /api/narrate text is Bengali script"
+    );
+
+    // 8. Typed Bengali note WITH Bengali danda U+0964 -> Dadi -> bn-IN source & target
+    await page.getByRole("button", { name: /Back|ফিরে যান/i }).first().click();
     await page.getByTestId("ghar-action-send").click();
     await page.getByRole("button", { name: /Or type your note/i }).click();
     await page.locator("textarea").fill("আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।");
     await page.getByRole("button", { name: /Review update/i }).click();
     await page.locator("select").selectOption("dadi");
     await page.getByRole("button", { name: /Send & open radio|Send only/i }).first().click();
-    await page.waitForTimeout(300);
-    assert(editionPayloads.length >= 1, `7b. /api/edition called for Bengali note (count=${editionPayloads.length})`);
+    await page.waitForTimeout(350);
+    assert(editionPayloads.length >= 1, `8a. /api/edition called for Bengali note (count=${editionPayloads.length})`);
     const lastEd = editionPayloads[editionPayloads.length - 1];
     assert(
       lastEd.notes?.[0]?.locale === "bn-IN",
-      `7c. Bengali note with danda kept source locale bn-IN (got: ${lastEd.notes?.[0]?.locale})`
+      `8b. Bengali note with danda kept source locale bn-IN (got: ${lastEd.notes?.[0]?.locale})`
     );
     assert(
       lastEd.targetLanguage === "bn-IN",
-      `7d. Sender preview used selected Bengali target bn-IN (got: ${lastEd.targetLanguage})`
+      `8c. Sender preview used selected Bengali target bn-IN (got: ${lastEd.targetLanguage})`
+    );
+
+    // 9. Switch Ghar to Tamil (ta-IN) -> reopen SAME note -> MUST request NEW Tamil edition!
+    await page.getByRole("button", { name: /Back|ফিরে যান/i }).first().click();
+    await page.getByTestId("ghar-lang-btn").click();
+    await page.locator('[data-lang-option="ta-IN"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === "ta-IN");
+    const countBeforeTamil = editionPayloads.length;
+    await page.getByRole("button", { name: /தமிழ்-இல் கேளுங்கள்/i }).click();
+    await page.getByText("Radio · தமிழ்").first().waitFor({ state: "visible", timeout: 5000 });
+    assert(
+      editionPayloads.length > countBeforeTamil &&
+        editionPayloads[editionPayloads.length - 1].targetLanguage === "ta-IN",
+      `9. Switching to Tamil requested a NEW ta-IN edition (count ${countBeforeTamil} -> ${editionPayloads.length})`
     );
 
     assert(familyCalls === 0, `6a. Zero /api/family calls in public Demo (got ${familyCalls})`);

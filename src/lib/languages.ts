@@ -334,3 +334,31 @@ export function detectScriptFamilyHint(text: string): ScriptFamily | "unknown" {
   counts.sort((a, b) => b[1] - a[1]);
   return counts[0][1] > 0 ? counts[0][0] : "unknown";
 }
+
+/**
+ * Shared client-safe source locale resolver for notes and memories.
+ * Excludes shared punctuation (like danda U+0964) and preserves explicit
+ * metadata whenever the script family matches (e.g. Marathi shares Devanagari).
+ */
+export function resolveNoteSourceLocale(
+  text: string,
+  fallbackLocale: SupportedLocale
+): SupportedLocale {
+  const hint = detectScriptFamilyHint(text);
+  if (hint === "unknown") return fallbackLocale;
+  const fallbackMeta = getLanguageMeta(fallbackLocale);
+  if (hint === fallbackMeta.scriptFamily) return fallbackLocale;
+  switch (hint) {
+    case "Devanagari": return "hi-IN";
+    case "Bengali": return "bn-IN";
+    case "Tamil": return "ta-IN";
+    case "Telugu": return "te-IN";
+    case "Kannada": return "kn-IN";
+    case "Malayalam": return "ml-IN";
+    case "Gujarati": return "gu-IN";
+    case "Gurmukhi": return "pa-IN";
+    case "Odia": return "or-IN";
+    case "Latin": return "en-IN";
+    default: return fallbackLocale;
+  }
+}

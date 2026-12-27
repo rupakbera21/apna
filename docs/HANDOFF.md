@@ -1,5 +1,33 @@
 # APNA — Session Handoff
 
+## Day 3.1B · First Listen experience, 11-locale sample bulletins, Radio label & Back label · 27 December 2026 IST · feature/day3-1-multilingual-apna
+
+Follow-up hardening pass on draft PR #8 (`feature/day3-1-multilingual-apna`, base `e78eca3`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, PR #7, `feature/saathi-v5`, or production.
+
+### What Fixed
+- **11-locale native sample bulletins (`src/lib/sample-data.ts`, `src/features/ApnaApp.tsx`):**
+  - Added `SAMPLE_BULLETIN_BY_LOCALE` + `createLocalizedSampleEdition(locale)` with the same tentative Friday-visit facts in all 11 locales.
+  - `selectAppLanguage` updates sample editions synchronously (zero API calls on language switch); `showEdition` resolves sample notes locally without paid `/api/edition` calls.
+  - `openSelected` now re-resolves whenever `edition.languageCode !== activeListeningLocale` or `!edition.sourceIds.includes(latestNote.id)` so switching Ghar from Bengali to Tamil always requests a new Tamil edition instead of replaying cached Bengali audio.
+- **Truthful Radio header & language picker (`src/features/RadioView.tsx`):**
+  - Derived the spoken-language label from `getLanguageMeta(edition.languageCode)` (`"रेडियो · हिन्दी"`, `"Radio · বাংলা"`, `"Radio · தமிழ்"`, etc.) instead of hardcoding `"Radio · English"` for non-Hindi editions.
+- **Shared source locale resolver (`src/lib/languages.ts`, `src/features/YaadeinComposer.tsx`, `src/features/ApnaApp.tsx`):**
+  - Exported `resolveNoteSourceLocale` from `src/lib/languages.ts` and reused it in `YaadeinComposer.tsx` so Bengali danda `।` and Marathi Devanagari stories are preserved accurately.
+- **Entry-aware Back label (`src/features/YaadeinDetailView.tsx`, `src/features/ApnaApp.tsx`):**
+  - Ghar `See recipe` passes `backLabel="Back to Ghar"` while archive entry keeps `"Back to Yaadein"`.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run lint`: **PASS** (0 errors, 1 minor `useCallback` suggestion on `clearPlayer`)
+- `npm run test`: **16/16 files, 206/206 tests PASS**
+- `git diff --check`: **PASS**
+- Clean offline flag-OFF build (`266 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3384`):
+  - `day3-1-multilingual.mjs` (incl. `5a` real `handwritten-pickle-recipe` image load, `5a-back` `"Back to Ghar"`, `7a` `বাংলায় শুনুন`, `7b` `"Radio · বাংলা"`, `7c`–`7e` fresh Bengali Play → `/api/narrate` `bn-IN` + Bengali script, `8a`–`8c` Bengali danda `bn-IN`, `9` Tamil switch forcing a NEW `ta-IN` edition): **ALL PASS**
+  - `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`, `day2-4-assistant.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`266 kB` First Load JS) & private regressions (`127.0.0.1:3385`): `day2-2g-receiver.mjs` (`1`–`7`), `day2-2h-regressions.mjs`: **ALL PASS**
+- **Actual spend:** `$0`. Live Sarvam audio QA and native-speaker copy review remain pending for the owner. Keep PR #8 in draft.
+
 ## Day 3.1A · End-to-end language ownership, 121-pair Mayura routing, Bengali danda & See recipe · 27 December 2026 IST · feature/day3-1-multilingual-apna
 
 Hardening pass on draft PR #8 (`feature/day3-1-multilingual-apna`, base `ff258fe`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, PR #7, `feature/saathi-v5`, or production.

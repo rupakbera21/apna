@@ -5,10 +5,11 @@ import React from "react";
 import { Mic, MicOff, Square } from "lucide-react";
 
 import type { VoiceSessionStatus } from "@/lib/voice-agent-client";
-import { SAATHI_STATUS_LABELS } from "@/lib/voice-saathi-constants";
+import { getListeningLabel, SAATHI_STATUS_LABELS } from "@/lib/voice-saathi-constants";
 import { ApnaVoiceAura } from "@/components/ApnaVoiceAura";
 
 interface SaathiPersistentStripProps {
+  isSharmaDadi: boolean;
   locale: SaathiLocale;
   status: VoiceSessionStatus;
   muted: boolean;
@@ -26,6 +27,7 @@ interface SaathiPersistentStripProps {
  * continues with the SAME microphone stream and WebSocket.
  */
 export function SaathiPersistentStrip({
+  isSharmaDadi,
   locale,
   status,
   muted,
@@ -50,7 +52,7 @@ export function SaathiPersistentStrip({
           ? labels.responding
           : status === "muted"
             ? labels.muted
-            : labels.listening;
+            : getListeningLabel(locale, isSharmaDadi);
 
   const text =
     !isEnded &&

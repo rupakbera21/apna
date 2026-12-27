@@ -1,3 +1,4 @@
+import { getListeningLabel, getSaathiGoodbye } from "@/lib/voice-saathi-constants";
 import { describe, expect, it } from "vitest";
 import { ALL_LOCALES } from "@/lib/languages";
 import {
@@ -172,4 +173,11 @@ describe("Day 3.2 demo family registry", () => {
     expect(asNavigation("OPEN_CONTACT", "Show Ma's profile", "rohan", undefined, chatScope as never)?.contactId).toBe("dadi");
     expect(asNavigation("CALL_PREVIEW", "Call Paati please", "rohan", undefined, iyerScope as never)?.contactId).toBe("dadi");
   });
+});
+
+it("reserves Hindi Dadi terms for the Sharma grandmother", () => {
+  expect(getListeningLabel("hi-IN", true)).toContain("दादी");
+  expect(getListeningLabel("hi-IN", false)).toBe("आप बोलिए");
+  expect(getSaathiGoodbye("hi-IN", false)).not.toContain("दादी");
+  expect(getListeningLabel("en-IN", false)).toBe(getListeningLabel("en-IN", true));
 });

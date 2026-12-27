@@ -1011,10 +1011,12 @@ export function CallsAssistantView({
       </BottomSheet>
 
       <VoiceGuideSheet
+        key={familyId}
+        isSharmaDadi={!isPrivateMode && familyId === "sharma-sandbox" && viewerId === "dadi"}
         open={voiceSheetOpen}
         screen="calls"
         onVoiceHint={setVoiceNotice}
-        locale={resolveSaathiLocale(locale, viewerId === "dadi")}
+        locale={resolveSaathiLocale(locale, !isPrivateMode && familyId === "sharma-sandbox" && viewerId === "dadi")}
         viewerId={viewerId}
         members={members}
         allowedMemberIds={allowedMemberIds}

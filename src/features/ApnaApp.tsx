@@ -3515,6 +3515,7 @@ export function ApnaApp({
           {screen === "calls" && renderCalls()}
           {saathiCompact?.active && !saathiSheetOpen && (
             <SaathiPersistentStrip
+              isSharmaDadi={!isPrivateMode && activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi"}
               locale={resolveSaathiLocale(activeDisplayLocale, !isPrivateMode && activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi")}
               status={saathiCompact.status}
               muted={saathiCompact.muted}
@@ -3527,6 +3528,7 @@ export function ApnaApp({
             />
           )}
           <VoiceGuideSheet
+            key={isPrivateMode ? "private" : activeDemoFamilyId}
             screen={screen}
             onVoiceHint={setToastMsg}
             open={saathiSheetOpen}

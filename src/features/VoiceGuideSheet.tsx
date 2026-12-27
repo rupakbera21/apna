@@ -12,6 +12,7 @@ import {
   type VoiceSessionStatus,
 } from "@/lib/voice-agent-client";
 import {
+  getListeningLabel,
   getSaathiGoodbye,
   SAATHI_STATUS_LABELS,
 } from "@/lib/voice-saathi-constants";
@@ -27,7 +28,7 @@ interface VoiceGuideSheetProps {
   members: Record<ActorId, FamilyMember>;
   allowedMemberIds?: readonly ActorId[];
   memberAliases?: Partial<Record<ActorId, readonly string[]>>;
-  isSharmaDadi?: boolean;
+  isSharmaDadi: boolean;
   isPrivateMode: boolean;
   canPlayCurrentPrompt: boolean;
   isGeneratingCallsAudio: boolean;
@@ -328,7 +329,7 @@ export function VoiceGuideSheet({
           idleDeadlinePerfRef.current = null;
           setIdleSecondsLeft(null);
           setErrorMsg(null);
-          setGoodbyeText(resolvedFarewell || getSaathiGoodbye(speechLocale, viewerId === "dadi"));
+          setGoodbyeText(resolvedFarewell || getSaathiGoodbye(speechLocale, isSharmaDadi));
           setAudioLevel(0);
           setStatus("ended");
         }
@@ -460,7 +461,7 @@ export function VoiceGuideSheet({
             };
         setErrorMsg(map[code] ?? map["connect-failed"]);
       },
-      isDadi: isSharmaDadi ?? viewerId === "dadi",
+      isDadi: isSharmaDadi,
       onEnd: () => {
         if (sessionGenRef.current === gen) {
           clearPendingNav();
@@ -514,7 +515,7 @@ export function VoiceGuideSheet({
           ? labels.responding
           : status === "muted"
             ? labels.muted
-            : labels.listening;
+            : getListeningLabel(locale, isSharmaDadi);
 
   return (
     <BottomSheet

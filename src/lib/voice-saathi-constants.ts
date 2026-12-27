@@ -36,6 +36,11 @@ export function getSaathiGoodbye(locale: SaathiLocale, isDadi: boolean): string 
   return SAATHI_GOODBYE["en-IN"];
 }
 
+export function getListeningLabel(locale: SaathiLocale, isSharmaDadi: boolean): string {
+  if (locale === "hi-IN" && !isSharmaDadi) return "आप बोलिए";
+  return SAATHI_STATUS_LABELS[locale].listening;
+}
+
 export const SAATHI_STATUS_LABELS = {
   "hi-IN": {
     connecting: "जुड़ रहा है…",

@@ -381,3 +381,30 @@
 .virasat-tools button:disabled {opacity:.45}
 .virasat-review progress {width:100%;height:6px;accent-color:var(--primary)}
 .virasat-original {display:block;font-size:16px;color:var(--ink-muted);margin-bottom:6px}
+
+/* A single envelope keeps the sender, update and response together. */
+.ghar-letter[data-sender] {
+  border-radius: 24px;
+  background: color-mix(in srgb, var(--primary) 5%, white);
+  box-shadow: 0 7px 19px -10px #45281345, inset 0 0 0 1px #38210a14;
+}
+.ghar-letter[data-sender] .apna-hero-card { border-radius:24px 24px 0 0; box-shadow:none; }
+.ghar-letter .apna-hero-kicker { display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:15px; letter-spacing:.03em; }
+.ghar-new { display:inline-flex; align-items:center; gap:5px; padding:3px 8px; font-size:12px; font-weight:700; background:#ffffff20; color:#fff8db; border-radius:16px; text-transform:none; letter-spacing:normal; }
+.ghar-new::before { content:""; background:#ffdb89; width:6px; height:6px; border-radius:50%; }
+.ghar-letter .apna-hero-title, .ghar-elder p { display:-webkit-box; -webkit-line-clamp:4; -webkit-box-orient:vertical; overflow:hidden; }
+.ghar-respond { display:grid; grid-template-columns:1fr 1fr; align-items:stretch; }
+.ghar-respond button { appearance:none; background:transparent; border:0; cursor:pointer; display:flex; gap:8px; align-items:center; justify-content:center; min-height:56px; padding:9px; color:var(--primary-dark); font-size:16px; font-weight:700; line-height:1.4; overflow-wrap:anywhere; position:relative; }
+.ghar-respond button svg { flex:none; }
+.ghar-respond button + button::before { content:""; position:absolute; left:0; top:24%; bottom:24%; width:1px; background:color-mix(in srgb,var(--primary) 23%,transparent); }
+.ghar-respond button:hover { text-decoration:underline; text-underline-offset:4px; }
+.ghar-elder { display:flex; align-items:center; gap:14px; background:#ffffffbd; border:1px solid #40290915; box-shadow:0 6px 14px -10px #45281344; border-radius:22px; padding:16px; font-size:20px; line-height:1.45; overflow-wrap:anywhere; }
+.ghar-elder > :first-child { flex:none; }
+.ghar-elder strong { color:var(--primary-dark); }
+.ghar-elder p { margin:3px 0 0; }
+@media(prefers-reduced-motion:no-preference) {
+  .home-window::before { content:""; position:absolute; width:52%; height:5%; top:13%; left:5%; border-radius:50%; background:#fff9e47a; box-shadow:19px -4px 0 -1px #fff9e474, 53px 19px 0 -1px #fff9e454; animation:ghar-drift 15s ease-in-out infinite alternate; }
+  .home-sun { animation:ghar-light 7s ease-in-out infinite alternate; }
+}
+@keyframes ghar-drift { from{transform:translateX(-80%)} to{transform:translateX(112%)} }
+@keyframes ghar-light { to{transform:translateY(-5px);box-shadow:0 0 32px 18px #fff0a28c} }

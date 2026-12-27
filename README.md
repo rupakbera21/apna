@@ -20,6 +20,14 @@ When families live in different cities, small everyday updates get lost and phon
 
 ---
 
+## Start at Ghar
+
+1. As Rohan, read Dadi’s request about the spices. Select **Listen in English** and press Play, or use **Call Dadi** to preview a call. The demo never dials.
+2. Tap **Reply**, type or record a note and confirm the recipient. Switch to Dadi via **Family** to see Rohan’s message. Returning to Rohan keeps Dadi’s update on his home screen.
+3. Tap the family name to try Mili and Ma’s balcony tea or Kavin and Paati’s school play. The sample photos are illustrations of fictional stories. No family messages are sent to an image generator.
+
+Demo updates stay in this tab. The New marker clears when that person opens the update in Radio. Run `node tests/e2e/day4-1-ghar.mjs` against a local public build with `APNA_BASE_URL`, `PW_CORE_PATH` and `CHROME_PATH` set to check the eight profiles.
+
 ## Try Virasat in 30 seconds
 
 1. In the Sharma demo, choose **See recipe → Read line by line**. The prepared sample has four lines. The final instruction stops at drying the mangoes. APNA leaves the missing masala step for Dadi.

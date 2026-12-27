@@ -247,7 +247,7 @@ async function run() {
       `8c. Sender preview used selected Bengali target bn-IN (got: ${lastEd.targetLanguage})`
     );
 
-    // 9. Switch Ghar to Tamil (ta-IN) -> reopen SAME note -> MUST request NEW Tamil edition!
+    // 9. Switch Ghar to Tamil after sending. The incoming greeting takes precedence over the sender preview.
     await page.getByRole("button", { name: /Back|ফিরে যান/i }).first().click();
     await page.getByTestId("ghar-lang-btn").click();
     await page.locator('[data-lang-option="ta-IN"]').click();
@@ -256,9 +256,9 @@ async function run() {
     await page.getByRole("button", { name: /தமிழ்-இல் கேளுங்கள்/i }).click();
     await page.getByText("Radio · தமிழ்").first().waitFor({ state: "visible", timeout: 5000 });
     assert(
-      editionPayloads.length > countBeforeTamil &&
-        editionPayloads[editionPayloads.length - 1].targetLanguage === "ta-IN",
-      `9. Switching to Tamil requested a NEW ta-IN edition (count ${countBeforeTamil} -> ${editionPayloads.length})`
+      editionPayloads.length === countBeforeTamil &&
+        (await page.innerText("body")).includes("மசாலா"),
+      "9. Ghar opens Dadi's prepared Tamil message without replaying the sent Bengali note"
     );
 
     // 10. Day 3.1C (fresh demo): Rohan -> Ghar se -> Papa opens Papa's note (NOT Rohan's Friday bulletin!)
@@ -280,7 +280,9 @@ async function run() {
     await page.getByTestId("ghar-lang-btn").click();
     await page.locator('[data-lang-option="bn-IN"]').click();
     await page.waitForFunction(() => document.documentElement.lang === "bn-IN");
-    await page.getByRole("button", { name: /Papa/i }).first().click();
+    assert(await page.getByTestId("ghar-letter").getAttribute("data-sender") === "papa", "Anjali receives Papa's latest update");
+    await page.locator(".apna-listen-btn").click();
+    await page.locator(".apna-play-circle").waitFor();
     await page.waitForTimeout(300);
     const anjaliPapaScreen = await page.innerText("body");
     assert(

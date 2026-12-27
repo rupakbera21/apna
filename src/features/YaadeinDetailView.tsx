@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SupportedLocale } from "@/lib/contracts";
+import { getLanguageMeta } from "@/lib/languages";
 import type { YaadeinMemory } from "@/lib/yaadein-contracts";
 import { canRemoveMemory } from "@/lib/yaadein-selectors";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -349,7 +350,9 @@ export function YaadeinDetailView({
           ) : (
             <>
               <Play size={18} fill="currentColor" />
-              {hindi ? "हिन्दी में सुनें · AI आवाज़" : "Listen in English · AI narration"}
+              {viewLang === "hi-IN"
+                ? "हिन्दी में सुनें · AI आवाज़"
+                : `Listen in ${getLanguageMeta(viewLang).nativeName} · AI narration`}
             </>
           )}
         </button>

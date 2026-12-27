@@ -1,5 +1,34 @@
 # APNA — Session Handoff
 
+## Day 3.1C · Per-note author isolation, Radio override isolation & zero lint warnings · 27 December 2026 IST · feature/day3-1-multilingual-apna
+
+Narrow correctness pass on draft PR #8 (`feature/day3-1-multilingual-apna`, base `12d04a3`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, PR #7, `feature/saathi-v5`, or production.
+
+### What Fixed
+- **Aggregate bulletin isolation (`src/features/ApnaApp.tsx`):**
+  - Restricted `createLocalizedSampleEdition(target)` strictly to the unmodified `note-sample-rohan` seed note when viewed by `rohan` or `dadi` (who are authorized to see all 3 seed notes).
+  - Individual notes (Papa, Anjali, Anjali's view, and any user-approved note started from `"Use sample note"`) always preserve their exact author, text, source ID, audience, and reply parent.
+  - `handleShareNote` now sets `isSample: false` on every user-approved demo note.
+- **Per-item Radio language override & capture isolation (`src/features/ApnaApp.tsx`):**
+  - Separated `radioOverrideLocale` from `demoDisplayLocale`, `demoListeningLocale`, and `demoCaptureLocale`.
+  - Fixed `LanguageSheet` in `radio` mode so it **never** falls through to `selectAppLanguage(next)` when `latestNote` is absent.
+  - `"Use as my default"` in Radio updates only `listeningLocale` (preserving `displayLocale` and `captureLocale`).
+- **Truthful Yaadein narration label & clean lint (`src/features/YaadeinDetailView.tsx`, `src/features/ApnaApp.tsx`):**
+  - Replaced hardcoded `"Listen in English"` for non-Hindi locales with `Listen in ${getLanguageMeta(viewLang).nativeName} · AI narration`.
+  - Wrapped `clearPlayer` in `useCallback(..., [pauseSharedAudio])` — **0 ESLint errors, 0 ESLint warnings**.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run lint`: **PASS** (0 errors, **0 warnings**)
+- `npm run test`: **16/16 files, 206/206 tests PASS**
+- `git diff --check`: **PASS**
+- Clean offline flag-OFF build (`266 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3384`):
+  - `day3-1-multilingual.mjs` (incl. `10` Rohan → Papa individual note, `11` Anjali → Papa without leaking Rohan's Dadi note, `12` Radio Tamil override preserving Anjali's `bn-IN` display/capture prefs): **ALL PASS**
+  - `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`, `day2-4-assistant.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`266 kB` First Load JS) & private regressions (`127.0.0.1:3385`): `day2-2g-receiver.mjs` (`1`–`7`), `day2-2h-regressions.mjs`: **ALL PASS**
+- **Actual spend:** `$0`. Live Sarvam audio QA and native-speaker review remain pending for the owner. Keep PR #8 in draft.
+
 ## Day 3.1B · First Listen experience, 11-locale sample bulletins, Radio label & Back label · 27 December 2026 IST · feature/day3-1-multilingual-apna
 
 Follow-up hardening pass on draft PR #8 (`feature/day3-1-multilingual-apna`, base `e78eca3`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, PR #7, `feature/saathi-v5`, or production.

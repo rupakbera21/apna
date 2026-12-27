@@ -152,6 +152,8 @@ export function ApnaApp() {
   const [languageSheetMode, setLanguageSheetMode] = useState<"ui" | "radio">("ui");
   const [demoDisplayLocale, setDemoDisplayLocale] = useState<SupportedLocale | null>(null);
   const [demoListeningLocale, setDemoListeningLocale] = useState<SupportedLocale | null>(null);
+  const [demoCaptureLocale, setDemoCaptureLocale] = useState<SupportedLocale | null>(null);
+  const [radioOverrideLocale, setRadioOverrideLocale] = useState<SupportedLocale | null>(null);
   const [pendingCallsAudioToken, setPendingCallsAudioToken] = useState<number | null>(null);
   const callsAudioTokenRef = useRef(0);
   const [gharNowTick, setGharNowTick] = useState<number>(() => Date.now());
@@ -740,7 +742,7 @@ export function ApnaApp() {
     setDraft(prev => prev?.blob === draft.blob ? { ...prev, ...result } : prev);
   };
 
-  const clearPlayer = () => {
+  const clearPlayer = useCallback(() => {
     editionController.current?.abort();
     narrationReqSeqRef.current += 1;
     narrationQueueRef.current = null;
@@ -756,7 +758,7 @@ export function ApnaApp() {
     setOverrideAudioUrl(null);
     setActiveAudioKey(null);
     setActiveAudioSource("narration");
-  };
+  }, [pauseSharedAudio]);
 
   const isPrivateMode = Boolean(
     privateFamily.enabled && privateFamily.family && privateFamily.session
@@ -833,6 +835,8 @@ export function ApnaApp() {
     const loaded = loadLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, currentMember.locale);
     setDemoDisplayLocale(loaded.displayLocale);
     setDemoListeningLocale(loaded.listeningLocale);
+    setDemoCaptureLocale(loaded.captureLocale === "auto" ? loaded.displayLocale : loaded.captureLocale);
+    setRadioOverrideLocale(null);
   }, [isPrivateMode, activeActor, currentMember.locale]);
 
   // Keep <html lang> synced to the active reading language.
@@ -947,7 +951,16 @@ export function ApnaApp() {
       return;
     }
     const { key, request } = selected;
-    if (!isPrivateSource && source.isSample) {
+    // Reserve the 11-locale prepared Friday bulletin strictly for the unmodified
+    // Rohan seed note when viewed by someone authorized to see all 3 seed notes.
+    // Individual notes (Papa, Anjali, user-edited template notes, replies) ALWAYS
+    // keep their exact author, text, source ID, audience, and reply parent.
+    if (
+      !isPrivateSource &&
+      source.id === "note-sample-rohan" &&
+      !source.edited &&
+      (activeActor === "rohan" || activeActor === "dadi")
+    ) {
       const localEd = createLocalizedSampleEdition(target);
       setEdition(localEd);
       setPendingLanguage(null);
@@ -1123,7 +1136,7 @@ export function ApnaApp() {
       durationSec: draft.durationSec,
       createdAt: nowIso,
       parentNoteId: replyParentNoteId ?? undefined,
-      isSample: draft.source === "sample",
+      isSample: false,
       source: draft.source,
       summaryLine: editedTranscript.length > 56 ? editedTranscript.slice(0, 56).trim() + "…" : editedTranscript,
       clientRequestId: reqId,
@@ -2515,7 +2528,10 @@ export function ApnaApp() {
               member={
                 isPrivateMode
                   ? activeAvatarMember
-                  : { ...activeAvatarMember, locale: activeListeningLocale }
+                  : {
+                      ...activeAvatarMember,
+                      locale: demoCaptureLocale ?? activeDisplayLocale,
+                    }
               }
               onBack={() =>
                 navigateTo(!isPrivateMode && activeActor === "dadi" ? "dadi-home" : "ghar", "back")
@@ -3015,21 +3031,45 @@ export function ApnaApp() {
       <LanguageSheet
         open={languageSheetOpen}
         uiLocale={activeDisplayLocale}
-        currentLocale={languageSheetMode === "radio" ? activeListeningLocale : activeDisplayLocale}
+        currentLocale={
+          languageSheetMode === "radio"
+            ? (radioOverrideLocale ?? activeListeningLocale)
+            : activeDisplayLocale
+        }
         onClose={() => setLanguageSheetOpen(false)}
         onSelect={(next) => {
-          if (languageSheetMode === "radio" && latestNote) {
-            setDemoListeningLocale(next);
-            void showEdition(latestNote, next);
-          } else {
-            selectAppLanguage(next);
+          if (languageSheetMode === "radio") {
+            // Item-only override: NEVER fall through to selectAppLanguage when latestNote is absent!
+            setRadioOverrideLocale(next);
+            const activeSourceNote =
+              notes.find((n) => n.id === edition.sourceIds[0]) ?? latestNote;
+            if (activeSourceNote) {
+              void showEdition(activeSourceNote, next);
+            }
+            return;
           }
+          setRadioOverrideLocale(null);
+          selectAppLanguage(next);
         }}
         defaultAction={
           languageSheetMode === "radio" && !isPrivateMode
             ? {
                 label: uiCatalog.language.useAsDefault,
-                onTrigger: () => selectAppLanguage(activeListeningLocale),
+                onTrigger: () => {
+                  const chosen = radioOverrideLocale ?? activeListeningLocale;
+                  setDemoListeningLocale(chosen);
+                  saveLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, {
+                    version: 1,
+                    displayLocale: activeDisplayLocale,
+                    listeningLocale: chosen,
+                    captureLocale: demoCaptureLocale ?? activeDisplayLocale,
+                  });
+                  setToastMsg(
+                    interpolate(uiCatalog.language.savedToast, {
+                      lang: getLanguageMeta(chosen).nativeName,
+                    })
+                  );
+                },
               }
             : undefined
         }

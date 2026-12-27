@@ -261,6 +261,47 @@ async function run() {
       `9. Switching to Tamil requested a NEW ta-IN edition (count ${countBeforeTamil} -> ${editionPayloads.length})`
     );
 
+    // 10. Day 3.1C (fresh demo): Rohan -> Ghar se -> Papa opens Papa's note (NOT Rohan's Friday bulletin!)
+    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.getByTestId("ghar-lang-btn").waitFor({ state: "visible", timeout: 10000 });
+    await page.getByRole("button", { name: /Papa/i }).first().click();
+    await page.waitForTimeout(300);
+    const papaScreen = await page.innerText("body");
+    assert(
+      papaScreen.includes("Papa") && !papaScreen.includes("Rohan might come home on Friday"),
+      "10. Opening Papa from Ghar se preserves Papa's individual note (not Rohan's Friday bulletin)"
+    );
+
+    // 11. Day 3.1C: Switch to Anjali -> Papa must NOT leak Rohan's Friday note addressed to Dadi
+    await page.getByRole("button", { name: /Back/i }).first().click();
+    await page.getByRole("button", { name: "Family", exact: true }).click();
+    await page.getByRole("button", { name: /Anjali/i }).first().click();
+    await page.getByRole("button", { name: "Ghar", exact: true }).click();
+    await page.getByTestId("ghar-lang-btn").click();
+    await page.locator('[data-lang-option="bn-IN"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === "bn-IN");
+    await page.getByRole("button", { name: /Papa/i }).first().click();
+    await page.waitForTimeout(300);
+    const anjaliPapaScreen = await page.innerText("body");
+    assert(
+      !anjaliPapaScreen.includes("ticket isn’t confirmed") && !anjaliPapaScreen.includes("Rohan might come home on Friday"),
+      "11. Anjali opening Papa never leaks Rohan's Friday note addressed to Dadi"
+    );
+
+    // 12. Day 3.1C: Radio item-only Tamil override MUST NOT overwrite Anjali's saved bn-IN display/capture prefs!
+    const radioLangBtn = page.locator("header ~ div button.apna-text-link").first();
+    await radioLangBtn.click();
+    await page.locator('[data-lang-option="ta-IN"]').click();
+    await page.waitForTimeout(250);
+    const anjaliPrefs = await page.evaluate(() => {
+      const raw = window.localStorage.getItem("apna.lang.v1:sharma-sandbox:anjali");
+      return raw ? JSON.parse(raw) : null;
+    });
+    assert(
+      anjaliPrefs && anjaliPrefs.displayLocale === "bn-IN" && anjaliPrefs.captureLocale === "bn-IN",
+      `12. Radio Tamil override did NOT overwrite Anjali's bn-IN display/capture prefs (${JSON.stringify(anjaliPrefs)})`
+    );
+
     assert(familyCalls === 0, `6a. Zero /api/family calls in public Demo (got ${familyCalls})`);
     assert(pageErrors.length === 0, `6b. Zero uncaught page errors (got ${pageErrors.length})`);
 

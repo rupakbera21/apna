@@ -31,6 +31,10 @@ interface YaadeinViewProps {
   locale: SupportedLocale;
   memories: YaadeinMemory[];
   showMiniPlayer: boolean;
+  /** Optional household-specific art & caption for the featured sample card. */
+  storyArt?: React.ReactNode;
+  storyCaption?: string;
+  showPickleSamples?: boolean;
   onOpenMemory: (memory: YaadeinMemory) => void;
   onStartCreate: (kind: MemoryKind, preset?: { imageUrl: string; title?: string; locale?: SupportedLocale }) => void;
   onHideForToday: (memoryId: string, todayKey: string) => void;
@@ -44,6 +48,9 @@ export function YaadeinView({
   locale,
   memories,
   showMiniPlayer,
+  storyArt,
+  storyCaption,
+  showPickleSamples = true,
   onOpenMemory,
   onStartCreate,
   onHideForToday,
@@ -255,11 +262,11 @@ export function YaadeinView({
               cursor: "pointer",
             }}
           >
-            {featuredSample.imageUrl && (
+            {featuredSample.imageUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={featuredSample.imageUrl}
-                alt="Glass jar of homemade mango pickle beside a brass bowl of spices"
+                alt={featuredSample.title}
                 style={{
                   width: "100%",
                   aspectRatio: "4 / 3",
@@ -267,7 +274,19 @@ export function YaadeinView({
                   display: "block",
                 }}
               />
-            )}
+            ) : storyArt ? (
+              <div
+                style={{
+                  width: "100%",
+                  padding: "20px",
+                  display: "flex",
+                  justifyContent: "center",
+                  background: "var(--sunlight-soft)",
+                }}
+              >
+                {storyArt}
+              </div>
+            ) : null}
             <div style={{ padding: "14px 16px 8px" }}>
               <p className="apna-kicker" style={{ marginBottom: "4px" }}>
                 {hindi ? "उदाहरण · काल्पनिक परिवार" : "Prepared sample · Fictional"}
@@ -276,13 +295,15 @@ export function YaadeinView({
                 {featuredSample.title}
               </h2>
               <p className="apna-muted" style={{ fontSize: "13.5px", marginTop: "4px", lineHeight: 1.45 }}>
-                {hindi
-                  ? "तस्वीर में जार दिखता है। मसाला कब डालना है, ये सिर्फ़ दादी जानती हैं।"
-                  : "The photo shows the jar. Only Dadi knows when the masala goes in."}
+                {storyCaption ??
+                  (hindi
+                    ? "तस्वीर में जार दिखता है। मसाला कब डालना है, ये सिर्फ़ दादी जानती हैं।"
+                    : "The photo shows the jar. Only Dadi knows when the masala goes in.")}
               </p>
             </div>
           </button>
 
+          {showPickleSamples && (
           <div
             style={{
               display: "flex",
@@ -322,6 +343,7 @@ export function YaadeinView({
               {hindi ? "यह नुस्ख़ा पढ़ें" : "Try this recipe"}
             </button>
           </div>
+          )}
         </article>
       )}
 

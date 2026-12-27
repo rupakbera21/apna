@@ -382,8 +382,8 @@ async function testResetAndHindiDetection(browser) {
   await page.getByRole("button", { name: /Back to Yaadein|वापस जाएँ/i }).click();
   await page.getByText("Bike test").waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Family" }).click();
-  await page.getByRole("button", { name: /Reset sample data/i }).click();
-  await page.getByRole("button", { name: "Reset sample data" }).last().click();
+  await page.getByRole("button", { name: /Reset this demo|Reset sample data/i }).click();
+  await page.getByRole("button", { name: /Reset this demo|Reset sample data/i }).last().click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible" });
   await page.getByRole("button", { name: "Yaadein" }).click();
   const afterReset = await page.innerText("body");

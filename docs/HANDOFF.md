@@ -1,5 +1,88 @@
 # APNA — Session Handoff
 
+## Day 3.2B · Family-specific contacts, scoped voice fallback & elder navigation · 27 December 2026 IST · feature/day3-2-family-stories
+
+Targeted QA remediation on draft PR #10 (`4e76a99` → current HEAD). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.
+
+### Root Causes Fixed
+1. **User-created memory → call target (`src/features/ApnaApp.tsx`):**
+   - Replaced `Object.values(SHARMA_MEMBERS)` in `YaadeinDetailView` `contactOptions` with `activeDemoMemberIds.filter(id => id !== activeActor).map(id => activeDemoMembers[id])`.
+   - Hardened `onTakeToCalls` so an explicit invalid or foreign `chosenId` fails closed instead of falling back to another member.
+2. **Saathi model fallback & true Sharma-Dadi identity (`src/lib/voice-intent.ts`, `src/lib/voice-navigation.ts`, `src/features/VoiceGuideSheet.tsx`, `src/features/ApnaApp.tsx`):**
+   - Exported `buildScopedAliases` from `voice-intent.ts` and passed `VoiceNavScope` (`members`, `allowedMemberIds`, `memberAliases`) through `singleContact` and `asNavigation` across `CALL_PREVIEW`, `PLAY_UPDATE`, `PLAY_CURRENT`, `OPEN_CONTACT`, and `OPEN_MESSAGE`.
+   - Separated true Sharma-Dadi check (`activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi"`) from layout `simpleView` and passed `isSharmaDadi` to `VoiceGuideSheet` and `SaathiPersistentStrip` so Ma/Paati are never addressed as दादी.
+3. **Household `RecordView` sample prompt (`src/features/ApnaApp.tsx`):**
+   - Supplied active household/viewer/reply-aware `samplePrompt` to `<RecordView />` instead of falling back to `REFERENCE_ROHAN_NOTE` (mango pickle).
+4. **Elder screen restoration & Tamil Paati header wrap (`src/features/ApnaApp.tsx`, `src/app/globals.css`):**
+   - `switchDemoFamily` now restores `nextFam.members[nextActor]?.simpleView ? "dadi-home" : "ghar"` instead of unconditionally setting `"ghar"`.
+   - Added `.apna-header-wrap` on the elder header so Tamil Paati's `வெளியே` (`Exit`) button never clips at 390px (`right=340px`).
+
+### Verification (offline, `$0` API spend)
+- `typecheck`: **PASS** (0 errors)
+- `lint`: **PASS** (0 errors, **0 warnings**)
+- `test --no-file-parallelism`: **19/19 files, 303/303 tests PASS** (incl. new red→green scoped `asNavigation` model-fallback test)
+- Clean flag-OFF build (`298 kB` First Load JS): **PASS**
+- All 6 public Playwright suites on final flag-OFF build (`127.0.0.1:3386`): `day3-2-family-stories.mjs`, `day3-1-multilingual.mjs`, `day2-4b-voice-agents.mjs`, `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs` — **ALL PASS**
+- Live Sarvam audio proof for all three households and real mobile handset QA remain pending for the owner.
+
+## Day 3.2A · Finish household routing on draft PR #10 · 27 December 2026 IST · feature/day3-2-family-stories
+
+Targeted QA remediation on draft PR #10 (`fb31d64` → current HEAD). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.
+
+### Root Causes Fixed
+1. **Household identity & send path (`RecordView.tsx`, `ReviewView.tsx`, `ApnaApp.tsx`):**
+   - Passed active `familyName`, `members`, and `allowedMemberIds` through `RecordView` and `ReviewView` (recipient dropdown, Dictate names hint, suggestion, and disclosure).
+   - Hardened `handleShareNote` to reject any recipient not in `activeDemoMemberIds` / `activeDemoMembers` (fail closed).
+   - Removed implicit `SHARMA_MEMBERS` / `SANDBOX_FAMILY_ID` / `SANDBOX_FAMILY_NAME` fallbacks in `showEdition`, `changeActor`, `demoContact`, `replyToMember`, `editionSpeakerMember`, Ghar update rows, Family copy, and 1440px desktop rail.
+   - `changeActor` now checks `activeDemoMemberIds.includes(actor)`, passes `activeDemoFamilyId` into `visibleNotes` / `selectEdition`, restores member `listeningLocale`, uses `activeDemoFamily.createOpeningEdition(...)` when empty, and routes via `member.simpleView`.
+2. **Generalized elder view & Yaadein isolation (`ApnaApp.tsx`, `YaadeinView.tsx`):**
+   - Replaced hardcoded Sharma/Dadi/Rohan elder screen with active member avatar, native Bengali/Tamil/Hindi/English greeting, `elder-family-switch`, localized `Listen` / `Reply` / `Call` / `Saathi` / `Calls` labels, and actual incoming author name (`Mili`/`Kavin`/`Rohan`).
+   - Passed household-specific `familyName`, `storyArt`, `storyCaption`, and `showPickleSamples={activeDemoFamilyId === SANDBOX_FAMILY_ID}` to `YaadeinView`; passed `activeDemoFamilyId` to `YaadeinComposer`.
+   - Fixed `selectedMemory` `Take to Calls` recipient validation to check `activeDemoMemberIds`.
+3. **Scoped voice aliases, per-household media cleanup, picker sizing & scene motion (`voice-intent.ts`, `VoiceGuideSheet.tsx`, `CallsAssistantView.tsx`, `HomeScene.tsx`, `globals.css`):**
+   - Scoped `matchContacts` and `resolveVoiceIntent` to `allowedMemberIds` + `memberAliases` (Bengali/Tamil/Hindi/English). Rejects absent `Papa`/`Dadi`/`Anjali` in Chatterjee/Iyer.
+   - `confirmResetSampleData` now revokes only blob URLs belonging to the reset household's active notes instead of clearing all entries in `clips.current`.
+   - Fixed `.apna-story-thumb` sizing so `56px` picker thumbnails fit cleanly inside their grid column.
+   - Added subtle `.apna-jali-sweep` (Sharma) and `.apna-leaf-sway` (Iyer) animations alongside tea steam, all paused under `prefers-reduced-motion`.
+
+### Verification (offline, `$0` API spend)
+- `typecheck`: **PASS** (0 errors)
+- `lint`: **PASS** (0 errors, **0 warnings**)
+- `test --no-file-parallelism`: **19/19 files, 302/302 tests PASS** (incl. new red→green scoped voice alias test)
+- Clean flag-OFF build (`298 kB` First Load JS): **PASS**
+- All 7 public Playwright suites on final flag-OFF build (`127.0.0.1:3386`):
+  - `day3-2-family-stories.mjs` (Run 1 & Run 2): **ALL PASS**
+  - `day3-1-multilingual.mjs`, `day2-4b-voice-agents.mjs`, `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`: **ALL PASS**
+- Post-splash, `document.fonts.ready` screenshots inspected (`apna-day3-2-screenshots\01..07`).
+- Live Sarvam audio proof for all three households and physical device QA remain pending for the owner.
+
+## Day 3.2 · Three Families, Three Reasons to Call · 27 December 2026 IST · feature/day3-2-family-stories
+
+Implemented in isolated worktree `apna-day3-2` branched from `origin/main` (`a6069ef87ad6fe00c6407aedefd343ecb98c9806`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.
+
+### What Shipped
+- **Typed three-household registry (`src/lib/demo-families.ts`):**
+  - **Sharma (`sharma-sandbox`, default):** Jaipur ↔ Bengaluru · `hi-IN`/`en-IN` · mango pickle jar & handwritten recipe · `"दादी, मसाला कब डालना है?"` · target `dadi` (Dadi)
+  - **Chatterjee (`chatterjee-sandbox`):** Kolkata ↔ Delhi · `bn-IN`/`en-IN` · balcony evening tea · `"মা, বৃহস্পতিবার কটা নাগাদ চা খাব?"` · target `dadi` (Ma)
+  - **Iyer (`iyer-sandbox`):** Chennai ↔ Hyderabad · `ta-IN`/`en-IN` · folded school play programme · `"பாட்டி, முதல் வசனத்தை உங்களிடம் சொல்லிப் பார்க்கலாமா?"` · target `dadi` (Paati)
+  - Includes all 3 × 11 locale opening bulletins (33 total), prepared replies (never auto-sent), `validateDemoRegistry()`, and server gate `isDemoFamiliesEnabled()` (`process.env.APNA_DEMO_FAMILIES_ENABLED !== "false"`).
+- **Local SVG backdrops & story object art (`src/components/HomeScene.tsx`, `src/app/globals.css`):** Scoped `.apna-scene-sharma`, `.apna-scene-chatterjee`, and `.apna-scene-iyer` themes with `prefers-reduced-motion` support and zero external network assets.
+- **Demo family switcher (`src/features/DemoFamilySheet.tsx`, `src/features/ApnaApp.tsx`):** Tappable kicker directly under the Ghar header (`data-testid="ghar-family-switch"`), Family tab switcher, unsent-draft Stay/Discard guard, per-family in-memory snapshot store, household-scoped `View as`, and `Reset this demo`.
+- **Cross-family isolation fixes (`src/lib/selection.ts`, `src/features/ApnaApp.tsx`, `src/features/CallsAssistantView.tsx`):**
+  - Scoped `visibleNotes`, `selectEdition`, and `suggestedRecipient` by `authorisedFamilyId` (fail closed for unknown/mismatched `familyId`).
+  - `showEdition` uses explicit `isPrivateMode` instead of `source.familyId !== SANDBOX_FAMILY_ID` so Chatterjee and Iyer notes never enter private mode.
+  - `CallsAssistantView` now receives active household `familyName`, `familyId`, and `members`, eliminating `Sharma family` / `Call Dadi` leaks on Chatterjee/Iyer Calls.
+  - Truncated `evidenceQuote` cleanly on word boundaries instead of mid-word slices.
+- **Tests (`tests/demo-families.test.ts`, `tests/e2e/day3-2-family-stories.mjs`, `tests/e2e/day2-3b-regressions.mjs`):** Added 6 unit tests and a full 3-family E2E suite; updated the `Reset this demo` locator in `day2-3b-regressions.mjs`.
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run lint`: **PASS** (0 errors, **0 warnings**)
+- `npm run test -- --no-file-parallelism`: **19/19 files, 301/301 tests PASS**
+- Clean offline flag-OFF build (`296 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3386`): `day3-2-family-stories.mjs` (`1`–`7c`), `day2-3b-regressions.mjs`, `day2-4b-voice-agents.mjs`, `day3-1-multilingual.mjs`, `day2-4-assistant.mjs`, `day2-3-yaadein.mjs`: **ALL PASS**
+- **Actual spend:** `$0`. Live Sarvam audio proof for all three households and physical device verification remain pending for the owner.
+
 ## Day 3.1 · Saathi V5 integration
 
 Integrated Saathi V5 with multilingual Ghar. Speech stays Hindi or English independently of the app locale. Voice and tap use the same Radio edition selection. Live sessions require an explicit mic start. Hosted activation needs an exact host, a committed version and dedicated credentials. Private modes disable this integration. See README for setup. Offline browser checks simulate provider and mic. Real-device verification is still pending for this combined build.

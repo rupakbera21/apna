@@ -16,6 +16,7 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
   const [exiting, setExiting] = useState(false);
 
   const player = React.useRef<HTMLAudioElement | null>(null);
+  const [ready,setReady]=useState(false);
   const [sound, setSound] = useState(false);
   const [started, setStarted] = useState(false);
   const done = React.useRef(onDone);
@@ -25,6 +26,7 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
   useEffect(() => {
     const audio = new Audio("/apna-chime.mp3");
     player.current = audio;
+    setReady(true);
     audio.volume = 0.48;
     audio.onplaying = () => setSound(true);
     audio.onended = () => setSound(false);
@@ -77,7 +79,7 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
         aria-label="Enter APNA"
         onClick={dismiss}
       />
-      <button className="chime" onClick={toggle} aria-pressed={sound}>
+      <button className="chime" disabled={!ready} onClick={toggle} aria-pressed={sound}>
         {sound ? <VolumeX size={17} /> : <Volume2 size={17} />}
         {sound ? "Mute opening tune" : "Play opening tune"}
       </button>

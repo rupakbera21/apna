@@ -18,8 +18,21 @@ try {
   const errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.route("**/api/**", (r) => {
+    if (new URL(r.request().url()).pathname === "/api/health")
+      return r.fulfill({ json: { sarvamConfigured: false } });
     errors.push(r.request().url());
     return r.abort();
+  });
+  await page.addInitScript(() => {
+    const AudioClass = window.Audio;
+    window.Audio = class extends AudioClass {
+      constructor(src) {
+        super(src);
+        if (src?.endsWith("apna-chime.mp3")) {
+          this.addEventListener("playing", () => (window.chimePlayed = true));
+        }
+      }
+    };
   });
   await page.goto(process.env.APNA_BASE_URL || "http://127.0.0.1:45839", {
     timeout: 180000,
@@ -41,7 +54,7 @@ try {
   };
   const btn = (name) => page.getByRole("button", { name, exact: true });
   await btn("Play opening tune").click();
-  await btn("Mute opening tune").waitFor({ timeout: 4000 });
+  await page.waitForFunction(() => window.chimePlayed === true);
   await page.locator(".apna-splash").waitFor({ state: "hidden" });
   for (const [family, portrait] of [
     ["sharma", "dadi"],

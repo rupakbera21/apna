@@ -625,7 +625,7 @@ async function run() {
       await simPage.locator('[role="dialog"]').count() === 0 && requests.length === before,
       "28. Natural destinations work offline. Ambiguous call never dials");
     await say("Call Papa");
-    await simPage.getByRole("dialog").getByText(/No real number/i).waitFor({ timeout: 4000 });
+    await simPage.getByRole("dialog").getByText(/does not dial a number|कोई नंबर डायल नहीं होगा/i).waitFor({ timeout: 4000 });
     await say("wapas jao");
     await simPage.getByRole("dialog").waitFor({state:"hidden",timeout:4000});
     await say("text bada karo","dadi-home");

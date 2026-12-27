@@ -1,5 +1,6 @@
 "use client";
 
+import { reading } from "@/lib/i18n/reading";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bell,
@@ -651,7 +652,7 @@ export function CallsAssistantView({
         )}
 
         <div style={{ display: "grid", gap: "10px", width: "100%", marginTop: "6px" }}>
-          <button
+          <button data-testid="call-preview"
             type="button"
             className="apna-btn-primary"
             disabled={focusedReminder ? false : !contactMember || !contactName}
@@ -664,7 +665,7 @@ export function CallsAssistantView({
             }}
           >
             <Phone size={18} />
-            {focusedReminder
+            {locale !== "en-IN" && !hindi ? <span>{reading[locale].preview} · {focusedReminder?.contactName ?? contactName}</span> : focusedReminder
               ? hindi
                 ? `${focusedReminder.contactName} को फ़ोन करें (प्रीव्यू)`
                 : `Call ${focusedReminder.contactName} (preview)`
@@ -681,10 +682,10 @@ export function CallsAssistantView({
               onClick={() => openReminderSheet()}
             >
               <Bell size={16} />
-              <span>{hindi ? "याद दिलाएँ" : "Remind me"}</span>
+              <span>{reading[locale].remind}</span>
             </button>
 
-            <button
+            <button data-testid="listen-question"
               type="button"
               className="apna-btn-secondary"
               data-saathi-control="calls-play"
@@ -714,7 +715,7 @@ export function CallsAssistantView({
                       : "Loading…"
                     : hindi
                       ? "सुनें"
-                      : "Listen"}
+                      : reading[locale].listen}
               </span>
             </button>
           </div>

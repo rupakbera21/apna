@@ -1,5 +1,7 @@
 "use client";
 
+import { getUiCatalog } from "@/lib/i18n/messages";
+import { reading } from "@/lib/i18n/reading";
 import React from "react";
 import {
   ArrowLeft,
@@ -80,6 +82,8 @@ export function RadioView({
     ? Math.min(100, Math.round((Math.min(currentTime, duration) / duration) * 100))
     : 0;
 
+  const copy = reading[edition.languageCode];
+  const ui = getUiCatalog(edition.languageCode);
   const isHindi = edition.languageCode === "hi-IN";
   const isTranslation = edition.modelId === "mayura:v1";
   const nextLang = (pendingLanguage ?? edition.languageCode) === "hi-IN" ? "en-IN" : "hi-IN";
@@ -112,7 +116,7 @@ export function RadioView({
                 ? "समीक्षित संदेश · टेक्स्ट"
                 : "Reviewed note · Text";
 
-  const statusText = isGeneratingAudio
+  const statusText = !isHindi && edition.languageCode !== "en-IN" ? (isGeneratingAudio || pendingLanguage ? ui.common.loading : activeSource === "original" ? ui.common.originalRecording : hasActiveAudio ? ui.common.aiNarration : copy.listen) : isGeneratingAudio
     ? isHindi
       ? "आवाज़ तैयार हो रही है…"
       : "Preparing your radio…"
@@ -147,7 +151,7 @@ export function RadioView({
           {isHindi ? (
             <span className="apna-hindi">घर की खबरें</span>
           ) : (
-            "Family radio"
+            ui.home.familyRadio
           )}
         </h1>
         <span aria-hidden="true" />
@@ -171,7 +175,7 @@ export function RadioView({
               {isHindi
                 ? "रेडियो · हिन्दी"
                 : `Radio · ${getLanguageMeta(edition.languageCode).nativeName}`}
-              {sample ? (isHindi ? " · उदाहरण" : " · Sample") : ""}
+              {sample ? (" · " + copy.sample) : ""}
             </p>
           </div>
         </div>
@@ -208,11 +212,11 @@ export function RadioView({
           }`}
         >
           <span className="apna-source-dot" aria-hidden="true" />
-          <span>{sourcePillLabel}</span>
+          <span>{edition.languageCode !== "en-IN" && !isHindi && sample && activeSource !== "original" ? (hasActiveAudio ? ui.common.aiNarration : copy.sample) : sourcePillLabel}</span>
         </div>
 
         <p
-          className={isHindi ? "apna-hindi" : undefined}
+          lang={edition.languageCode} className={isHindi ? "apna-hindi" : undefined}
           style={{
             margin: 0,
             fontSize: "20px",
@@ -238,7 +242,7 @@ export function RadioView({
         <button
           type="button"
           className="apna-play-circle"
-          aria-label={
+          aria-label={edition.languageCode !== "en-IN" && !isHindi ? (isPlaying ? copy.pause : copy.listen) :
             isPlaying
               ? isHindi
                 ? "ऑडियो रोकें"
@@ -408,7 +412,7 @@ export function RadioView({
           {isHindi ? (
             <span className="apna-hindi">जवाब दें</span>
           ) : (
-            "Reply with your voice"
+            edition.languageCode === "en-IN" ? "Reply with your voice" : ui.dadi.reply
           )}
         </button>
       )}

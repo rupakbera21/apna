@@ -73,6 +73,7 @@ import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
 import { LanguageSheet } from "./LanguageSheet";
 import { getLanguageMeta, resolveNoteSourceLocale } from "@/lib/languages";
+import { previewNotice, reading } from "@/lib/i18n/reading";
 import { getUiCatalog, interpolate } from "@/lib/i18n/messages";
 import {
   clearLanguagePrefs,
@@ -2042,10 +2043,18 @@ export function ApnaApp({
             (m) => m.id === st.featuredMemoryId && canViewMemory(m, activeActor)
           );
           if (!featuredMem) return null;
-          const title = st.titleByLocale[activeDisplayLocale] ?? st.titleByLocale["en-IN"];
-          const question = st.questionByLocale[activeDisplayLocale] ?? st.questionByLocale["en-IN"];
-          const seeLabel = st.sourceActionByLocale[activeDisplayLocale] ?? st.sourceActionByLocale["en-IN"];
-          const askLabel = st.askActionByLocale[activeDisplayLocale] ?? st.askActionByLocale["en-IN"];
+          const title = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
+            ? uiCatalog.home.pickleTitle
+            : st.titleByLocale[activeDisplayLocale] ?? st.titleByLocale["en-IN"];
+          const question = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
+            ? uiCatalog.home.pickleQuestion
+            : st.questionByLocale[activeDisplayLocale] ?? st.questionByLocale["en-IN"];
+          const seeLabel = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
+            ? uiCatalog.home.seeRecipe
+            : st.sourceActionByLocale[activeDisplayLocale] ?? st.sourceActionByLocale["en-IN"];
+          const askLabel = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
+            ? uiCatalog.home.askDadi
+            : st.askActionByLocale[activeDisplayLocale] ?? st.askActionByLocale["en-IN"];
           const targetMember = activeDemoMembers[st.targetContactId];
           const isSelfTarget = activeActor === st.targetContactId;
           return (
@@ -2090,7 +2099,7 @@ export function ApnaApp({
                           sourceTitle: featuredMem.title,
                           sourceRevision: featuredMem.approvedText,
                           contactId: st.targetContactId,
-                          question: featuredMem.groundedQuestion ?? st.callsQuestion,
+                          question: st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" ? question : featuredMem.groundedQuestion ?? st.callsQuestion,
                           evidenceQuote: (() => {
                             const raw = featuredMem.approvedText.trim();
                             if (raw.length <= 140) return raw;
@@ -2659,7 +2668,7 @@ export function ApnaApp({
           setPendingCallsAudioToken(token);
           void requestNarration({
             text,
-            languageCode: hasDevanagari ? "hi-IN" : activeDisplayLocale,
+            languageCode: resolveNoteSourceLocale(text, activeDisplayLocale),
             actorId: hasDevanagari ? "family-radio" : (resolvedSource?.contactId ?? "family-radio"),
             sourceKey: key,
             assetKey: key,
@@ -2685,7 +2694,7 @@ export function ApnaApp({
           setPendingCallsAudioToken(token);
           void requestNarration({
             text,
-            languageCode: hasDevanagari ? "hi-IN" : activeDisplayLocale,
+            languageCode: resolveNoteSourceLocale(text, latestFromAuthor.locale),
             actorId: hasDevanagari ? "family-radio" : authorId,
             sourceKey: key,
             assetKey: key,
@@ -3577,7 +3586,7 @@ export function ApnaApp({
               setPendingCallsAudioToken(token);
               void requestNarration({
                 text: playableText,
-                languageCode: hasDevanagari ? "hi-IN" : activeDisplayLocale,
+                languageCode: resolveNoteSourceLocale(playableText, activeDisplayLocale),
                 actorId: hasDevanagari
                   ? "family-radio"
                   : (resolvedSource.contactId ?? "family-radio"),
@@ -3667,7 +3676,7 @@ export function ApnaApp({
                     </p>
                     <p className="apna-muted" style={{ fontSize: "12px" }}>
                       {!showSplash && formatRelativeNoteTime(latestNote.createdAt)} ·{" "}
-                      {latestNote.locale === "hi-IN" ? "Hindi" : "English"}
+                      {getLanguageMeta(latestNote.locale).englishName}
                     </p>
                   </div>
                 </div>
@@ -3756,27 +3765,23 @@ export function ApnaApp({
       {/* Reusable Bottom Sheet: Call Preview (safe — never dials a real number) */}
       <BottomSheet
         open={Boolean(callSheetTarget)}
-        title={`Call ${callSheetTarget ?? ""}`}
+        title={activeDisplayLocale === "en-IN" ? `Call ${callSheetTarget ?? ""}` : `${reading[activeDisplayLocale].preview} · ${callSheetTarget ?? ""}` }
         onClose={() => setCallSheetTarget(null)}
       >
         {modalVoiceControls}
         <p className="apna-muted" style={{ fontSize: "15px" }}>
-          In real household mode, tapping below hands off to your phone app so
-          you can call {callSheetTarget} directly. No real number is dialled in
-          this sandbox preview.
+          {previewNotice[activeDisplayLocale]}
         </p>
-        <div className="apna-callout" style={{ fontSize: "13.5px" }}>
-          APNA never records phone calls or dials automatically.
-        </div>
+
         <button
           type="button"
           className="apna-btn-primary"
           onClick={() => {
             setCallSheetTarget(null);
-            setToastMsg("Call preview dismissed");
+            setToastMsg(uiCatalog.common.done);
           }}
         >
-          Got it
+          {activeDisplayLocale === "en-IN" ? "Got it" : uiCatalog.common.done}
         </button>
       </BottomSheet>
 

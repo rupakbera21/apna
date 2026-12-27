@@ -178,7 +178,7 @@ async function run() {
     await waitStable(page);
     await page.getByTestId("ghar-ask-dadi").click();
     await page.getByRole("heading", { name: /Adhuri baat|अधूरी बात/i }).waitFor({ state: "visible", timeout: 5000 });
-    await page.getByRole("button", { name: /Call Ma \(preview\)|Call মা \(preview\)/i }).click();
+    await page.getByRole("button", { name: /কলের প্রিভিউ · Ma|Call Ma \(preview\)|Call মা \(preview\)/i }).click();
     await page.getByRole("dialog").waitFor({ state: "visible", timeout: 4000 });
     const previewText = await page.getByRole("dialog").innerText();
     assert(/Ma|মা/.test(previewText) && !/Dadi|दादी/.test(previewText), `3i. Final preview dialog names Ma (got ${previewText.slice(0, 80)})`);

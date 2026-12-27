@@ -29,6 +29,7 @@ import type {
 } from "@/lib/yaadein-contracts";
 import { MAX_RECORDING_SECONDS, pickSupportedAudioMimeType } from "@/lib/audio";
 import { normalizeImageForUpload } from "@/lib/image-normalize";
+import { VoiceLines } from "./VoiceLines";
 import { transcribeClip } from "@/lib/transcription";
 import { ProcessingWave } from "@/components/MotionPrimitives";
 
@@ -78,6 +79,7 @@ export function YaadeinComposer({
   const [pendingReplaceFile, setPendingReplaceFile] = useState<File | null>(null);
 
   // Voice recording state (Voice story & Photo "Add your voice")
+  const [voiceClip,setVoiceClip] = useState<Blob|null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [micError, setMicError] = useState<string | null>(null);
@@ -290,6 +292,7 @@ export function YaadeinComposer({
         if (originalAudioUrl && originalAudioUrl.startsWith("blob:")) {
           URL.revokeObjectURL(originalAudioUrl);
         }
+        setVoiceClip(blob);
         const nextUrl = URL.createObjectURL(blob);
         setOriginalAudioUrl(nextUrl);
         setOriginalAudioDurationSec(durSec);
@@ -343,6 +346,7 @@ export function YaadeinComposer({
   };
 
   const discardRecording = () => {
+    setVoiceClip(null);
     transcribeAbortRef.current?.abort();
     setIsTranscribing(false);
     setIsPreviewPlaying(false);
@@ -877,6 +881,9 @@ export function YaadeinComposer({
             )}
           </div>
 
+          {voiceClip && originalAudioUrl && !isTranscribing && !isRecording && storyText.trim() && (
+            <VoiceLines key={originalAudioUrl+":"+storyText} clip={voiceClip} locale={locale} text={storyText} apply={setStoryText}/>
+          )}
           {isTranscribing && (
             <ProcessingWave label={hindi ? "आपकी आवाज़ लिखी जा रही है…" : "Transcribing your voice…"} />
           )}

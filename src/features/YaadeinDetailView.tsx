@@ -14,7 +14,8 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SupportedLocale } from "@/lib/contracts";
-import { getLanguageMeta } from "@/lib/languages";
+import { readingLines } from "@/lib/virasat";
+import { LANGUAGE_LIST, getLanguageMeta } from "@/lib/languages";
 import type { YaadeinMemory } from "@/lib/yaadein-contracts";
 import { canRemoveMemory } from "@/lib/yaadein-selectors";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -36,7 +37,7 @@ interface YaadeinDetailViewProps {
   onStopAudio: () => void;
   onTogglePause: () => void;
   onOpenCallPreview: (personName: string, question?: string) => void;
-  onTakeToCalls?: (personName: string, question: string, contactId?: string) => void;
+  onTakeToCalls?: (personName: string, question: string, contactId?: string, line?: string) => void;
   /** Non-self demo contact options for personal call prompts when memory has no recipient. */
   contactOptions?: Array<{ id: string; name: string; hindiName: string }>;
   /** Open the secondary handwritten recipe page first (e.g. Ghar "See recipe"). */
@@ -84,9 +85,25 @@ export function YaadeinDetailView({
   const hindi = viewLang === "hi-IN";
   const removable = canRemoveMemory(memory, viewerId);
 
+  const lines = readingLines(memory);
+  const [position, setPosition] = useState<number|null>(null);
+  const [questions, setQuestions] = useState<Record<number,string>>({});
+  const customQuestion = position === null ? "" : questions[position] ?? "";
+  const line = position === null ? undefined : lines[position];
+  const source = line ?? memory.approvedText;
+  const segment = position === null ? "" : ":line-"+position;
+  function moveTo(index:number|null) {
+    translateAbortRef.current?.abort();
+    onStopAudio();
+    setTranslatedText(null);
+    setShowOriginalText(false);
+    setTranslationError(null);
+    setTranslating(false);
+    setPosition(index);
+  }
   const needsTranslation = viewLang !== memory.locale;
-  const currentTranslationCacheKey = `${memory.id}:${memory.approvedText.length}:${memory.locale}:${viewLang}`;
-  const narrationAssetKey = `yaadein:${memory.id}:narration:${viewLang}:${memory.approvedText.length}`;
+  const currentTranslationCacheKey = `${memory.id}:${memory.approvedText.length}${segment}:${memory.locale}:${viewLang}`;
+  const narrationAssetKey = `yaadein:${memory.id}:narration:${viewLang}:${memory.approvedText.length}${segment}`;
   const originalAssetKey = `yaadein:${memory.id}:original`;
 
   const isThisNarrationActive =
@@ -129,6 +146,9 @@ export function YaadeinDetailView({
   const effectiveTargetName = questionTargetName ?? (chosenContact ? (hindi ? chosenContact.hindiName : chosenContact.name) : undefined);
   const effectiveTargetId = questionTargetName ? undefined : chosenContact?.id;
 
+  const callQuestion = line
+    ? customQuestion.trim() || (hindi ? "यह पंक्ति समझा देंगे?" : "Could you walk me through this line?")
+    : memory.groundedQuestion;
   const ensureTranslatedAndPlay = async () => {
     if (isThisNarrationActive && !isCompleted) {
       onTogglePause();
@@ -136,7 +156,7 @@ export function YaadeinDetailView({
     }
 
     if (!needsTranslation) {
-      onPlayNarration(memory.approvedText, viewLang, narrationAssetKey);
+      onPlayNarration(source, viewLang, narrationAssetKey);
       return;
     }
 
@@ -160,7 +180,7 @@ export function YaadeinDetailView({
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
-          text: memory.approvedText,
+          text: source,
           sourceLanguage: memory.locale,
           targetLanguage: viewLang,
         }),
@@ -203,7 +223,7 @@ export function YaadeinDetailView({
   const displayedText =
     needsTranslation && translatedText && !showOriginalText
       ? translatedText
-      : memory.approvedText;
+      : source;
 
   return (
     <div className="apna-content no-nav apna-trans-forward" style={{ gap: "16px" }}>
@@ -247,7 +267,32 @@ export function YaadeinDetailView({
         </button>
       </header>
 
-      {activeImage && (
+      {onTakeToCalls && lines.length > 0 && (
+        <section className="virasat-review" data-testid="reading-panel">
+          <div className="virasat-tools">
+            <strong>{hindi ? "विरासत" : "Virasat"}</strong>
+            <button className="apna-text-link" type="button" aria-pressed={position!==null}
+              onClick={()=>moveTo(position===null?0:null)}>
+              {position===null ? (hindi?"एक-एक पंक्ति पढ़ें":"Read line by line") : (hindi?"पूरा देखें":"Show full memory")}
+            </button>
+          </div>
+          {position!==null && <>
+            <div className="virasat-tools">
+              <button type="button" disabled={position===0} onClick={()=>moveTo(position-1)}>{hindi?"पिछली":"Previous"}</button>
+              <strong aria-live="polite">{position+1} / {lines.length}</strong>
+              <button type="button" disabled={position===lines.length-1} onClick={()=>moveTo(position+1)}>{hindi?"अगली":"Next"}</button>
+            </div>
+            <progress value={position+1} max={lines.length} aria-label={hindi?"पंक्ति":"Reading progress"}/>
+            <label className="virasat-tools">{hindi?"सुनने की भाषा":"Listen in"}
+              <select value={viewLang} onChange={e=>{moveTo(position);setViewLang(e.target.value as SupportedLocale)}}>
+                {LANGUAGE_LIST.map(l=><option key={l.code} value={l.code}>{l.nativeName}</option>)}
+              </select>
+            </label>
+            <small>{hindi?"मूल अंक और मात्रा जाँच लें।":"Check quantities against the original."}</small>
+          </>}
+        </section>
+      )}
+      {position===null && activeImage && (
         <div style={{ borderRadius: "18px", overflow: "hidden", border: "1px solid var(--rule)", background: "#fff" }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
@@ -302,7 +347,7 @@ export function YaadeinDetailView({
         </div>
       </div>
 
-      {needsTranslation && translatedText && (
+      {!line && needsTranslation && translatedText && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", fontSize: "12.5px" }}>
           <span className="apna-muted">
             {showOriginalText
@@ -332,7 +377,8 @@ export function YaadeinDetailView({
           color: "var(--ink)",
         }}
       >
-        {displayedText}
+        {line && displayedText!==source && <span className="virasat-original" lang={memory.locale}>{source}</span>}
+        {line ? <strong style={{display:"block",fontSize:"20px",overflowWrap:"anywhere"}} lang={translatedText?viewLang:memory.locale}>{displayedText}</strong> : displayedText}
       </p>
 
       <div style={{ display: "grid", gap: "10px" }}>
@@ -382,6 +428,7 @@ export function YaadeinDetailView({
             type="button"
             className="apna-btn-secondary"
             onClick={() => {
+              translateAbortRef.current?.abort();
               if (isThisOriginalActive) {
                 onTogglePause();
               } else {
@@ -397,7 +444,7 @@ export function YaadeinDetailView({
         )}
       </div>
 
-      {memory.groundedQuestion && (questionTargetName || (contactOptions && contactOptions.length > 0)) && (
+      {callQuestion && (questionTargetName || (contactOptions && contactOptions.length > 0)) && (
         <div
           className="apna-callout"
           style={{ display: "grid", gap: "10px" }}
@@ -412,7 +459,18 @@ export function YaadeinDetailView({
                 : "Personal call question (choose someone)"}
           </p>
           <p className="apna-hindi" style={{ margin: 0, fontSize: "17px", fontWeight: 600 }}>
-            “{memory.groundedQuestion}”
+            {position !== null ? (
+              <textarea
+                className="apna-textarea"
+                rows={2}
+                style={{ display:"block", minHeight:"74px", padding:"10px 12px", fontFamily:"var(--font-body)" }}
+                aria-label={hindi ? "अपना सवाल" : "Your question"}
+                value={customQuestion}
+                placeholder={hindi ? "यह पंक्ति समझा देंगे?" : "Could you walk me through this line?"}
+                maxLength={150}
+                onChange={e=>setQuestions({...questions,[position]:e.target.value})}
+              />
+            ) : <>“{callQuestion}”</>}
           </p>
           {!questionTargetName && contactOptions && (
             <label style={{ display: "grid", gap: "4px", fontSize: "13px", fontWeight: 600 }}>
@@ -434,13 +492,14 @@ export function YaadeinDetailView({
               </select>
             </label>
           )}
+          {line && <small>{hindi?"पंक्ति और सवाल सिर्फ़ कॉल की तैयारी के लिए हैं।":"Only you see this question. Nothing is sent to family."}</small>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
             <button
               type="button"
               className="apna-btn-secondary"
               disabled={!effectiveTargetName}
               style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
-              onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, memory.groundedQuestion)}
+              onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, callQuestion)}
             >
               <Phone size={16} />
               {hindi ? "फ़ोन प्रीव्यू" : "Call preview"}
@@ -454,7 +513,7 @@ export function YaadeinDetailView({
                 style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
                 onClick={() =>
                   effectiveTargetName &&
-                  onTakeToCalls(effectiveTargetName, memory.groundedQuestion!, effectiveTargetId)
+                  onTakeToCalls(effectiveTargetName, callQuestion, effectiveTargetId, line)
                 }
               >
                 <span>{hindi ? "अगली बात में पूछें" : "Take to Calls"}</span>

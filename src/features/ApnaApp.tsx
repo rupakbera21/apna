@@ -3452,7 +3452,8 @@ export function ApnaApp({
               }
               onTakeToCalls={
                 !isPrivateMode
-                  ? (_personName, question, chosenId) => {
+                  ? (_personName, question, chosenId, line) => {
+                      if (line && !selectedMemory.approvedText.includes(line)) return;
                       if (!canViewMemory(selectedMemory, activeActor)) return;
                       if (chosenId !== undefined && (chosenId === activeActor || !activeDemoMemberIds.includes(chosenId as ActorId) || !activeDemoMembers[chosenId as ActorId])) {
                         return;
@@ -3468,6 +3469,7 @@ export function ApnaApp({
                               ? (selectedMemory.recipientId as ActorId)
                               : null;
                       if (!targetActor) return;
+                      clearPlayer();
                       setCallsHandoff({
                         sourceKind: "memory",
                         sourceId: selectedMemory.id,
@@ -3476,7 +3478,7 @@ export function ApnaApp({
                         contactId: targetActor,
                         question,
                         evidenceQuote: (() => {
-                          const raw = selectedMemory.approvedText.trim();
+                          const raw = line ?? selectedMemory.approvedText.trim();
                           if (raw.length <= 120) return raw;
                           const cut = raw.slice(0, 120);
                           const sp = cut.lastIndexOf(" ");

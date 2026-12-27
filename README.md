@@ -20,6 +20,17 @@ When families live in different cities, small everyday updates get lost and phon
 
 ---
 
+## Try Virasat in 30 seconds
+
+1. In the Sharma demo, choose **See recipe → Read line by line**. The prepared sample has four lines. The final instruction stops at drying the mangoes. APNA leaves the missing masala step for Dadi.
+2. Go to line three, **नमक — ४ चम्मच**. Pick a listening language and press Listen. Mayura translates the selected line when needed. Bulbul reads it in an AI voice. Check quantities against the original, which remains available.
+3. Type “Dadi, which spoon did you use?” and choose **Take to Calls**. Check the source quote and **Call Dadi (preview)**. The demo never dials or sends a message.
+4. To use your own fictional example, open **Yaadein → Add a memory → Voice story**. Record a short story for Saaras transcription. **Suggest line breaks** sends the same recording to Sarvam Dictate only on request. APNA accepts spacing changes after review and keeps the original audio. If words or quantities differ, edit the text yourself.
+
+Demo families and new memories reset on reload. Set `APNA_DEMO_ONBOARDING_ENABLED=false` before building to hide custom demo creation. Signed-out demo access does not enable private accounts. The reader offers ten Indian listening languages plus English. Its controls are in English or Hindi.
+
+For offline QA run `npm test -- tests/virasat.test.ts`. With Chromium and playwright-core installed, point `APNA_BASE_URL` to the local build and run `node tests/e2e/day3-4-virasat.mjs`. The browser test uses simulated microphone input and mocked provider responses.
+
 ## Local Setup
 
 **Requirements:** Node.js 20+ (LTS) and a [Sarvam AI](https://www.sarvam.ai/) API key.

@@ -233,6 +233,7 @@ function createChatterjeeMemories(): YaadeinMemory[] {
   return [
     {
       id: CHATTERJEE_MEMORY_ID,
+      imageUrl: "/samples/balcony.webp",
       familyId: CHATTERJEE_FAMILY_ID,
       kind: "photo",
       provenance: "sample",
@@ -441,6 +442,7 @@ function createIyerMemories(): YaadeinMemory[] {
   return [
     {
       id: IYER_MEMORY_ID,
+      imageUrl: "/samples/play.webp",
       familyId: IYER_FAMILY_ID,
       kind: "photo",
       provenance: "sample",

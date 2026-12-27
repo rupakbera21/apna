@@ -90,7 +90,7 @@ async function run() {
     for (const id of ["sharma-sandbox", "chatterjee-sandbox", "iyer-sandbox"]) {
       assert(await page.locator(`[data-family-option="${id}"]`).isVisible(), `2. Picker shows ${id}`);
     }
-    const thumbWidth = await page.locator('[data-family-option="chatterjee-sandbox"] svg.apna-story-thumb').evaluate((el) => el.getBoundingClientRect().width);
+    const thumbWidth = await page.locator('[data-family-option="chatterjee-sandbox"] img.apna-story-thumb').evaluate((el) => el.getBoundingClientRect().width);
     assert(thumbWidth <= 58, `2b. Picker thumbnail fits 56px column (got ${thumbWidth}px)`);
     await waitStable(page);
     await page.screenshot({ path: path.join(OUT_DIR, "02-family-picker.png") });

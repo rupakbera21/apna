@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { homeNotes, incomingNotes, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
 import Image from "next/image";
 import {
   AudioLines,
@@ -40,7 +41,7 @@ import {
   SANDBOX_FAMILY_ID,
   SHARMA_MEMBERS,
   createInitialSampleEdition,
-  createInitialSampleNotes,
+
   formatRelativeNoteTime,
   getTimeAwareGreeting,
 } from "@/lib/sample-data";
@@ -148,11 +149,13 @@ export function ApnaApp({
   const activeDemoMemberIds = activeDemoFamily.memberIds;
 
   const [activeActor, setActiveActor] = useState<ActorId>("rohan");
+  const [opened,setOpened]=useState<Set<string>>(()=>new Set());
+  const readKey=(note:FamilyNote)=>[activeDemoFamilyId,activeActor,note.id].join("/");
   const [notes, setNotes] = useState<FamilyNote[]>(() =>
-    createInitialSampleNotes()
+    homeNotes(activeDemoFamily)
   );
   const [edition, setEdition] = useState<StoredEdition>(() =>
-    createInitialSampleEdition()
+    homeEdition(activeDemoFamily,notes,activeActor,activeDemoMembers[activeActor].locale)
   );
   const [draft, setDraft] = useState<DraftCapture | null>(null);
   const clips = useRef(new Map<string, string>());
@@ -969,13 +972,7 @@ export function ApnaApp({
       setDemoListeningLocale(next);
       setDemoCaptureLocale(next);
       clearPlayer();
-      setEdition((prev) =>
-        prev.id.startsWith("edition-sample-") ||
-        prev.id.startsWith("edition-chatterjee-") ||
-        prev.id.startsWith("edition-iyer-")
-          ? activeDemoFamily.createOpeningEdition(next)
-          : prev
-      );
+      setEdition(homeEdition(activeDemoFamily, notes, activeActor, next));
       saveLanguagePrefs(activeDemoFamilyId, activeActor, {
         version: 1,
         displayLocale: next,
@@ -988,7 +985,7 @@ export function ApnaApp({
         })
       );
     },
-    [isPrivateMode, activeDemoFamily, activeDemoFamilyId, activeActor, uiCatalog.language.savedToast, clearPlayer]
+    [isPrivateMode, activeDemoFamily, activeDemoFamilyId, activeActor, notes, uiCatalog.language.savedToast, clearPlayer]
   );
   const activeDisplayName = isPrivateMode
     ? (activePrivateMember?.display_name ?? "Family")
@@ -1070,6 +1067,13 @@ export function ApnaApp({
       return;
     }
     const { key, request } = selected;
+    const prepared = !isPrivateSource && greetingEdition(activeDemoFamily,source,target);
+    if (prepared) {
+      setEdition(prepared);
+      setPendingLanguage(null);
+      setRetryLanguage(null);
+      return;
+    }
     // Reserve the 11-locale prepared opening bulletin strictly for the unmodified
     // opening seed note of the active household when viewed by an authorized member.
     if (
@@ -1268,7 +1272,7 @@ export function ApnaApp({
       clientRequestId: reqId,
     };
     if (draft.audioUrl) clips.current.set(newNote.id, draft.audioUrl);
-    const seedIds = new Set(activeDemoFamily.createSeedNotes().map((s) => s.id));
+    const seedIds = new Set(homeNotes(activeDemoFamily).map((s) => s.id));
     const retained = notes.filter((n) => !seedIds.has(n.id)).slice(0, 11);
     retained.push(...notes.filter((n) => seedIds.has(n.id)));
     for (const expired of notes.filter((n) => !retained.includes(n))) {
@@ -1479,9 +1483,13 @@ export function ApnaApp({
           }
         : undefined)
     : (replyParent && activeDemoMemberIds.includes(replyParent.authorId) ? activeDemoMembers[replyParent.authorId] : undefined);
-  const incoming = !isPrivateMode
-    ? (demoLatestNote && demoLatestNote.authorId !== activeActor ? demoLatestNote : inbox.find(n => n.authorId !== activeActor))
-    : undefined;
+  const received = isPrivateMode ? [] : incomingNotes(activeDemoFamily,notes,activeActor);
+  const incoming = received[0];
+  const sender = incoming && activeDemoMembers[incoming.authorId];
+  const senderLabel = sender && (activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? sender.hindiName : sender.name);
+  const homeCopy = gharLabels(activeDisplayLocale);
+  const railNote = !isPrivateMode && (screen==="ghar" || screen==="dadi-home") ? incoming : latestNote;
+  const incomingText = incoming && homeEdition(activeDemoFamily, notes, activeActor, activeDisplayLocale).headline;
 
   const loadPrivateSignedAudio = useCallback(
     (noteId: string) => {
@@ -1509,6 +1517,7 @@ export function ApnaApp({
   );
 
   const openNote = (note: FamilyNote) => {
+    setOpened(prev=>new Set(prev).add(readKey(note)));
     navigateTo("radio", "forward");
     void showEdition(note, activeListeningLocale);
   };
@@ -1551,6 +1560,10 @@ export function ApnaApp({
         navigateTo("record", "forward");
       }
       return;
+    }
+    if ((screen==="ghar" || screen==="dadi-home") && incoming) {
+      if (incoming.id !== latestNote?.id) return openNote(incoming);
+      setOpened(prev=>new Set(prev).add(readKey(incoming)));
     }
     if (
       latestNote &&
@@ -1603,7 +1616,7 @@ export function ApnaApp({
 
     const nextFam = created ?? homes.find(h=>h.id===nextId) ?? getDemoFamily(nextId as DemoFamilyId);
     const snap = demoSnapshotsRef.current.get(nextId);
-    const nextNotes = snap?.notes ?? nextFam.createSeedNotes();
+    const nextNotes = snap?.notes ?? homeNotes(nextFam);
     const nextMems = snap?.demoMemories ?? nextFam.createSeedMemories();
     const nextRems = snap?.reminders ?? [];
     const nextActor =
@@ -1612,7 +1625,7 @@ export function ApnaApp({
         : nextFam.defaultViewer;
     const nextPrefs = loadLanguagePrefs(nextId, nextActor, nextFam.members[nextActor].locale);
     const nextEd =
-      snap?.edition ?? nextFam.createOpeningEdition(nextPrefs.listeningLocale);
+      homeEdition(nextFam,nextNotes,nextActor,nextPrefs.listeningLocale);
 
     setActiveDemoFamilyId(nextId);
     setNotes(nextNotes);
@@ -1634,17 +1647,8 @@ export function ApnaApp({
     if (!isPrivateMode && !nextMember) return;
     clearPlayer();
     setReplyParentNoteId(null);
-    const allowed = visibleNotes(notes, actor, activeDemoFamilyId);
-    const source = nextMember.simpleView
-      ? allowed.find(n => n.authorId !== actor) ?? allowed[0]
-      : allowed[0];
     const targetLocale = loadLanguagePrefs(activeDemoFamilyId, actor, nextMember.locale).listeningLocale;
-    if (source) {
-      const { key } = selectEdition(source, actor, targetLocale, activeDemoFamilyId);
-      setEdition(editionCacheRef.current.get(key) ?? reviewedEdition(source));
-    } else {
-      setEdition(activeDemoFamily.createOpeningEdition(targetLocale));
-    }
+    setEdition(homeEdition(activeDemoFamily,notes,actor,targetLocale));
     setActiveActor(actor);
     setCallsHandoff(null);
     setFocusedReminderId(null);
@@ -1724,8 +1728,10 @@ export function ApnaApp({
     setPendingCallsAudioToken(null);
     callsAudioTokenRef.current += 1;
     setDraft(null);
-    setNotes(activeDemoFamily.createSeedNotes());
-    setEdition(activeDemoFamily.createOpeningEdition(activeDemoFamily.members[activeDemoFamily.defaultViewer].locale));
+    const resetNotes=homeNotes(activeDemoFamily);
+    setNotes(resetNotes);
+    setOpened(prev=>new Set([...prev].filter(k=>!k.startsWith(activeDemoFamilyId+"/"))));
+    setEdition(homeEdition(activeDemoFamily,resetNotes,activeDemoFamily.defaultViewer,activeDemoFamily.members[activeDemoFamily.defaultViewer].locale));
     setReplyParentNoteId(null);
     setCallSheetTarget(null);
     setActiveActor("rohan");
@@ -1812,12 +1818,13 @@ export function ApnaApp({
   const dadiStarter = resolveCallStarter({
     note: incoming,
     edition,
-    viewerId: "dadi",
-    targetLanguage: "hi-IN",
+    viewerId: activeActor,
+    targetLanguage: activeDisplayLocale,
   });
 
   const renderGhar = () => {
-    const recentNotes = inbox.filter(n => n.id !== latestNote?.id).slice(0, 2);
+    const recentNotes = received.slice(1);
+    const playingHere = isPlaying && (isPrivateMode || (incoming?.id === latestNote?.id && !activeAudioKey?.startsWith("calls:") && !activeAudioKey?.startsWith("yaadein:")));
 
     const homeAnimClass = hasPlayedHomeEntranceRef.current
       ? getTransitionClass("apna-trans-tab")
@@ -1933,19 +1940,21 @@ export function ApnaApp({
           </h1>
         </section>
 
+        <div className={isPrivateMode?undefined:"ghar-letter"} data-testid="ghar-letter" data-sender={incoming?.authorId}>
         <section
-          className={`apna-hero-card ${isPlaying ? "is-playing" : ""}`}
+          className={`apna-hero-card ${playingHere ? "is-playing" : ""}`}
           aria-label={uiCatalog.home.familyRadio}
           style={{ padding: "18px 18px 16px", minHeight: "152px", overflow: "hidden" }}
         >
           {!isPrivateMode && <HomeSceneBackdrop familyId={activeDemoFamily.sceneClass==="apna-scene-iyer"?"iyer-sandbox":activeDemoFamily.sceneClass==="apna-scene-chatterjee"?"chatterjee-sandbox":"sharma-sandbox"} />}
           <div className="apna-hero-glow" aria-hidden="true" />
           <div className="apna-hero-copy">
-            <p className="apna-hero-kicker">
-              {isPrivateMode && privateFamily.family ? privateFamily.family.name : uiCatalog.home.familyRadio}
+            <p className="apna-hero-kicker" data-testid="ghar-author">
+              {isPrivateMode && privateFamily.family ? privateFamily.family.name : senderLabel ?? uiCatalog.home.familyRadio}
+              {!isPrivateMode && incoming && !opened.has(readKey(incoming)) && <span className="ghar-new">{homeCopy.fresh}</span>}
             </p>
             <h2 className="apna-hero-title" style={{ fontSize: "22px", lineHeight: 1.15 }}>
-              {heroSubtitle || uiCatalog.home.familyRadio}
+              {isPrivateMode ? heroSubtitle || uiCatalog.home.familyRadio : incomingText || uiCatalog.home.emptyFeed}
             </h2>
           </div>
 
@@ -1953,7 +1962,7 @@ export function ApnaApp({
             type="button"
             className="apna-listen-btn"
             aria-label={
-              isPlaying
+              playingHere
                 ? "Family radio is playing, tap to expand player"
                 : isPrivateMode && !activePrivateNote
                   ? "Record your first private family update"
@@ -1961,7 +1970,7 @@ export function ApnaApp({
             }
             onClick={openSelected}
           >
-            {isPlaying ? (
+            {playingHere ? (
               <>
                 <span className="apna-mini-bars" aria-hidden="true">
                   <span />
@@ -1985,11 +1994,24 @@ export function ApnaApp({
 
           {!isPrivateMode && <div className="home-window" aria-hidden="true">
             <i className="home-sun"/><WindowDetail scene={activeDemoFamily.sceneClass}/>
-            <FamilyAvatar member={activeDemoMembers[activeActor==="dadi"?"rohan":"dadi"]} bare size={116}/>
+            <FamilyAvatar member={sender ?? currentMember} bare size={116}/>
           </div>}
-          <TransistorHero className="apna-hero-art" isPlaying={isPlaying} />
+          <TransistorHero className="apna-hero-art" isPlaying={playingHere} />
         </section>
 
+          {!isPrivateMode && incoming && senderLabel && (
+            <div className="ghar-respond">
+              <button type="button" data-testid="ghar-call" onClick={()=>setCallSheetTarget(senderLabel)}>
+                <Phone size={19}/><span>{homeCopy.call.replace("{name}", () => senderLabel)}</span>
+              </button>
+              <button type="button" data-testid="ghar-reply" onClick={()=>{
+                clearPlayer();
+                setReplyParentNoteId(incoming.id);
+                navigateTo("record","forward");
+              }}><Mic size={19}/>{uiCatalog.dadi.reply}</button>
+            </div>
+          )}
+        </div>
         <nav className="apna-quick-actions" aria-label="Quick actions">
           <button
             type="button"
@@ -2026,16 +2048,6 @@ export function ApnaApp({
             <span>{uiCatalog.home.planCall}</span>
           </button>
         </nav>
-
-        {!isPrivateMode && (
-          <button type="button" className="apna-home-saathi" data-testid="ghar-saathi"
-            aria-haspopup="dialog" onClick={() => setSaathiSheetOpen(true)}>
-            <AudioLines size={21} aria-hidden="true" />
-            <span>{activeDisplayLocale === "hi-IN" ? "अपना साथी" : "APNA Saathi"}</span>
-            <small><span lang="hi">हिन्दी</span> · English</small>
-            <ChevronRight size={18} aria-hidden="true" />
-          </button>
-        )}
 
         {!isPrivateMode && (() => {
           const st = activeDemoFamily.story;
@@ -2131,7 +2143,7 @@ export function ApnaApp({
           );
         })()}
 
-        {!isPrivateMode && (
+        {!isPrivateMode && (selectViewerReminders(reminders,activeActor,new Date(gharNowTick)).active.length > 0 || (callStarter.question && incoming?.id===latestNote?.id)) && (
         <section>
           <div className="apna-section-head">
             <h2 className="apna-section-title">Adhuri baat</h2>
@@ -2149,7 +2161,7 @@ export function ApnaApp({
               const vr = selectViewerReminders(reminders, activeActor, new Date(gharNowTick));
               const nextRem = vr.active[0] ?? null;
               if (nextRem) {
-                const remMember = SHARMA_MEMBERS[nextRem.contactId] ?? contactAvatarMember;
+                const remMember = activeDemoMembers[nextRem.contactId] ?? contactAvatarMember;
                 const overdue = new Date(nextRem.dueAtIso).getTime() <= gharNowTick;
                 return (
                   <button
@@ -2195,6 +2207,55 @@ export function ApnaApp({
         </section>
         )}
 
+        {recentNotes.length>0 && (
+        <section>
+          <div className="apna-section-head">
+            <h2 className="apna-section-title">{uiCatalog.home.latestFromHome}</h2>
+          </div>
+
+          <div className="apna-row-list">
+            {recentNotes.map(
+              (note) => {
+                const author =
+                  activeDemoMembers[note.authorId] ?? currentMember;
+                return (
+                  <button
+                    key={note.id} data-testid="ghar-incoming" data-author={note.authorId}
+                    type="button"
+                    className="apna-person-row"
+                    onClick={() => openNote(note)}
+                  >
+                    <FamilyAvatar member={author} size={50} />
+                    <div className="apna-person-body">
+                      <div className="apna-person-head">
+                        <p className="apna-person-name">{note.authorName}</p>
+                        <span className="apna-person-time">
+                          {!opened.has(readKey(note)) ? homeCopy.fresh : !showSplash && formatRelativeNoteTime(note.createdAt)}
+                        </span>
+                      </div>
+                      <p className="apna-person-text">
+                        {note.summaryLine ?? note.transcript}
+                      </p>
+                    </div>
+                    <ChevronRight size={18} className="apna-chevron" />
+                  </button>
+                );
+              }
+            )}
+          </div>
+        </section>
+
+        )}
+        {!isPrivateMode && (
+          <button type="button" className="apna-home-saathi" data-testid="ghar-saathi"
+            aria-haspopup="dialog" onClick={() => setSaathiSheetOpen(true)}>
+            <AudioLines size={21} aria-hidden="true" />
+            <span>{activeDisplayLocale === "hi-IN" ? "अपना साथी" : "APNA Saathi"}</span>
+            <small><span lang="hi">हिन्दी</span> · English</small>
+            <ChevronRight size={18} aria-hidden="true" />
+          </button>
+        )}
+
         {isPrivateMode && privateFamily.family && privateFamily.session ? (
           <PrivateInboxSection
             familyName={privateFamily.family.name}
@@ -2233,47 +2294,9 @@ export function ApnaApp({
           />
         ) : (
         <>
-        <section>
-          <div className="apna-section-head">
-            <h2 className="apna-section-title">Ghar se</h2>
-          </div>
-
-          <div className="apna-row-list">
-            {recentNotes.map(
-              (note) => {
-                const author =
-                  activeDemoMembers[note.authorId] ?? currentMember;
-                return (
-                  <button
-                    key={note.id}
-                    type="button"
-                    className="apna-person-row"
-                    onClick={() => openNote(note)}
-                  >
-                    <FamilyAvatar member={author} size={50} />
-                    <div className="apna-person-body">
-                      <div className="apna-person-head">
-                        <p className="apna-person-name">{note.authorName}</p>
-                        <span className="apna-person-time">
-                          {!showSplash && formatRelativeNoteTime(note.createdAt)}
-                        </span>
-                      </div>
-                      <p className="apna-person-text">
-                        {note.summaryLine ?? note.transcript}
-                      </p>
-                    </div>
-                    <ChevronRight size={18} className="apna-chevron" />
-                  </button>
-                );
-              }
-            )}
-          </div>
-        </section>
-
         {sarvamConfigured === false && (
           <div className="apna-callout" style={{ fontSize: "13px" }}>
-            Sample sandbox mode. Live voice generation turns on automatically
-            when configured on the server.
+            {uiCatalog.common.demoNote}
           </div>
         )}
         </>
@@ -2290,9 +2313,7 @@ export function ApnaApp({
     const incomingAuthor = incoming && activeDemoMemberIds.includes(incoming.authorId)
       ? activeDemoMembers[incoming.authorId]
       : null;
-    const incomingDisplayName = incomingAuthor
-      ? (isHi || isBn || isTa ? incomingAuthor.hindiName : incomingAuthor.name)
-      : "";
+    const incomingDisplayName = senderLabel ?? "";
     const elderFamilyLabel = displayFamilyName;
     const elderExitLabel = isBn ? "বেরোন" : isTa ? "வெளியே" : isHi ? "बाहर" : "Exit";
     const elderListenLabel = isBn ? "খবর শুনুন" : isTa ? "செய்தியைக் கேள்" : isHi ? "खबरें सुनें" : "Listen to updates";
@@ -2374,9 +2395,7 @@ export function ApnaApp({
         </div>
       </header>
 
-      <div style={{ marginTop: "8px" }}>
-        <FamilyAvatar member={elder} size={82} />
-      </div>
+
 
       <div>
         <h1 className="apna-heading apna-hindi" style={{ fontSize: "34px" }}>
@@ -2394,6 +2413,10 @@ export function ApnaApp({
         </button>
       </div>
 
+      {incomingAuthor && <div className="ghar-elder" data-testid="elder-letter" data-sender={incoming.authorId}>
+        <FamilyAvatar member={incomingAuthor} size={76}/>
+        <div><strong>{incomingDisplayName}</strong><p>{incomingText}</p></div>
+      </div>}
       <div style={{ display: "grid", gap: "14px", marginTop: "4px" }}>
         <button
           type="button"
@@ -3651,7 +3674,7 @@ export function ApnaApp({
               : "Sharma family overview"
           }
         >
-          {latestNote && (
+          {railNote && (
             <div className="apna-rail-card">
               <div
                 style={{
@@ -3666,22 +3689,22 @@ export function ApnaApp({
                     member={
                       isPrivateMode
                         ? editionSpeakerMember
-                        : (activeDemoMembers[latestNote.authorId] ?? currentMember)
+                        : (activeDemoMembers[railNote.authorId] ?? currentMember)
                     }
                     size={36}
                   />
                   <div>
                     <p className="apna-person-name" style={{ fontSize: "14px" }}>
-                      Note from {latestNote.authorName}
+                      Note from {railNote.authorName}
                     </p>
                     <p className="apna-muted" style={{ fontSize: "12px" }}>
-                      {!showSplash && formatRelativeNoteTime(latestNote.createdAt)} ·{" "}
-                      {getLanguageMeta(latestNote.locale).englishName}
+                      {!showSplash && formatRelativeNoteTime(railNote.createdAt)} ·{" "}
+                      {getLanguageMeta(railNote.locale).englishName}
                     </p>
                   </div>
                 </div>
               </div>
-              <p className="apna-rail-transcript">“{latestNote.transcript}”</p>
+              <p className="apna-rail-transcript">“{railNote.transcript}”</p>
               <button
                 type="button"
                 className="apna-btn-secondary"

@@ -47,9 +47,10 @@ import {
 import {
   DEFAULT_DEMO_FAMILY_ID,
   getDemoFamily,
-  getDemoFamilyName,
+
   type DemoFamilyId,
 } from "@/lib/demo-families";
+import type { HomeId, Home } from "@/lib/home-setup";
 import { DemoFamilySheet } from "./DemoFamilySheet";
 import { HomeSceneBackdrop, StoryObjectArt } from "@/components/HomeScene";
 import { BrandLogo } from "@/components/BrandLogo";
@@ -60,6 +61,7 @@ import {
   usePrivateFamily,
   type PrivateNoteRow,
 } from "@/features/usePrivateFamily";
+import { WindowDetail } from "@/components/WindowDetail";
 import { TransistorHero } from "@/components/TransistorHero";
 import { BottomNav, type NavTab } from "@/components/BottomNav";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -112,9 +114,9 @@ type ActiveScreen =
 type TransitionMode = "stagger" | "forward" | "back" | "tab";
 
 export function ApnaApp({
-  demoFamiliesEnabled = true,
+  demoFamiliesEnabled = true, allowSetup = true,
 }: {
-  demoFamiliesEnabled?: boolean;
+  demoFamiliesEnabled?: boolean; allowSetup?: boolean;
 }) {
   const [showSplash, setShowSplash] = useState(true);
   const [screen, setScreen] = useState<ActiveScreen>("ghar");
@@ -122,14 +124,15 @@ export function ApnaApp({
     useState<TransitionMode>("stagger");
   const hasPlayedHomeEntranceRef = useRef(false);
 
-  const [activeDemoFamilyId, setActiveDemoFamilyId] = useState<DemoFamilyId>(
+  const [homes,setHomes]=useState<Home[]>([]);
+  const [activeDemoFamilyId, setActiveDemoFamilyId] = useState<HomeId>(
     DEFAULT_DEMO_FAMILY_ID
   );
   const [familySheetOpen, setFamilySheetOpen] = useState(false);
-  const [pendingSwitchFamilyId, setPendingSwitchFamilyId] = useState<DemoFamilyId | null>(null);
+  const [pendingSwitchFamilyId, setPendingSwitchFamilyId] = useState<HomeId | null>(null);
   const demoSnapshotsRef = useRef<
     Map<
-      DemoFamilyId,
+      HomeId,
       {
         notes: FamilyNote[];
         demoMemories: YaadeinMemory[];
@@ -139,7 +142,7 @@ export function ApnaApp({
       }
     >
   >(new Map());
-  const activeDemoFamily = getDemoFamily(activeDemoFamilyId);
+  const activeDemoFamily = homes.find(h=>h.id===activeDemoFamilyId) ?? getDemoFamily(activeDemoFamilyId as DemoFamilyId);
   const activeDemoMembers = activeDemoFamily.members;
   const activeDemoMemberIds = activeDemoFamily.memberIds;
 
@@ -928,6 +931,7 @@ export function ApnaApp({
   const activeListeningLocale: SupportedLocale = isPrivateMode
     ? activeDisplayLocale
     : (demoListeningLocale ?? activeDisplayLocale);
+  const displayFamilyName = activeDemoFamily.nameByLocale[activeDisplayLocale] ?? activeDemoFamily.name;
   const uiCatalog = getUiCatalog(activeDisplayLocale);
   const activeLangMeta = getLanguageMeta(activeDisplayLocale);
   const activeListeningMeta = getLanguageMeta(activeListeningLocale);
@@ -1559,7 +1563,7 @@ export function ApnaApp({
     }
   };
 
-  const switchDemoFamily = (nextId: DemoFamilyId, forceDiscard = false) => {
+  const switchDemoFamily = (nextId: HomeId, forceDiscard = false, created?:Home) => {
     if (nextId === activeDemoFamilyId) {
       setFamilySheetOpen(false);
       return;
@@ -1596,7 +1600,7 @@ export function ApnaApp({
     setFamilySheetOpen(false);
     setPendingSwitchFamilyId(null);
 
-    const nextFam = getDemoFamily(nextId);
+    const nextFam = created ?? homes.find(h=>h.id===nextId) ?? getDemoFamily(nextId as DemoFamilyId);
     const snap = demoSnapshotsRef.current.get(nextId);
     const nextNotes = snap?.notes ?? nextFam.createSeedNotes();
     const nextMems = snap?.demoMemories ?? nextFam.createSeedMemories();
@@ -1910,7 +1914,7 @@ export function ApnaApp({
               aria-haspopup="dialog"
               onClick={() => setFamilySheetOpen(true)}
             >
-              <span>{getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale)}</span>
+              <span>{displayFamilyName}</span>
               <span aria-hidden="true">⌄</span>
               <span className="apna-muted" style={{ fontWeight: 500, fontSize: "11px" }}>
                 · {uiCatalog.home.demoSuffix}
@@ -1918,11 +1922,13 @@ export function ApnaApp({
             </button>
           )}
           <h1 className="apna-heading" style={{ fontSize: "24px", lineHeight: 1.2 }}>
-            {!showSplash && getTimeAwareGreeting(
+            {!showSplash && (activeDisplayLocale==="bn-IN" ? "নমস্কার, "+(activeDemoFamilyId==="chatterjee-sandbox"?activeAvatarMember.hindiName:activeAvatarMember.name) :
+              activeDisplayLocale==="ta-IN" ? "வணக்கம், "+(activeDemoFamilyId==="iyer-sandbox"?activeAvatarMember.hindiName:activeAvatarMember.name) :
+              getTimeAwareGreeting(
               activeAvatarMember.name,
               activeAvatarMember.hindiName,
               activeDisplayLocale
-            )}
+            ))}
           </h1>
         </section>
 
@@ -1931,7 +1937,7 @@ export function ApnaApp({
           aria-label={uiCatalog.home.familyRadio}
           style={{ padding: "18px 18px 16px", minHeight: "152px", overflow: "hidden" }}
         >
-          {!isPrivateMode && <HomeSceneBackdrop familyId={activeDemoFamilyId} />}
+          {!isPrivateMode && <HomeSceneBackdrop familyId={activeDemoFamily.sceneClass==="apna-scene-iyer"?"iyer-sandbox":activeDemoFamily.sceneClass==="apna-scene-chatterjee"?"chatterjee-sandbox":"sharma-sandbox"} />}
           <div className="apna-hero-glow" aria-hidden="true" />
           <div className="apna-hero-copy">
             <p className="apna-hero-kicker">
@@ -1976,6 +1982,10 @@ export function ApnaApp({
             )}
           </button>
 
+          {!isPrivateMode && <div className="home-window" aria-hidden="true">
+            <i className="home-sun"/><WindowDetail scene={activeDemoFamily.sceneClass}/>
+            <FamilyAvatar member={activeDemoMembers[activeActor==="dadi"?"rohan":"dadi"]} bare size={116}/>
+          </div>}
           <TransistorHero className="apna-hero-art" isPlaying={isPlaying} />
         </section>
 
@@ -2274,7 +2284,7 @@ export function ApnaApp({
     const incomingDisplayName = incomingAuthor
       ? (isHi || isBn || isTa ? incomingAuthor.hindiName : incomingAuthor.name)
       : "";
-    const elderFamilyLabel = getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale);
+    const elderFamilyLabel = displayFamilyName;
     const elderExitLabel = isBn ? "বেরোন" : isTa ? "வெளியே" : isHi ? "बाहर" : "Exit";
     const elderListenLabel = isBn ? "খবর শুনুন" : isTa ? "செய்தியைக் கேள்" : isHi ? "खबरें सुनें" : "Listen to updates";
     const elderReplyLabel = isBn ? "উত্তর পাঠান" : isTa ? "பதில் அனுப்பு" : isHi ? "जवाब भेजें" : "Send reply";
@@ -2458,7 +2468,7 @@ export function ApnaApp({
       familyName={
         isPrivateMode && privateFamily.family
           ? privateFamily.family.name
-          : getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale)
+          : displayFamilyName
       }
       isPrivateMode={isPrivateMode}
       viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
@@ -2613,7 +2623,7 @@ export function ApnaApp({
         familyName={
           isPrivateMode && privateFamily.family
             ? privateFamily.family.name
-            : getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale)
+            : displayFamilyName
         }
         familyId={
           isPrivateMode && privateFamily.family
@@ -2997,7 +3007,7 @@ export function ApnaApp({
             <BrandLogo variant="dark" height={28} />
             <span className="apna-sandbox-note">Sample sandbox</span>
           </header>
-          <h1 className="apna-heading">{getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale)}</h1>
+          <h1 className="apna-heading">{displayFamilyName}</h1>
           <button
             type="button"
             className="apna-btn-secondary"
@@ -3163,6 +3173,7 @@ export function ApnaApp({
 
       <div className="apna-desktop-layout">
         <main
+          style={!isPrivateMode && activeDemoFamilyId.startsWith("local-") ? activeDemoFamily.themeVars as React.CSSProperties : undefined}
           data-screen={screen}
           onTouchStart={(event) => {
             swipeStart.current = null;
@@ -3200,7 +3211,7 @@ export function ApnaApp({
           {screen === "record" && (
             <RecordView
               replyTo={replyToMember}
-              familyName={isPrivateMode && privateFamily.family ? privateFamily.family.name : getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale)}
+              familyName={isPrivateMode && privateFamily.family ? privateFamily.family.name : displayFamilyName}
               samplePrompt={
                 isPrivateMode
                   ? undefined
@@ -3704,7 +3715,7 @@ export function ApnaApp({
             </div>
           ) : (
             <div className="apna-rail-card">
-              <h2 className="apna-rail-title">{getDemoFamilyName(activeDemoFamilyId, activeDisplayLocale)}</h2>
+              <h2 className="apna-rail-title">{displayFamilyName}</h2>
               <div className="apna-row-list">
                 {activeDemoMemberIds.map((id) => {
                   const m = activeDemoMembers[id];
@@ -3840,6 +3851,9 @@ export function ApnaApp({
       />
 
       <DemoFamilySheet
+        key={String(familySheetOpen)}
+        homes={homes} allowSetup={allowSetup}
+        onCreate={home=>{setHomes(prev=>[...prev,home]);switchDemoFamily(home.id,false,home)}}
         open={familySheetOpen && !isPrivateMode && demoFamiliesEnabled}
         activeFamilyId={activeDemoFamilyId}
         onSelect={(nextId) => switchDemoFamily(nextId, false)}

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { Volume2, VolumeX } from "lucide-react";
 import { BrandLogo } from "./BrandLogo";
 
 interface SplashScreenProps {
@@ -14,34 +15,72 @@ interface SplashScreenProps {
 export function SplashScreen({ onDone }: SplashScreenProps) {
   const [exiting, setExiting] = useState(false);
 
+  const player = React.useRef<HTMLAudioElement | null>(null);
+  const [sound, setSound] = useState(false);
+  const [started, setStarted] = useState(false);
+  const done = React.useRef(onDone);
   useEffect(() => {
-    const exitTimer = window.setTimeout(() => setExiting(true), 2150);
-    const doneTimer = window.setTimeout(() => onDone(), 2750);
-    return () => {
-      window.clearTimeout(exitTimer);
-      window.clearTimeout(doneTimer);
-    };
+    done.current = onDone;
   }, [onDone]);
-
+  useEffect(() => {
+    const audio = new Audio("/apna-chime.mp3");
+    player.current = audio;
+    audio.volume = 0.48;
+    audio.onplaying = () => setSound(true);
+    audio.onended = () => setSound(false);
+    try {
+      if (localStorage.getItem("apna-chime") === "on")
+        void audio.play().catch(() => {});
+    } catch {}
+    return () => {
+      audio.pause();
+      audio.onplaying = null;
+      audio.onended = null;
+      player.current = null;
+    };
+  }, []);
+  useEffect(() => {
+    const timer = window.setTimeout(
+      () => (exiting ? done.current() : setExiting(true)),
+      exiting ? 540 : 2150,
+    );
+    return () => window.clearTimeout(timer);
+  }, [started, exiting]);
   const dismiss = () => {
-    if (exiting) return;
+    player.current?.pause();
     setExiting(true);
-    window.setTimeout(() => onDone(), 420);
   };
-
+  const toggle = () => {
+    const audio = player.current;
+    if (!audio || exiting) return;
+    try {
+      localStorage.setItem("apna-chime", sound ? "off" : "on");
+    } catch {}
+    if (sound) {
+      audio.pause();
+      setSound(false);
+      return;
+    }
+    setStarted(true);
+    audio.currentTime = 0;
+    void audio.play().catch(() => setSound(false));
+  };
   return (
     <div
       className={`apna-splash ${exiting ? "exiting" : ""}`}
-      role="button"
-      tabIndex={0}
-      aria-label="Enter APNA"
-      onClick={dismiss}
       onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
-          dismiss();
-        }
+        if (e.key === "Escape") dismiss();
       }}
     >
+      <button
+        className="splash-skip"
+        aria-label="Enter APNA"
+        onClick={dismiss}
+      />
+      <button className="chime" onClick={toggle} aria-pressed={sound}>
+        {sound ? <VolumeX size={17} /> : <Volume2 size={17} />}
+        {sound ? "Mute opening tune" : "Play opening tune"}
+      </button>
       <div className="apna-splash-inner">
         <div className="apna-splash-aura" aria-hidden="true" />
         <div className="apna-splash-logo">
@@ -54,9 +93,7 @@ export function SplashScreen({ onDone }: SplashScreenProps) {
           <span />
           <span />
         </div>
-        <p className="apna-splash-tagline">
-          Ghar ki awaaz, jahaan bhi ho.
-        </p>
+        <p className="apna-splash-tagline">Ghar ki awaaz, jahaan bhi ho.</p>
       </div>
     </div>
   );

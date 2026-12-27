@@ -1,18 +1,20 @@
 "use client";
 
+import type { Home, HomeId } from "@/lib/home-setup";
+import { HomeSetup } from "./HomeSetup";
 import React from "react";
 import { Check } from "lucide-react";
-import {
-  DEMO_FAMILY_LIST,
-  type DemoFamilyId,
-} from "@/lib/demo-families";
+import { DEMO_FAMILY_LIST } from "@/lib/demo-families";
 import { BottomSheet } from "@/components/BottomSheet";
 import { StoryObjectArt } from "@/components/HomeScene";
 
 interface DemoFamilySheetProps {
   open: boolean;
-  activeFamilyId: DemoFamilyId;
-  onSelect: (familyId: DemoFamilyId) => void;
+  homes: Home[];
+  allowSetup: boolean;
+  onCreate: (home: Home) => void;
+  activeFamilyId: HomeId;
+  onSelect: (familyId: HomeId) => void;
   onClose: () => void;
 }
 
@@ -23,18 +25,28 @@ interface DemoFamilySheetProps {
  */
 export function DemoFamilySheet({
   open,
+  homes,
+  allowSetup,
+  onCreate,
   activeFamilyId,
   onSelect,
   onClose,
 }: DemoFamilySheetProps) {
+  const [adding, show] = React.useState(false);
+  if (open && allowSetup && adding)
+    return (
+      <BottomSheet open title="Create a demo family" onClose={onClose}>
+        <HomeSetup onCreate={onCreate} onBack={() => show(false)} />
+      </BottomSheet>
+    );
   return (
-    <BottomSheet
-      open={open}
-      title="Choose a demo family"
-      onClose={onClose}
-    >
-      <div style={{ display: "grid", gap: "10px" }} role="listbox" aria-label="Choose a demo family">
-        {DEMO_FAMILY_LIST.map((fam) => {
+    <BottomSheet open={open} title="Choose a demo family" onClose={onClose}>
+      <div
+        style={{ display: "grid", gap: "10px" }}
+        role="listbox"
+        aria-label="Choose a demo family"
+      >
+        {[...DEMO_FAMILY_LIST, ...homes].map((fam) => {
           const selected = fam.id === activeFamilyId;
           return (
             <button
@@ -61,21 +73,39 @@ export function DemoFamilySheet({
                 border: selected
                   ? "1.5px solid var(--primary)"
                   : "1px solid var(--rule-strong)",
-                background: selected ? "var(--sunlight-soft)" : "var(--paper-elevated)",
+                background: selected
+                  ? "var(--sunlight-soft)"
+                  : "var(--paper-elevated)",
                 color: "var(--ink)",
                 textAlign: "left",
                 cursor: "pointer",
               }}
             >
-              <StoryObjectArt kind={fam.story.objectKind} alt={fam.name} size={56} />
+              <StoryObjectArt
+                kind={fam.story.objectKind}
+                alt={fam.name}
+                size={56}
+              />
               <div style={{ display: "grid", gap: "2px", minWidth: 0 }}>
-                <span style={{ fontSize: "15.5px", fontWeight: 700, lineHeight: 1.25 }}>
+                <span
+                  style={{
+                    fontSize: "15.5px",
+                    fontWeight: 700,
+                    lineHeight: 1.25,
+                  }}
+                >
                   {fam.name}
                 </span>
                 <span className="apna-muted" style={{ fontSize: "12.5px" }}>
                   {fam.cities} · {fam.nativeLanguagesLabel}
                 </span>
-                <span style={{ fontSize: "12.5px", color: "var(--primary)", fontWeight: 600 }}>
+                <span
+                  style={{
+                    fontSize: "12.5px",
+                    color: "var(--primary)",
+                    fontWeight: 600,
+                  }}
+                >
                   {fam.story.hook}
                 </span>
               </div>
@@ -89,10 +119,18 @@ export function DemoFamilySheet({
             </button>
           );
         })}
-        <p className="apna-muted" style={{ fontSize: "12px", margin: "4px 2px 0" }}>
+        <p
+          className="apna-muted"
+          style={{ fontSize: "12px", margin: "4px 2px 0" }}
+        >
           Fictional demo families · changes stay inside this browser tab only.
         </p>
       </div>
+      {allowSetup && (
+        <button className="create-home" onClick={() => show(true)}>
+          ＋ Create a demo family
+        </button>
+      )}
     </BottomSheet>
   );
 }

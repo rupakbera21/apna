@@ -14,6 +14,7 @@ export const ActorIdSchema = z.enum(["rohan", "dadi", "anjali", "papa"]);
 export type ActorId = z.infer<typeof ActorIdSchema>;
 
 export interface FamilyMember {
+  portrait?: import("@/components/FamilyAvatar").Portrait;
   id: ActorId;
   name: string;
   hindiName: string;

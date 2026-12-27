@@ -1,5 +1,6 @@
 "use client";
 
+import { reading } from "@/lib/i18n/reading";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -14,6 +15,9 @@ import {
   Trash2,
 } from "lucide-react";
 import type { SupportedLocale } from "@/lib/contracts";
+import { SAMPLE_PICKLE_MEMORY_ID } from "@/lib/yaadein-contracts";
+import { getUiCatalog, interpolate } from "@/lib/i18n/messages";
+import { saltLine } from "@/lib/i18n/reading";
 import { readingLines } from "@/lib/virasat";
 import { LANGUAGE_LIST, getLanguageMeta } from "@/lib/languages";
 import type { YaadeinMemory } from "@/lib/yaadein-contracts";
@@ -82,7 +86,10 @@ export function YaadeinDetailView({
   const translateAbortRef = useRef<AbortController | null>(null);
   const translationCacheRef = useRef<Map<string, string>>(new Map());
 
-  const hindi = viewLang === "hi-IN";
+  const hindi = locale === "hi-IN";
+  const copy = reading[locale];
+  const ui = getUiCatalog(locale);
+  const pickle = memory.id === SAMPLE_PICKLE_MEMORY_ID && memory.provenance === "sample";
   const removable = canRemoveMemory(memory, viewerId);
 
   const lines = readingLines(memory);
@@ -129,7 +136,7 @@ export function YaadeinDetailView({
 
   const provenanceLabel =
     memory.provenance === "sample"
-      ? hindi ? "उदाहरण · काल्पनिक" : "Prepared sample"
+      ? locale === "en-IN" ? "Prepared sample" : copy.sample
       : memory.provenance === "live-provider"
         ? hindi ? "समीक्षित AI सहायता" : "Reviewed live capture"
         : hindi ? "हाथ से लिखा गया" : "Manual entry";
@@ -147,8 +154,8 @@ export function YaadeinDetailView({
   const effectiveTargetId = questionTargetName ? undefined : chosenContact?.id;
 
   const callQuestion = line
-    ? customQuestion.trim() || (hindi ? "यह पंक्ति समझा देंगे?" : "Could you walk me through this line?")
-    : memory.groundedQuestion;
+    ? customQuestion.trim() || (copy.prompt)
+    : pickle && locale !== "en-IN" && !hindi ? ui.home.pickleQuestion : memory.groundedQuestion;
   const ensureTranslatedAndPlay = async () => {
     if (isThisNarrationActive && !isCompleted) {
       onTogglePause();
@@ -160,7 +167,10 @@ export function YaadeinDetailView({
       return;
     }
 
-    const cached = translationCacheRef.current.get(currentTranslationCacheKey);
+    // The original leaves spoon size open. Machine translation can assume teaspoons.
+    const cached = pickle && line === saltLine["hi-IN"]
+      ? saltLine[viewLang]
+      : translationCacheRef.current.get(currentTranslationCacheKey);
     if (cached) {
       setTranslatedText(cached);
       setTranslationError(null);
@@ -243,7 +253,7 @@ export function YaadeinDetailView({
         >
           <ArrowLeft size={22} />
         </button>
-        <h1 className="apna-subpage-title">{hindi ? "याद" : "Memory"}</h1>
+        <h1 className="apna-subpage-title">{copy.memory}</h1>
         <button
           type="button"
           className="apna-text-link"
@@ -271,24 +281,24 @@ export function YaadeinDetailView({
         <section className="virasat-review" data-testid="reading-panel">
           <div className="virasat-tools">
             <strong>{hindi ? "विरासत" : "Virasat"}</strong>
-            <button className="apna-text-link" type="button" aria-pressed={position!==null}
+            <button className="apna-text-link" type="button" data-testid="read-lines" aria-pressed={position!==null}
               onClick={()=>moveTo(position===null?0:null)}>
-              {position===null ? (hindi?"एक-एक पंक्ति पढ़ें":"Read line by line") : (hindi?"पूरा देखें":"Show full memory")}
+              {position===null ? (copy.read) : (copy.full)}
             </button>
           </div>
           {position!==null && <>
             <div className="virasat-tools">
-              <button type="button" disabled={position===0} onClick={()=>moveTo(position-1)}>{hindi?"पिछली":"Previous"}</button>
+              <button type="button" disabled={position===0} onClick={()=>moveTo(position-1)}>{copy.prev}</button>
               <strong aria-live="polite">{position+1} / {lines.length}</strong>
-              <button type="button" disabled={position===lines.length-1} onClick={()=>moveTo(position+1)}>{hindi?"अगली":"Next"}</button>
+              <button type="button" data-testid="next-line" disabled={position===lines.length-1} onClick={()=>moveTo(position+1)}>{copy.next}</button>
             </div>
             <progress value={position+1} max={lines.length} aria-label={hindi?"पंक्ति":"Reading progress"}/>
-            <label className="virasat-tools">{hindi?"सुनने की भाषा":"Listen in"}
+            <label className="virasat-tools">{copy.language}
               <select value={viewLang} onChange={e=>{moveTo(position);setViewLang(e.target.value as SupportedLocale)}}>
                 {LANGUAGE_LIST.map(l=><option key={l.code} value={l.code}>{l.nativeName}</option>)}
               </select>
             </label>
-            <small>{hindi?"मूल अंक और मात्रा जाँच लें।":"Check quantities against the original."}</small>
+            <small>{copy.check}</small>
           </>}
         </section>
       )}
@@ -329,7 +339,7 @@ export function YaadeinDetailView({
           <span className="apna-source-dot" aria-hidden="true" />
           <span>{provenanceLabel}</span>
         </span>
-        <h2 className="apna-heading" style={{ fontSize: "26px" }}>{memory.title}</h2>
+        <h2 className="apna-heading" style={{ fontSize: "26px" }}>{pickle && locale !== "en-IN" ? ui.home.pickleTitle : memory.title}</h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", fontSize: "13px", color: "var(--ink-muted)" }}>
           <span>{memory.storytellerName}</span>
           {memory.confirmedDate && (
@@ -393,14 +403,14 @@ export function YaadeinDetailView({
           {isPlaying && isThisNarrationActive ? (
             <>
               <Pause size={18} />
-              {hindi ? "रोकें" : "Pause narration"}
+              {locale === "en-IN" ? "Pause narration" : copy.pause}
             </>
           ) : (
             <>
               <Play size={18} fill="currentColor" />
               {viewLang === "hi-IN"
                 ? "हिन्दी में सुनें · AI आवाज़"
-                : `Listen in ${getLanguageMeta(viewLang).nativeName} · AI narration`}
+                : interpolate(getUiCatalog(viewLang).home.listenIn, { lang: getLanguageMeta(viewLang).nativeName }) + " · " + getUiCatalog(viewLang).common.aiNarration}
             </>
           )}
         </button>
@@ -450,7 +460,7 @@ export function YaadeinDetailView({
           style={{ display: "grid", gap: "10px" }}
         >
           <p className="apna-kicker" style={{ margin: 0 }}>
-            {effectiveTargetName
+            {line ? copy.question : effectiveTargetName
               ? hindi
                 ? `अगली बार ${effectiveTargetName} से पूछें`
                 : `Ask ${effectiveTargetName} next time`
@@ -464,9 +474,9 @@ export function YaadeinDetailView({
                 className="apna-textarea"
                 rows={2}
                 style={{ display:"block", minHeight:"74px", padding:"10px 12px", fontFamily:"var(--font-body)" }}
-                aria-label={hindi ? "अपना सवाल" : "Your question"}
+                aria-label={copy.question}
                 value={customQuestion}
-                placeholder={hindi ? "यह पंक्ति समझा देंगे?" : "Could you walk me through this line?"}
+                placeholder={copy.prompt}
                 maxLength={150}
                 onChange={e=>setQuestions({...questions,[position]:e.target.value})}
               />
@@ -492,7 +502,7 @@ export function YaadeinDetailView({
               </select>
             </label>
           )}
-          {line && <small>{hindi?"पंक्ति और सवाल सिर्फ़ कॉल की तैयारी के लिए हैं।":"Only you see this question. Nothing is sent to family."}</small>}
+          {line && <small>{copy.privacy}</small>}
           <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
             <button
               type="button"
@@ -502,10 +512,10 @@ export function YaadeinDetailView({
               onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, callQuestion)}
             >
               <Phone size={16} />
-              {hindi ? "फ़ोन प्रीव्यू" : "Call preview"}
+              {copy.preview}
             </button>
             {onTakeToCalls && (
-              <button
+              <button data-testid="take-question"
                 type="button"
                 className="apna-btn-primary"
                 data-saathi-control="memory-calls"
@@ -516,7 +526,7 @@ export function YaadeinDetailView({
                   onTakeToCalls(effectiveTargetName, callQuestion, effectiveTargetId, line)
                 }
               >
-                <span>{hindi ? "अगली बात में पूछें" : "Take to Calls"}</span>
+                <span>{copy.take}</span>
               </button>
             )}
           </div>
@@ -531,7 +541,7 @@ export function YaadeinDetailView({
           onClick={() => setRemoveOpen(true)}
         >
           <Trash2 size={15} />
-          {hindi ? "यह याद हटाएँ" : "Remove memory"}
+          {copy.remove}
         </button>
       )}
 

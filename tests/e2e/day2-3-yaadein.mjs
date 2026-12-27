@@ -253,7 +253,7 @@ async function run() {
     // 6. Grounded question → Call preview + Search/Clear + Remove + Cold reload
     assert((await page.innerText("body")).includes("दादी, मसाला कब डालना है?"), "6a. Grounded Hindi question shown");
     await page.getByRole("button", { name: /Call preview/i }).click();
-    await page.getByText(/never records phone calls/i).waitFor({ state: "visible" });
+    await page.getByText(/This preview does not dial a number. APNA never records calls/i).waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Got it" }).click();
 
     await page.getByRole("button", { name: "Remove memory" }).click();

@@ -1,4 +1,4 @@
-import type { FamilyMember, FamilyNote, StoredEdition } from "./contracts";
+import type { FamilyMember, FamilyNote, StoredEdition, SupportedLocale } from "./contracts";
 
 export const SANDBOX_FAMILY_ID = "sharma-sandbox";
 export const SANDBOX_FAMILY_NAME = "Sharma family";
@@ -195,7 +195,7 @@ export function formatClock(seconds: number): string {
 export function getTimeAwareGreeting(
   name: string,
   hindiName: string,
-  locale: "en-IN" | "hi-IN",
+  locale: SupportedLocale,
   date: Date = new Date()
 ): string {
   const hour = date.getHours();

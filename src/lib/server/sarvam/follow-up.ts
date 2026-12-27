@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SupportedLocale } from "@/lib/contracts";
 import { SARVAM_MODELS, sarvamFetch } from "./client";
 import { decideWithPrism, SARVAM_PRISM_MODEL } from "./prism";
 import {
@@ -23,7 +24,7 @@ async function generateGroundedQuestionWith105B(options: {
   action: "ask" | "check" | "offer";
   speakerLabel: string;
   listenerLabel: string;
-  locale: "en-IN" | "hi-IN";
+  locale: SupportedLocale;
 }): Promise<z.infer<typeof GroundedDraftSchema> | null> {
   const { text, action, speakerLabel, listenerLabel, locale } = options;
   const isHindi = locale === "hi-IN";

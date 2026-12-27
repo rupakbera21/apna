@@ -1,5 +1,54 @@
 # APNA — Session Handoff
 
+## Day 3.1 · Ten Indian languages + redesigned Ghar home · 27 December 2026 IST · feature/day3-1-multilingual-apna
+
+Implemented in clean isolated worktree `apna-day3-1` branched from `origin/main` (`286bbbac330f1fc7005e2eaae72c80724e9a7221`). The original checkout (`apna/` on `feature/day2-4b-voice-agents` / PR #7) and `origin/feature/saathi-v5` were left untouched. Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production.
+
+### What Shipped
+- **11-locale client-safe registry (`src/lib/languages.ts`):** Canonical order `hi-IN`, `bn-IN`, `ta-IN`, `te-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `gu-IN`, `pa-IN`, `or-IN` (10 Indian languages) + `en-IN` companion. Maps Odia `or-IN` ↔ `od-IN` strictly at Mayura v1 and Bulbul v4 Flash adapters (`saaras:v4` keeps `or-IN`). Includes script-family hints (never assuming Devanagari === Hindi without metadata) and prepared fictional sample notes in every locale.
+- **Complete local UI catalogs & scoped preferences (`src/lib/i18n/messages.ts`, `src/lib/language-prefs.ts`, `src/features/LanguageSheet.tsx`):** Zero-API-call native catalogs with full key/placeholder parity across all 11 locales; searchable vertical `LanguageSheet` supporting native names, English exonyms, and aliases (`Bangla`, `Oriya`, `Gurmukhi`); versioned local prefs scoped per `(familyId, actorId)`; `<html lang>` synced dynamically. Private storage (`PRIVATE_STORAGE_LOCALES`) remains strictly `en-IN`/`hi-IN`.
+- **Redesigned Ghar home (`src/features/ApnaApp.tsx`, `src/app/globals.css`, `src/features/RadioView.tsx`):**
+  - Compact header with persistent native-language pill (`ghar-lang-btn`) and single avatar/switch button.
+  - Compact Family Radio card with dynamic summary, transistor artwork, and `Listen in {lang}` CTA.
+  - Lightweight 3-verb quick actions row (`Send a note`, `Add a memory`, `Plan a call`).
+  - Mango pickle story bridge (`ghar-story-bridge`) guarded by `canViewMemory(m, activeActor)` with `See recipe` (opens Yaadein detail) and `Ask Dadi` (validated memory-to-Calls handoff).
+  - Persistent language pill on Dadi Simple View (`dadi-lang-btn`).
+  - Private mode keeps direct EN/HI toggle in `RadioView` without exposing unsupported private locales.
+- **Sarvam adapter widening (`src/lib/contracts.ts`, `src/lib/voice-profiles.ts`, `src/lib/server/sarvam/*`, `src/app/api/notes/*`):**
+  - Checked official `docs.sarvam.ai` (27 Dec 2026): `saaras:v4` (23 langs incl. all 11), `mayura:v1` (all 11 bidirectional; `od-IN` for Odia), `bulbul:v4-flash` (all 11; `od-IN` for Odia; verified cross-lingual speakers explicitly marked `usedFallbackProfile: true` until live native-voice audition).
+  - Zero invented speaker IDs; same-language Mayura bypass verified across all 11 locales.
+
+### 11-Locale Status Matrix
+| Locale | Script | UI Catalog | Mayura Code | Bulbul Code | Voice Status | Offline Tests | Live Audio Proof |
+|---|---|---|---|---|---|---|---|
+| `hi-IN` | Devanagari | Complete | `hi-IN` | `hi-IN` | Native verified | PASS | Previously verified (Day 1/2) |
+| `bn-IN` | Bengali | Complete | `bn-IN` | `bn-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `ta-IN` | Tamil | Complete | `ta-IN` | `ta-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `te-IN` | Telugu | Complete | `te-IN` | `te-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `kn-IN` | Kannada | Complete | `kn-IN` | `kn-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `ml-IN` | Malayalam | Complete | `ml-IN` | `ml-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `mr-IN` | Devanagari | Complete | `mr-IN` | `mr-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `gu-IN` | Gujarati | Complete | `gu-IN` | `gu-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `pa-IN` | Gurmukhi | Complete | `pa-IN` | `pa-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `or-IN` | Odia | Complete | `od-IN` | `od-IN` | Cross-lingual fallback | PASS | Pending owner live check |
+| `en-IN` | Latin (companion) | Complete | `en-IN` | `en-IN` | Native verified | PASS | Previously verified (Day 1/2) |
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run lint`: **PASS** (0 errors, 2 minor warnings in `ApnaApp.tsx`)
+- `npm run test`: **16/16 files, 202/202 tests PASS** (incl. 8 new `tests/multilingual.test.ts` checks; normalized CRLF in `tests/family-sync.test.ts`)
+- `git diff --check`: **PASS**
+- Clean offline flag-OFF build (`262 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3384`):
+  - `day3-1-multilingual.mjs` (all 11 locales, Bangla alias search, 390×844 & 360×740 zero overflow, 0 paid calls, `See recipe`, `Ask Dadi`, 0 `/api/family`, 0 page errors): **ALL PASS**
+  - `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`, `day2-4-assistant.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`262 kB`) & private regressions (`127.0.0.1:3385`): `day2-2g-receiver.mjs` (`1`–`7`), `day2-2h-regressions.mjs`: **ALL PASS**
+
+### Saathi V5 Integration Notes & Remaining Gaps
+- `feature/saathi-v5` and PR #7 were NOT merged or copied. Expected merge touchpoints later: `src/features/ApnaApp.tsx` (header/Ghar layout + lifted `VoiceGuideSheet`), `src/features/RadioView.tsx`, and `src/app/globals.css`. Keep Saathi voice-agent locale types (`"en-IN" | "hi-IN"`) separate from APNA's 11-locale `SupportedLocale`.
+- Native-speaker copy review for the 9 newly added Indian locales, bundled Indic Noto Sans webfonts (currently falls back to system Indic fonts), and live Bengali → Hindi → Bengali provider verification remain pending for the owner.
+- **Actual spend:** `$0`.
+
 ## Day 2.4A.2 · Calls suppression audio guard, focused reminder card & alternative-time rules · 26 December 2026 IST · feature/day2-4-family-assistant
 
 Closing regression pass on draft PR #6 (`e907bc7`). Zero paid credits spent; production, flags, Supabase, Voice Agents, `.gitignore`, and `e2e-out/` untouched.

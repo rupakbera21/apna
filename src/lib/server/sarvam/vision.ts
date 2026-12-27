@@ -1,3 +1,4 @@
+import type { SupportedLocale } from "@/lib/contracts";
 import { SarvamApiError, sarvamFetch } from "./client";
 import { sanitizePlainText } from "@/lib/yaadein-selectors";
 import type { PhotoAnalysisResponse } from "@/lib/yaadein-contracts";
@@ -13,7 +14,7 @@ export const SARVAM_VISION_MODEL = "gemma4";
 export async function analyzePhotoWithGemma4(options: {
   imageBytes: Uint8Array;
   mimeType: "image/jpeg" | "image/png";
-  languageCode: "en-IN" | "hi-IN";
+  languageCode: SupportedLocale;
 }): Promise<PhotoAnalysisResponse> {
   const { imageBytes, mimeType, languageCode } = options;
   const base64 = Buffer.from(imageBytes).toString("base64");

@@ -1,8 +1,14 @@
 import { z } from "zod";
 import { DeliveryToneSchema, VoiceActorIdSchema } from "./voice-profiles";
+import {
+  ALL_LOCALES,
+  INDIAN_LOCALES,
+  SupportedLocaleSchema,
+  type SupportedLocale,
+} from "./languages";
 
-export const SupportedLocaleSchema = z.enum(["en-IN", "hi-IN"]);
-export type SupportedLocale = z.infer<typeof SupportedLocaleSchema>;
+export { ALL_LOCALES, INDIAN_LOCALES, SupportedLocaleSchema };
+export type { SupportedLocale };
 
 export const ActorIdSchema = z.enum(["rohan", "dadi", "anjali", "papa"]);
 export type ActorId = z.infer<typeof ActorIdSchema>;

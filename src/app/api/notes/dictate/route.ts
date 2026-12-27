@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { isAcceptedAudioMime, MAX_AUDIO_BYTES } from "@/lib/audio";
+import { normalizeLocaleTag } from "@/lib/languages";
 import { SarvamApiError } from "@/lib/server/sarvam/client";
 import { refineWithDictate } from "@/lib/server/sarvam/dictate";
 import {
@@ -71,10 +72,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const languageCode =
-      rawLocale === "hi-IN" || rawLocale === "en-IN" || rawLocale === "bn-IN"
-        ? rawLocale
-        : "unknown";
+    const languageCode = normalizeLocaleTag(rawLocale) ?? "unknown";
 
     let memberNames: string[] = [];
     if (typeof rawMembers === "string" && rawMembers.trim()) {

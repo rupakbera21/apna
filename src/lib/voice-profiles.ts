@@ -78,7 +78,7 @@ export const VERIFIED_BULBUL_SPEAKERS = new Set([
 
 export const VOICE_PROFILES: Record<
   VoiceActorId,
-  Record<SupportedLocale, VoiceProfile>
+  Partial<Record<SupportedLocale, VoiceProfile>>
 > = {
   rohan: {
     "hi-IN": {
@@ -216,7 +216,21 @@ export function resolveVoiceProfile(options: {
     usedFallbackProfile = true;
   }
 
-  const profile = VOICE_PROFILES[resolvedActor][options.languageCode];
+  const actorTable = VOICE_PROFILES[resolvedActor];
+  const exactProfile = actorTable[options.languageCode];
+  // Bulbul v4 Flash verified speakers support cross-lingual synthesis across all 11 locales.
+  // For the 9 newly widened Indian locales, reuse the matching actor's Hindi profile explicitly
+  // marked as `usedFallbackProfile: true` until native persona voices are auditioned live.
+  const baseProfile =
+    exactProfile ??
+    actorTable["hi-IN"] ??
+    VOICE_PROFILES["family-radio"]["hi-IN"]!;
+  const profile: VoiceProfile = exactProfile
+    ? exactProfile
+    : {
+        ...baseProfile,
+        languageCode: options.languageCode,
+      };
   const speakerId = VERIFIED_BULBUL_SPEAKERS.has(profile.speakerId)
     ? profile.speakerId
     : profile.fallbackSpeakerId;
@@ -229,6 +243,7 @@ export function resolveVoiceProfile(options: {
     speakerId,
     pace,
     deliveryTone: safeTone,
-    usedFallbackProfile: usedFallbackProfile || speakerId !== profile.speakerId,
+    usedFallbackProfile:
+      usedFallbackProfile || !exactProfile || speakerId !== profile.speakerId,
   };
 }

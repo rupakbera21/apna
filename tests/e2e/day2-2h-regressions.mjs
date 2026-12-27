@@ -158,7 +158,7 @@ async function testExpiry(browser) {
   assert(true, "expiry: refresh request started on 401 and held open");
 
   // Sign out WHILE refresh is deterministically held open
-  await page.getByRole("button", { name: "Open family settings" }).click();
+  await page.getByRole("button", { name: /Open family settings|Switch person|सदस्य बदलें/i }).click();
   await page.waitForTimeout(200);
   await page.getByRole("button", { name: /Sign out/i }).click();
   await page.waitForTimeout(150);
@@ -179,7 +179,7 @@ async function testExpiry(browser) {
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForTimeout(1600);
   const afterReloadText = await page.innerText("body");
-  assert(afterReloadText.includes("Sharma family"), "expiry: reload stays in signed-out Demo mode");
+  assert(/sharma family/i.test(afterReloadText), "expiry: reload stays in signed-out Demo mode");
   assert(!afterReloadText.includes("Fixture Home"), "expiry: private inbox did NOT return after reload");
 
   await context.close();
@@ -267,7 +267,7 @@ async function testWithdraw(browser) {
   const gharAfter = await page.innerText("body");
   assert(!gharAfter.includes("Dadi, the train is late."), "withdraw: removed note cleared from Ghar hero & inbox");
   assert(!gharAfter.includes("ट्रेन देर से"), "withdraw: removed Hindi headline cleared from Ghar hero");
-  assert(gharAfter.includes("संदेश रिकॉर्ड करें"), "withdraw: hero CTA reset to Record update");
+  assert(gharAfter.includes("संदेश रिकॉर्ड करें") || gharAfter.includes("संदेश भेजें"), "withdraw: hero CTA reset to Record update");
 
   // Clicking hero button must NOT reopen the cached Hindi radio
   await page.getByRole("button", { name: /Record your first private family update/i }).click();
@@ -476,7 +476,7 @@ async function testPageLimit(browser, remainingCount) {
     `page-limit-${remainingCount}: omitted Hindi headline cleared from Ghar hero`
   );
   assert(
-    gharAfter.includes("संदेश रिकॉर्ड करें"),
+    gharAfter.includes("संदेश रिकॉर्ड करें") || gharAfter.includes("संदेश भेजें"),
     `page-limit-${remainingCount}: hero CTA reset to Record update`
   );
   if (remainingCount === 50) {

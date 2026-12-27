@@ -1,3 +1,5 @@
+import { type SupportedLocale } from "./languages";
+
 export const IST_TIMEZONE = "Asia/Kolkata";
 const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000;
 
@@ -297,7 +299,7 @@ export function parseRelativeTimeInIst(
   };
 }
 
-export function formatIstReminderLabel(dueAtIso: string, locale: "en-IN" | "hi-IN"): string {
+export function formatIstReminderLabel(dueAtIso: string, locale: SupportedLocale): string {
   const d = new Date(dueAtIso);
   if (Number.isNaN(d.getTime())) return "";
   const formatted = new Intl.DateTimeFormat(locale === "hi-IN" ? "hi-IN" : "en-IN", {

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { SupportedLocale } from "@/lib/contracts";
 import {
   buildFamilyDictateContext,
   buildFamilyVocabulary,
@@ -27,7 +28,7 @@ const RawDictateSchema = z.object({
 export interface DictateInput {
   file: Blob;
   filename: string;
-  languageCode?: "unknown" | "en-IN" | "hi-IN" | "bn-IN";
+  languageCode?: "unknown" | SupportedLocale;
   memberNames?: string[];
 }
 

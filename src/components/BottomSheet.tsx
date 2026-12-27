@@ -13,9 +13,61 @@ interface BottomSheetProps {
 
 const DISMISS_THRESHOLD_PX = 90;
 
+const BASE_THEME_PROPS = [
+  "--paper",
+  "--paper-elevated",
+  "--ink",
+  "--ink-muted",
+  "--primary",
+  "--primary-dark",
+  "--record",
+  "--sunlight",
+  "--sunlight-soft",
+  "--rule",
+  "--rule-strong",
+] as const;
+
+const SAATHI_ALIAS_MAP = {
+  "--saathi-surface": "--paper",
+  "--saathi-aura": "--primary",
+  "--saathi-glow": "--sunlight",
+  "--saathi-ink": "--ink",
+  "--saathi-stop": "--record",
+} as const;
+
+function readActiveThemeVars(): Record<string, string> {
+  if (typeof document === "undefined") return {};
+  const scope =
+    document.querySelector<HTMLElement>("main") ??
+    document.querySelector<HTMLElement>(".apna-shell") ??
+    document.documentElement;
+  const shell = document.querySelector<HTMLElement>(".apna-shell");
+  const cs = window.getComputedStyle(scope);
+  const shellCs = shell ? window.getComputedStyle(shell) : cs;
+  const pick = (prop: string) =>
+    scope.style.getPropertyValue(prop).trim() ||
+    shell?.style.getPropertyValue(prop).trim() ||
+    cs.getPropertyValue(prop).trim() ||
+    shellCs.getPropertyValue(prop).trim();
+  const out: Record<string, string> = {};
+  for (const prop of BASE_THEME_PROPS) {
+    const v = pick(prop);
+    if (v) out[prop] = v;
+  }
+  for (const [alias, baseProp] of Object.entries(SAATHI_ALIAS_MAP)) {
+    const explicit =
+      scope.style.getPropertyValue(alias).trim() ||
+      shell?.style.getPropertyValue(alias).trim();
+    const val = explicit || out[baseProp];
+    if (val) out[alias] = val;
+  }
+  return out;
+}
+
 /**
  * Reusable iOS-style bottom sheet with smooth backdrop fade, spring slide-up,
- * interactive swipe-to-dismiss handle, backdrop tap, and Escape-key support.
+ * interactive swipe-to-dismiss handle, backdrop tap, Escape-key support, and
+ * live theme-token propagation from `.apna-shell` into the body portal.
  */
 export function BottomSheet({
   open,
@@ -27,6 +79,28 @@ export function BottomSheet({
   const startYRef = useRef<number | null>(null);
   const [dragY, setDragY] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [themeVars, setThemeVars] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    if (!open) return;
+    const syncTheme = () => setThemeVars(readActiveThemeVars());
+    syncTheme();
+    if (typeof MutationObserver === "undefined") return;
+    const observer = new MutationObserver(syncTheme);
+    const targets = [
+      document.documentElement,
+      document.body,
+      document.querySelector<HTMLElement>(".apna-shell"),
+      document.querySelector<HTMLElement>("main"),
+    ].filter((el): el is HTMLElement => Boolean(el));
+    for (const target of targets) {
+      observer.observe(target, {
+        attributes: true,
+        attributeFilter: ["style", "class", "data-theme"],
+      });
+    }
+    return () => observer.disconnect();
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -79,7 +153,10 @@ export function BottomSheet({
     <div
       className="apna-sheet-backdrop"
       role="presentation"
-      style={{ opacity: Math.max(0.25, 1 - dragY / 360) }}
+      style={{
+        ...(themeVars as React.CSSProperties),
+        opacity: Math.max(0.25, 1 - dragY / 360),
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}

@@ -51,10 +51,10 @@ Open http://localhost:3000.
 
 - **Voice Recording & Transcription:** Record up to 30 seconds directly in the browser (`MediaRecorder`) with live **Saaras (`saaras:v4`)** transcription, or type/use a sample note if no mic is available.
 - **Editable Review & Recipient Selection:** Replay your original clip, edit the transcript (edits are labelled separately), preserve tentative wording, and choose the right family member before sharing.
-- **Multilingual Family Radio:** Automatically translates cross-language notes via **Mayura (`mayura:v1`)** before generating a grounded summary with **Sarvam 105B (`sarvam-105b`)** in English (`en-IN`) or natural Devanagari Hindi (`hi-IN`).
+- **Multilingual Family Radio:** Automatically translates cross-language notes via **Mayura (`mayura:v1`)** before generating a grounded summary with **Sarvam 105B (`sarvam-105b`)** in the selected listening language. Ghar offers ten Indian languages and English.
 - **Spoken Narration & Original Voice Toggle:** Play natural **Bulbul (`bulbul:v4-flash`)** WAV audio with a seekable scrubber and persistent mini-player, or switch back to the speaker's real recorded clip anytime.
 - **Dadi Simple View (`A / A+`):** Large, high-contrast Hindi interface (`खबरें सुनें`, `जवाब भेजें`, `रोहन को फ़ोन करें`) with a persistent text-size toggle for elderly users.
-- **Safe Call Preview & Adhuri baat Assistant:** Surfaces a grounded question from the latest note or Yaadein memory (`Take to Calls`), runs **Sarvam Prism (`sarvam-prism`)** follow-up analysis on demand with approved-text disclosure, pre-fills validated IST reminder proposals (with explicit confirm, reschedule, `We spoke`, `Undo`, and privacy-safe RFC 5545 `.ics` export), and previews the phone handoff without ever dialling automatically. *(Live Voice Agents are deferred; `Voice guide` provides honest tap shortcuts.)*
+- **Safe Call Preview & Adhuri baat Assistant:** Surfaces a grounded question from the latest note or Yaadein memory (`Take to Calls`), runs **Sarvam Prism (`sarvam-prism`)** follow-up analysis on demand with approved-text disclosure, pre-fills validated IST reminder proposals (with explicit confirm, reschedule, `We spoke`, `Undo`, and privacy-safe RFC 5545 `.ics` export), and previews the phone handoff without ever dialling automatically.
 
 *Demo scope: Notes and recordings live in the current browser tab only (cleared on reload) and reset cleanly per session.*
 
@@ -65,7 +65,7 @@ Open http://localhost:3000.
 1. Open **Ghar** and tap the center **red mic button**.
 2. Record a short voice note (or type/pick a sample).
 3. Review the transcript, pick the recipient (e.g. **Dadi**), and tap **Share & open radio**.
-4. Switch between **English / हिन्दी**, tap **Play** for spoken narration, or tap **Listen to original voice**.
+4. Choose a listening language, tap **Play** for spoken narration, or tap **Listen to original voice**.
 5. Open **Yaadein → Dadi’s mango pickle → Take to Calls** to carry the grounded question into **Adhuri baat**, run **Find a follow-up (Sarvam Prism)**, and confirm a reminder with optional `.ics` export.
 6. Open **Family → Dadi** to try the simplified Hindi view (`A / A+`).
 
@@ -81,11 +81,24 @@ Open http://localhost:3000.
 | `SARVAM_VOICE_ORG_ID` | Optional | Server-only org ID for optional Voice Agents |
 | `SARVAM_VOICE_WORKSPACE_ID` | Optional | Server-only workspace ID for optional Voice Agents |
 | `SARVAM_VOICE_APP_ID` | Optional | Server-only app ID for optional Voice Agents |
+| `SARVAM_VOICE_AGENT_VERSION` | Required for hosted voice | Positive integer identifying a committed agent version |
+| `APNA_VOICE_HOST` | Required for hosted voice | Exact HTTPS hostname for this deployment, without scheme, port or path |
 | `NEXT_PUBLIC_SUPABASE_URL` | Optional | Reserved for persistent family storage |
 | `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Optional | Reserved for persistent family storage |
 | `SUPABASE_SECRET_KEY` | Optional | Server-only; never prefix with `NEXT_PUBLIC_` |
 
 ---
+
+### Try APNA Saathi
+
+Open **Ghar → APNA Saathi**, **Calls → Voice guide**, or Dadi’s **अपना साथी से बोलें**. The sheet offers tap shortcuts even without a voice key. Opening it checks configuration without starting the mic or requesting a signed session.
+
+1. In your local `.env.local`, set the four server-only Voice Agents credentials above, `SARVAM_VOICE_AGENT_VERSION=5` for the committed APNA V5 agent and `APNA_VOICE_AGENT_ENABLED=true`. Keep both private flags off. The general Sarvam key supports intent classification and does not sign voice sessions.
+2. Run `npm run dev` on localhost, choose Hindi or English, tap **Start voice**, then grant microphone access. Use fictional details only. Sarvam may retain voice and transcripts.
+3. Try “मेरी यादें खोलो”, “वापस चलो” and “Open family radio”. Speech and Radio languages are separate. Check Mute and Stop. A call opens a preview and a reminder needs confirmation.
+4. Test on a protected Vercel Preview first. Set the same server-only values, plus `APNA_VOICE_HOST` matching that preview's stable branch domain. Redeploy and visit that exact HTTPS origin. Keep private mode disabled. The host check and in-process throttles are not authentication or a spending limit. Set provider limits and Vercel rate limits before any public activation.
+5. For offline tests use `npm test` and run `tests/e2e/day2-4b-voice-agents.mjs` with Node against a local flag-off production build. Set `APNA_BASE_URL`, `PW_CORE_PATH` (Playwright Core) and `CHROME_PATH` as needed. The test simulates the WebSocket and microphone with the real SDK.
+
 
 ## Sarvam AI Models Used
 
@@ -96,6 +109,7 @@ Open http://localhost:3000.
 | **Sarvam 105B** | `sarvam-105b` | Grounded radio summary (`/api/edition`) |
 | **Bulbul** | `bulbul:v4-flash` | Spoken WAV narration (`/api/narrate`) |
 | **Prism** | `sarvam-prism` | Follow-up intent & sensitivity decision (`/api/assistant/follow-up`) |
+| **Voice Agents** | `@sarvam/voice-agents-sdk@0.0.42` | APNA Saathi in Hindi or English, with tap shortcuts when voice is off |
 
 ---
 

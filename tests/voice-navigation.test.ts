@@ -77,3 +77,33 @@ describe("local 105B classifier", () => {
     expect((await send()).status).toBe(503);
   });
 });
+
+describe("Saathi spoken screen controls", () => {
+  const command = (utterance: string) => resolveVoiceIntent({
+    utterance, members: SHARMA_MEMBERS, viewerId: "dadi", locale: "hi-IN",
+  });
+  it.each([
+    ["Family mein chalo.", "OPEN_FAMILY"], ["परिवार में चलो", "OPEN_FAMILY"],
+    ["Good calls.", "OPEN_CONVERSATION"], ["Go to the call page.", "OPEN_CONVERSATION"],
+    ["Mujhe vo purane kisse dekhne hain.", "OPEN_MEMORIES"],
+    ["Call up karo.", "CLARIFY"], ["Call Papa", "CALL_PREVIEW"],
+    ["text bada karo", "TEXT_LARGER"], ["अक्षर छोटे करो", "TEXT_NORMAL"],
+    ["Anjali ka message sunao", "PLAY_UPDATE"], ["इस कहानी को मत सुनाओ", "CANCEL_ACTION"],
+    ["ये कहानी सुनाओ", "PLAY_CURRENT"], ["pause audio", "PAUSE_AUDIO"],
+    ["फिर से सुनाओ", "REPLAY_AUDIO"], ["resume", "RESUME_AUDIO"],
+    ["Take this to Calls", "TAKE_TO_CALLS"], ["record a reply","REPLY_DRAFT"],
+    ["new voice note","RECORD_DRAFT"], ["नई याद जोड़ो","NEW_STORY"],
+    ["add a photo","NEW_PHOTO"], ["scan a recipe","NEW_DOCUMENT"],
+    ["reminder confirm karo","CONFIRM_REMINDER"], ["yes","CLARIFY"],
+    ["kal shaam saat baje","REMINDER_TOMORROW"], ["Papa","CHOOSE_PERSON"],
+  ])("%s resolves to %s", (s, expected) => expect(command(s).kind).toBe(expected));
+  it("restricts model responses to permitted actions and unambiguous playback", () => {
+    for (const name of ["CONFIRM_REMINDER","CHOOSE_PERSON","SAVE","DELETE","SEND","CALL"]) {
+      expect(asNavigation(name,"confirm reminder","dadi",undefined)).toBeNull();
+    }
+    expect(asNavigation("PLAY_UPDATE","show Papa's message","dadi",undefined)).toBeNull();
+    expect(asNavigation("PLAY_UPDATE","hear Papa and Anjali","dadi",undefined)).toBeNull();
+    expect(asNavigation("PLAY_UPDATE","let me hear Papa's news","dadi",undefined)).toMatchObject({contactId:"papa"});
+    expect(asNavigation("FIRST_MEMORY","oldest story","dadi",undefined)).toMatchObject({memoryIndex:0});
+  });
+});

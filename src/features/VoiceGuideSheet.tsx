@@ -343,6 +343,10 @@ export function VoiceGuideSheet({
             locale,
             now: new Date(),
           });
+          const hint = (message: string) => {
+            if (document.querySelector('[data-saathi-guide]')) setErrorMsg(message);
+            else onVoiceHint(message);
+          };
           // Explicit STOP wins immediately — cancel any pending navigation and tear down.
           if (resolved.kind === "STOP") {
             clearPendingNav();
@@ -363,7 +367,12 @@ export function VoiceGuideSheet({
           const prior = recentRef.current;
           recentRef.current = null;
           if (resolved.kind === "NONE") {
-            if (!canAskForNavigation(trimmed)) return;
+            if (!canAskForNavigation(trimmed)) {
+              hint(hindi ? "कृपया एक पन्ने या बटन का नाम बोलें।" : "Say the name of a page or control.");
+              return;
+            }
+            const initialDialog = document.querySelector('[role="dialog"]');
+            if (initialDialog && !initialDialog.querySelector("[data-saathi-guide]")) return;
             const mentioned = singleContact(trimmed, viewerId);
             const recent = prior && performance.now() - prior.at < 15000 ? prior.id : undefined;
             if (mentioned) recentRef.current = { id: mentioned, at: performance.now() };
@@ -381,11 +390,10 @@ export function VoiceGuideSheet({
               if (controller !== modelRef.current || sessionGenRef.current !== gen ||
                   mutedRef.current || activeScreen !== screenRef.current) return;
               modelRef.current = null;
+              if (document.querySelector('[role="dialog"]') !== initialDialog) return;
               const target = controller.signal.aborted ? null : asNavigation(action, trimmed, viewerId, recent);
               if (!target) {
-                const hint = hindi ? "कहाँ चलें? घर, यादें या परिवार?" : "Where to? Home, memories or family?";
-                if (document.querySelector('[role="dialog"]')) setErrorMsg(hint);
-                else onVoiceHint(hint);
+                hint(hindi ? "कहाँ चलें? घर, यादें, कॉल्स या परिवार?" : "Where to? Home, memories, Calls or family?");
                 return;
               }
               if (target.kind === "STOP") { finishSession(); return; }
@@ -394,11 +402,17 @@ export function VoiceGuideSheet({
             }, 180);
             return;
           }
-          if (resolved.kind === "PLAY_UPDATE" || resolved.kind === "DRAFT_REMINDER" ||
-              resolved.kind === "CLARIFY") return; // review-only or no action
+          if (resolved.kind === "CLARIFY") {
+            hint(resolved.message);
+            return;
+          }
+          // A draft opens review only. Confirmation is a separate explicit turn
+          // on that same dialog. Never carry a command across a changed sheet.
+          const initialDialog = document.querySelector('[role="dialog"]');
           pendingNavTimerRef.current = setTimeout(() => {
             pendingNavTimerRef.current = null;
             if (sessionGenRef.current !== gen || mutedRef.current) return;
+            if (document.querySelector('[role="dialog"]') !== initialDialog) return;
             dispatchRef.current(resolved);
             onMinimizeForNavigation?.();
           }, 180);
@@ -506,7 +520,7 @@ export function VoiceGuideSheet({
             : "Live Voice Agents are not configured on this server yet. Use the direct tap shortcuts below."}
         </p>
       ) : (
-        <div style={{ display: "grid", gap: "12px", justifyItems: "center" }}>
+        <div data-saathi-guide="" style={{ display: "grid", gap: "12px", justifyItems: "center" }}>
           <ApnaVoiceAura volume={audioLevel} state={status} variant="full" />
 
           <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>

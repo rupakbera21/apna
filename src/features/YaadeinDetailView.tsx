@@ -331,6 +331,8 @@ export function YaadeinDetailView({
           type="button"
           className="apna-btn-primary"
           disabled={isGeneratingAudio || translating}
+          data-saathi-control="memory-play"
+          aria-pressed={isPlaying && isThisNarrationActive}
           onClick={() => void ensureTranslatedAndPlay()}
         >
           {isPlaying && isThisNarrationActive ? (
@@ -436,6 +438,7 @@ export function YaadeinDetailView({
               <button
                 type="button"
                 className="apna-btn-primary"
+                data-saathi-control="memory-calls"
                 disabled={!effectiveTargetName}
                 style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
                 onClick={() =>

@@ -27,6 +27,26 @@ function assert(cond, msg) {
   console.log(`PASS: ${msg}`);
 }
 
+function makeSilentWavBase64(seconds = 8, sampleRate = 8000) {
+  const numSamples = seconds * sampleRate;
+  const dataSize = numSamples * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write("RIFF", 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write("WAVE", 8);
+  buf.write("fmt ", 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(1, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * 2, 28);
+  buf.writeUInt16LE(2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write("data", 36);
+  buf.writeUInt32LE(dataSize, 40);
+  return buf.toString("base64");
+}
+
 async function run() {
   const browser = await chromium.launch({
     headless: true,
@@ -299,11 +319,11 @@ async function run() {
       window.__nextUtterance = "Remind me to call tomorrow at 7 pm";
     });
     await simPage.getByRole("button", { name: /Start voice/i }).click();
-    await simPage.getByText(/Remind me to call tomorrow at 7 pm/).waitFor({ state: "visible", timeout: 8000 });
-    await simPage.getByRole("button", { name: /Finish & review/i }).click();
-    await simPage.getByRole("button", { name: /Review reminder/i }).click();
+    await simPage.locator("[data-saathi-reminder]").waitFor({ timeout: 8000 });
     const confirmDisabled = await simPage.getByRole("button", { name: "Confirm reminder", exact: true }).isDisabled();
     assert(confirmDisabled, "10. Unnamed voice reminder disables Confirm until contact is chosen");
+    await simPage.getByRole("dialog").getByRole("button", {name:"Stop Saathi"}).click();
+    await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"));
     await simPage.getByRole("button", { name: "Close sheet" }).click();
 
     // 11. OPEN_CONVERSATION -> hands-free focus lands on Adhuri baat card (NOT Voice guide button)
@@ -571,6 +591,71 @@ async function run() {
     await simPage.waitForTimeout(450);
     assert(await simPage.locator('main[data-screen="dadi-home"]').count() === 1,
       "26. A stale prediction cannot override a newer destination");
+    // One session, only user transcripts. Check actual screen, media and draft state.
+    const before = requests.length;
+    await say("Mujhe vo purane kisse dekhne hain.", "yaadein");
+    await say("Athachado ghar chalo.", "dadi-home");
+    await say("Family mein chalo.", "family");
+    await say("Good calls.", "calls");
+    await say("Family mein chalo.", "family");
+    await say("Go to the call page.", "calls");
+    await say("Call up karo.");
+    await simPage.waitForTimeout(350);
+    assert(await simPage.locator('main[data-screen="calls"]').count() === 1 &&
+      await simPage.locator('[role="dialog"]').count() === 0 && requests.length === before,
+      "28. Natural destinations work offline. Ambiguous call never dials");
+    await say("Call Papa");
+    await simPage.getByRole("dialog").getByText(/No real number/i).waitFor({ timeout: 4000 });
+    await say("wapas jao");
+    await simPage.getByRole("dialog").waitFor({state:"hidden",timeout:4000});
+    await say("text bada karo","dadi-home");
+    await simPage.locator("main.apna-dadi-large").waitFor({timeout:4000});
+    await say("normal text");
+    await simPage.locator("main.apna-dadi-large").waitFor({state:"hidden",timeout:4000});
+    assert(true,"29. Preview dismissal and Dadi text size work by voice");
+    await say("Remind me to call tomorrow at 7 pm","calls");
+    const reminder = simPage.locator("[data-saathi-reminder]");
+    await reminder.waitFor({ timeout: 4000 });
+    await say("Papa");
+    await simPage.waitForFunction(() => document.querySelector('[data-saathi-control="contact"]')?.value === "papa", null, {timeout:4000});
+    await say("yes");
+    await simPage.waitForTimeout(400);
+    assert(await reminder.isVisible(), "30. Bare yes cannot save a reminder");
+    await say("confirm reminder");
+    await simPage.locator("[data-reminder-id]").first().waitFor({timeout:4000});
+    assert(await simPage.locator("[data-reminder-id]").count() === 1 && !(await reminder.count()),
+      "31. Explicit confirmation saves one demo reminder");
+    const clips = [];
+    await simPage.route("**/api/narrate", async r => {
+      clips.push(r.request().postDataJSON().text);
+      await r.fulfill({json:{ audioBase64:makeSilentWavBase64(20), mimeType:"audio/wav" }});
+    });
+    await say("Anjali ka message sunao");
+    const audioState = async paused => simPage.waitForFunction(expected => {
+      const el = document.querySelector("audio");
+      return el && el.paused === expected && el.currentTime > 0;
+    },paused,{timeout:5000});
+    await audioState(false);
+    await say("pause audio");
+    await audioState(true);
+    await say("resume");
+    await audioState(false);
+    await say("replay");
+    await simPage.waitForTimeout(360);
+    assert(clips.length === 1 && /ceramic pickle jar/i.test(clips[0]), "32. Named playback, pause and resume use the correct note");
+    await say("pause audio");
+    await audioState(true);
+    await say("Yaadein kholo", "yaadein");
+    await say("पहली याद खोलो", "yaadein-detail");
+    await say("ये कहानी सुनाओ");
+    await simPage.waitForFunction(() => document.querySelector('[data-saathi-control="memory-play"]')?.getAttribute("aria-pressed") === "true",null,{timeout:5000});
+    await audioState(false);
+    assert(clips.length === 2 && /आम का अचार/.test(clips[1]), "32b. Voice reads the currently open memory");
+    await say("pause");
+    await audioState(true);
+    await say("Take this to Calls","calls");
+    await say("ghar chalo","dadi-home");
+    assert(await simPage.evaluate(() => window.__wsCount) === sockets, "33. All commands used the same connected session");
     const previousGoodbyes = await simPage.evaluate(() => window.__farewells.length);
     await say("बंद करो");
     await simPage.locator(".apna-saathi-strip").waitFor({ state: "hidden", timeout: 4000 });

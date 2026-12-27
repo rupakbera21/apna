@@ -79,6 +79,7 @@ interface CallsAssistantViewProps {
   /** Opens the app-level persistent APNA Saathi voice sheet. */
   onOpenSaathi?: () => void;
   /** Optional voice proposal dispatched from the app-level persistent Saathi session. */
+  voiceControls?: React.ReactNode;
   incomingSaathiProposal?: { id: number; proposal: VoiceActionProposal } | null;
   onConsumeSaathiProposal?: (id: number) => void;
   onConfirmReminder: (reminder: CallReminder) => void;
@@ -136,6 +137,7 @@ export function CallsAssistantView({
   onBack,
   onGoHome,
   onOpenSaathi,
+  voiceControls,
   incomingSaathiProposal,
   onConsumeSaathiProposal,
   onConfirmReminder,
@@ -678,6 +680,8 @@ export function CallsAssistantView({
             <button
               type="button"
               className="apna-btn-secondary"
+              data-saathi-control="calls-play"
+              aria-pressed={isPlayingCallsAudio}
               disabled={!playableText || isGeneratingCallsAudio}
               onClick={() => {
                 if (isPlayingCallsAudio) {
@@ -870,6 +874,14 @@ export function CallsAssistantView({
             : "In this demo, reminders last until you refresh. Nothing is dialled or pushed automatically."}
         </p>
 
+        {voiceControls}
+        {voiceControls && proposalMode && !editingReminderId && (
+          <p className="apna-muted" data-saathi-reminder="" role="status">
+            {hindi
+              ? "नाम और समय जाँचें। ‘रिमाइंडर की पुष्टि करो’ या ‘वापस जाओ’ बोलें।"
+              : "Check the name and time. Say “Confirm reminder” or “Go back”."}
+          </p>
+        )}
         {proposalMode && !selectedDueIso && (
           <div className="apna-callout" style={{ fontSize: "13px" }}>
             {hindi
@@ -892,7 +904,7 @@ export function CallsAssistantView({
             type="button"
             className="apna-btn-secondary"
             style={{ minHeight: "42px", fontSize: "13px" }}
-            onClick={() => applyPreset(1, 19)}
+            data-saathi-control="tomorrow" onClick={() => applyPreset(1, 19)}
           >
             {hindi ? "कल शाम 7 बजे" : "Tomorrow · 7 pm"}
           </button>
@@ -946,7 +958,7 @@ export function CallsAssistantView({
             <select
               className="apna-textarea"
               style={{ minHeight: "44px", resize: "none", fontSize: "13.5px" }}
-              value={draftContactId ?? ""}
+              data-saathi-control="contact" value={draftContactId ?? ""}
               onChange={(e) => {
                 const v = e.target.value as ActorId;
                 setDraftContactId(v && v !== viewerId && v in SHARMA_MEMBERS ? v : null);
@@ -984,7 +996,7 @@ export function CallsAssistantView({
             new Date(selectedDueIso).getTime() <= Date.now() ||
             (proposalMode && !draftContactId)
           }
-          onClick={confirmSaveReminder}
+          data-saathi-control="confirm" onClick={confirmSaveReminder}
         >
           <Check size={17} />
           <span>{hindi ? "रिमाइंडर सहेजें" : "Confirm reminder"}</span>

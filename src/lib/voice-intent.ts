@@ -3,6 +3,10 @@ import { parseRelativeTimeInIst } from "./assistant-time";
 import { hasConditionalClause, hasNegationOrCancellation, hasTentativeLanguage } from "./assistant-selectors";
 
 export type VoiceActionKind =
+  | "PLAY_CURRENT" | "PAUSE_AUDIO" | "RESUME_AUDIO" | "REPLAY_AUDIO"
+  | "TEXT_LARGER" | "TEXT_NORMAL" | "CALL_PREVIEW" | "TAKE_TO_CALLS"
+  | "REPLY_DRAFT" | "RECORD_DRAFT" | "NEW_PHOTO" | "NEW_DOCUMENT" | "NEW_STORY"
+  | "CLOSE_PREVIEW" | "CONFIRM_REMINDER" | "CHOOSE_PERSON" | "REMINDER_TOMORROW"
   | "OPEN_FAMILY"
   | "OPEN_CONTACT"
   | "OPEN_MESSAGE"
@@ -115,6 +119,50 @@ export function resolveVoiceIntent(options: {
   // Samvaad can change script in consecutive turns. Match navigation locally
   // on user transcripts only. Never turn a name into an identity switch.
   const text = lower.replace(/[.,!?।]+/g, " ").trim().replace(/\s+/g, " ");
+  // Explicit control phrases. Never use the classifier to confirm or submit.
+  const simple = (kind: VoiceActionKind): VoiceActionProposal => ({ kind, message: raw });
+  const phrasing = text.replace(/^(?:please |zara |ज़रा |जरा |could you |can you )/, "").replace(/ (?:please|ज़रा|जरा)$/, "");
+  if (/^(?:confirm (?:the )?reminder|reminder confirm karo|रिमाइंडर (?:की पुष्टि करो|कन्फर्म करो|सहेजो))$/.test(phrasing)) return simple("CONFIRM_REMINDER");
+  if (/^(?:tomorrow (?:at )?7 ?pm|kal shaam (?:ko )?(?:7|saat) baje|कल शाम (?:को )?(?:७|7|सात) बजे)$/.test(phrasing)) return simple("REMINDER_TOMORROW");
+  if (/^(?:close(?: (?:the )?(?:preview|sheet|window))?|dismiss|preview band karo|इसे बंद करो|प्रीव्यू बंद करो)$/.test(phrasing)) return simple("CLOSE_PREVIEW");
+  if (/^(?:pause(?: (?:the )?(?:audio|radio|story|playback))?|stop (?:audio|playback|radio)|pause karo|audio roko|गाना रोको|ऑडियो रोको|रेडियो रोको|पॉज़ करो)$/.test(phrasing)) return simple("PAUSE_AUDIO");
+  if (/^(?:resume(?: playback| audio)?|resume karo|आगे सुनाओ|जारी रखो)$/.test(phrasing)) return simple("RESUME_AUDIO");
+  if (/^(?:replay(?: it)?|play (?:it )?again|phir se sunao|dobara (?:sunao|chalao)|फिर से (?:चलाओ|सुनाओ)|दोबारा सुनाओ)$/.test(phrasing)) return simple("REPLAY_AUDIO");
+  if (/^(?:play|listen|read (?:it|this)(?: aloud)?|play (?:this|it|the story|this story|the radio|radio|the question)|(?:yeh? |is )?(?:kahani |yaad |sawal |radio )?(?:sunao|chalao)|(?:ये |यह |इस )?(?:कहानी |याद |सवाल |रेडियो )?(?:सुनाओ|चलाओ)|खबरें सुनाओ)$/.test(phrasing)) return simple("PLAY_CURRENT");
+  if (/^(?:take (?:this |it )?to calls|ask (?:this )?next time|अगली बात में पूछें|अगली बार पूछना|sawal calls mein le jao)$/.test(phrasing)) return simple("TAKE_TO_CALLS");
+  if (/^(?:(?:make (?:the )?)?(?:text|letters|font|akshar) (?:bigger|larger|bada karo|bade karo)|increase (?:the )?(?:text|font) size|bigger text|बड़े अक्षर|(?:अक्षर|लिखाई|टेक्स्ट) (?:बड़े|बड़ी|बड़ा) करो)$/.test(phrasing)) return simple("TEXT_LARGER");
+  if (/^(?:normal text|smaller text|text (?:smaller|normal|chhota karo)|छोटे अक्षर|अक्षर छोटे करो)$/.test(phrasing)) return simple("TEXT_NORMAL");
+  if (/^(?:reply(?: to this)?|record (?:a )?reply|jawab dena hai|jawab do|जवाब देना है|जवाब रिकॉर्ड करो)$/.test(phrasing)) return simple("REPLY_DRAFT");
+  if (/^(?:record (?:a |an )?(?:new )?(?:message|update|voice note)|new voice note|naya message record karo|नया संदेश रिकॉर्ड करो)$/.test(phrasing)) return simple("RECORD_DRAFT");
+  if (/^(?:add (?:a )?photo|new photo|photo jodo|फोटो जोड़ो)$/.test(phrasing)) return simple("NEW_PHOTO");
+  if (/^(?:scan (?:a )?(?:document|recipe)|add (?:a )?document|virasat kholo|विरासत खोलो|रेसिपी स्कैन करो)$/.test(phrasing)) return simple("NEW_DOCUMENT");
+  if (/^(?:new memory|add (?:a )?memory|nayi yaad jodo|नई याद जोड़ो)$/.test(phrasing)) return simple("NEW_STORY");
+
+  // Spoken destinations often omit "open". Match a whole visit request,
+  // not a family name or a mention of a phone call inside a longer sentence.
+  if (/^(?:mujhe |मुझे )?(?:vo |woh |वो )?(?:purane kisse|पुराने किस्से) (?:dekhne hai[n]?|देखने हैं)$/.test(phrasing)) return simple("OPEN_MEMORIES");
+  const place = phrasing.replace(/^(?:go(?: to)? |take me to |show me |open |mujhe |मुझे )?(?:the |my |मेरी )?/, "")
+    .replace(/(?: (?:ke|ka|ki))?(?: (?:page|tab|screen|section|पेज|टैब|स्क्रीन))?(?: (?:mein|me|pe|par|में|पर|पे))?(?: (?:chalo|le chalo|jao|dikhao|kholo|jana hai|dekhne hain|देखने हैं|चलो|जाओ|खोलो|दिखाओ|ले चलो))?$/, "");
+  if (/^(?:family|family list|parivaar|parivar|फैमिली|फ़ैमिली|परिवार)$/.test(place)) return simple("OPEN_FAMILY");
+  if (/^(?:calls|कॉल्स|adhuri baat|adhoori baat|अधूरी बात)$/.test(place) ||
+      /^(?:good calls|go calls|(?:go to |open |show |take me to )?(?:the )?(?:call|कॉल) (?:page|tab|screen|पेज)(?: खोलो)?)$/.test(phrasing)) return simple("OPEN_CONVERSATION");
+  if (/^(?:yaadein|yadein|memories|यादें|यादों|(?:vo |woh |wo )?purane kisse|(?:वो )?पुराने किस्से)$/.test(place)) return simple("OPEN_MEMORIES");
+  if (/^(?:(?:family |परिवार का |फैमिली )?radio|(?:फैमिली |परिवार का )?रेडियो)$/.test(place)) return simple("OPEN_RADIO");
+  if (/^(?:call up karo|call karo|call|कॉल करो|फोन करो|फ़ोन करो)$/.test(phrasing)) {
+    return { kind: "CLARIFY", message: hi ? "किसका कॉल प्रीव्यू देखें? या ऊपर स्क्रॉल करें?" : "Whose call preview? Or did you mean scroll up?" };
+  }
+  const who = matchContacts(phrasing, viewerId);
+  if (who.length === 1) {
+    const target = phrasing.replace(/(?:anjali|dadi|rohan|papa|अंजल[िी]|दादी|रोहन|पापा)(?: ji| जी)?/u, "@");
+    if (/^(?:call @|(?:open )?call preview (?:for )?@|@ (?:ko |को )?(?:call karo|phone karo|कॉल करो|फ़?ोन करो))$/.test(target))
+      return { ...simple("CALL_PREVIEW"), contactId: who[0] };
+    if (/^(?:choose |select |चुनो )?@(?: को चुनो)?$/.test(target))
+      return { ...simple("CHOOSE_PERSON"), contactId: who[0] };
+    if (/^@ (?:ka |ki |का |की )?(?:message|sandesh|update|khabar|मैसेज|संदेश|ख़?बर) (?:sunao|chalao|सुनाओ|चलाओ)$/.test(target))
+      return { ...simple("PLAY_UPDATE"), contactId: who[0] };
+    if (/^(?:show me )?@ (?:ka|ki|का|की) (?:message|sandesh|update|khabar|मैसेज|संदेश|ख़?बर)(?: dikha do| dikhao| दिखाओ| दिखा दो)?$/.test(target))
+      return { ...simple("OPEN_MESSAGE"), contactId: who[0] };
+  }
   // Collapse repeated ASR fragments into a single action. Explicit home wins
   // over a preceding "back", regardless of script or comma placement.
   const back = /^(?:(?:go back|back|peeche|piche|[wv]a+pas|वापस|पीछे)(?: (?:karo|chalo|jao|jaao|करो|चलो|जाओ|जाइए|चलिए))? )+/;
@@ -136,8 +184,8 @@ export function resolveVoiceIntent(options: {
     /\b(who should i|call today|talk to today|what should i ask|open calls|adhu+ri baat|adho+ri baat|(?:aaj )?kis+e baat)\b/i.test(text) ||
     /(?:आज\s*)?किससे\s*बात|अधूरी\s*बात|किसको\s*फ़ोन|क्या\s*पूछूँ|कॉल्स\s*खोल/.test(text);
   const wantsReminder =
-    /\b(remind me|set a reminder|reminder to call|yaad dila\w*)\b/i.test(text) ||
-    /याद\s*दिला/.test(text);
+    /\b(remind me|set a reminder|reminder to call|reminder (?:lagao|laga do|set karo)|yaad dila\w*)\b/i.test(text) ||
+    /याद\s*दिला|रिमाइंडर (?:लगाओ|लगा दो|सेट करो)/.test(text);
   const wantsGoHome =
     /\b(go home|open home|ghar chalo|ghar jao|ghar kholo|home screen)\b/.test(text) ||
     /घर\s*(?:चलो|जाओ|खोलो|ले चलो)|होम\s*(?:स्क्रीन|खोलो|चलो)/.test(text);

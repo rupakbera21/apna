@@ -7,7 +7,9 @@ export const NAV_LABELS = [
   "GO_HOME", "GO_BACK", "OPEN_FAMILY", "OPEN_RADIO", "OPEN_MEMORIES",
   "OPEN_CONVERSATION", "OPEN_CONTACT", "OPEN_MESSAGE", "NEXT_TAB", "PREV_TAB",
   "SCROLL_UP", "SCROLL_DOWN", "SCROLL_TOP", "SCROLL_BOTTOM",
-  "FIRST_MEMORY", "SECOND_MEMORY", "THIRD_MEMORY", "END_SESSION", "CLARIFY",
+  "NEW_PHOTO", "NEW_DOCUMENT", "NEW_STORY", "RECORD_DRAFT", "REPLY_DRAFT",
+  "RESUME_AUDIO", "REPLAY_AUDIO", "PLAY_CURRENT", "PLAY_UPDATE", "TEXT_LARGER", "TEXT_NORMAL", "PAUSE_AUDIO",
+  "CALL_PREVIEW", "TAKE_TO_CALLS", "FIRST_MEMORY", "SECOND_MEMORY", "THIRD_MEMORY", "END_SESSION", "CLARIFY",
 ] as const;
 export type NavLabel = typeof NAV_LABELS[number];
 
@@ -34,6 +36,17 @@ export function asNavigation(
       return { kind: "OPEN_MEMORY", memoryIndex: ["FIRST_MEMORY", "SECOND_MEMORY", "THIRD_MEMORY"].indexOf(action), message };
     case "SCROLL_UP": case "SCROLL_DOWN": case "SCROLL_TOP": case "SCROLL_BOTTOM":
       return { kind: "SCROLL", scroll: action.slice(7).toLowerCase() as VoiceActionProposal["scroll"], message };
+    case "PLAY_UPDATE": case "PLAY_CURRENT": case "REPLAY_AUDIO": case "RESUME_AUDIO": {
+      if (!/\b(?:play|hear|listen|read|replay|resume|sunao|suna|sunna|chalao|bajao)\b|सुन|पढ़|बजा|चलाओ/iu.test(text)) return null;
+      const ids = matchContacts(text, viewer);
+      if (action === "PLAY_UPDATE") return ids.length === 1 ? { kind: action, contactId: ids[0], message } : null;
+      return ids.length ? null : { kind: action, message };
+    }
+    case "CALL_PREVIEW": {
+      const contactId = singleContact(text, viewer);
+      if (!contactId || !/call|phone|फ़?ोन|कॉल/i.test(text)) return null;
+      return { kind: action, contactId, message };
+    }
     case "OPEN_CONTACT": case "OPEN_MESSAGE": {
       const ids = matchContacts(text, viewer);
       const followUp = /^(?:the |their |her |his |unka |uska |उनका |उसका )?(?:profile|card|message|sandesh|sandes|मैसेज|संदेश|प्रोफ़ाइल|परिचय)(?: please| dikhao| दिखाओ)?[.!?।]*$/i.test(text.trim());

@@ -1,4 +1,5 @@
-/* ==========================================================================
+/* ===================================================================}
+
    APNA Design System — Warm Indian Household × Apple-Grade Craft
    Exact approved palette preserved without alteration.
    ========================================================================== */
@@ -147,7 +148,8 @@ a {
   }
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    App Shell
    ========================================================================== */
 
@@ -182,7 +184,8 @@ a {
   padding-bottom: calc(var(--space-8) + var(--safe-bottom));
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Header & Subpage Navigation
    ========================================================================== */
 
@@ -275,7 +278,8 @@ a {
   background: var(--surface-active);
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Typography
    ========================================================================== */
 
@@ -359,7 +363,8 @@ a {
   margin: 0;
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Avatars (3D Memoji-style with soft ring & shadow)
    ========================================================================== */
 
@@ -382,7 +387,8 @@ a {
   display: block;
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Family Radio Hero Card (Ghar centerpiece)
    ========================================================================== */
 
@@ -465,7 +471,8 @@ a {
   z-index: 1;
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Clean Apple-style Lists (Adhuri Baat & Ghar Se)
    ========================================================================== */
 
@@ -561,7 +568,8 @@ a {
   transform: translateX(2px);
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Bottom Navigation (Frosted ivory bar with signature mic)
    ========================================================================== */
 
@@ -637,7 +645,8 @@ a {
   transform: scale(0.93);
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Buttons
    ========================================================================== */
 
@@ -757,7 +766,8 @@ a {
   color: var(--primary);
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Record Screen (Apple Voice Memos-inspired)
    ========================================================================== */
 
@@ -831,7 +841,8 @@ a {
   animation: apnaShimmer 1.3s ease-in-out infinite;
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Review Screen & Callouts
    ========================================================================== */
 
@@ -888,7 +899,8 @@ a {
   line-height: 1.48;
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    Radio Player Screen (Apple Podcasts-inspired)
    ========================================================================== */
 
@@ -1071,7 +1083,8 @@ a {
   }
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    V2 Motion & Interaction Design System
    60fps transform/opacity choreography with prefers-reduced-motion support.
    ========================================================================== */
@@ -1599,7 +1612,8 @@ a {
   }
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    V3 Premium Interaction Enhancements
    Mini-player, seekable scrubber, iOS bottom sheet, hero subtitle, sr-only.
    ========================================================================== */
@@ -1808,6 +1822,68 @@ a {
   }
 }
 
+/* Semantic APNA Saathi theme aliases (re-evaluate at active scope so overrides on main/.apna-shell propagate) */
+:root,
+main,
+.apna-shell,
+.apna-sheet-backdrop,
+.apna-saathi-strip {
+  --saathi-surface: var(--paper);
+  --saathi-aura: var(--primary);
+  --saathi-glow: var(--sunlight);
+  --saathi-ink: var(--ink);
+  --saathi-stop: var(--record);
+}
+
+.apna-saathi-aura {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.apna-saathi-strip {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(74px + var(--safe-bottom));
+  z-index: 32;
+  width: min(calc(100% - 24px), 436px);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: 999px;
+  background: var(--paper-elevated);
+  border: 1px solid var(--rule-strong);
+  box-shadow: 0 8px 26px rgba(32, 60, 50, 0.14);
+  color: var(--saathi-ink);
+}
+
+.apna-saathi-strip[data-saathi-status="ended"] .apna-saathi-strip-label {
+  white-space: normal;
+  text-align: start;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+.apna-saathi-strip-label {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (forced-colors: active) {
+  .apna-saathi-strip {
+    border: 2px solid CanvasText;
+  }
+}
+
 .apna-sheet-backdrop {
   position: fixed;
   inset: 0;
@@ -1905,7 +1981,8 @@ a {
   }
 }
 
-/* ==========================================================================
+/* ===================================================================}
+
    V4 Final Interaction & Accessibility Polish — Design Freeze
    Live listen button, ambient radio glow, pull-to-refresh, Dadi A/A+,
    swipe-to-dismiss handle, voice source & language pill.
@@ -2233,4 +2310,29 @@ a {
     padding: 0 14px;
     gap: 10px;
   }
+}
+
+/* Leave the last row reachable above Saathi and the device safe area. */
+.apna-shell:has(.apna-saathi-strip) > .apna-content {
+  padding-bottom: calc(170px + var(--safe-bottom));
+}
+
+.apna-home-saathi {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  min-height: 48px;
+  width: 100%;
+  color: var(--primary);
+  border: 1px solid color-mix(in srgb, var(--primary) 22%, transparent);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--primary) 6%, var(--paper));
+  font-weight: 700;
+  flex-wrap: wrap;
+}
+.apna-home-saathi small {
+  margin-inline-start: auto;
+  color: var(--ink);
+  font-weight: 500;
 }

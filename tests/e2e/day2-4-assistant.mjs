@@ -340,6 +340,8 @@ async function run() {
     // 8. Honest Voice guide tap-fallback
     await page.getByRole("button", { name: /Voice guide/i }).click();
     await page.getByText(/not configured on this server yet/i).waitFor({ state: "visible" });
+    const promptButton = page.getByRole("button", { name: "Play current prompt" });
+    assert(await promptButton.isDisabled(), "7f. Voice guide respects the suppressed Calls source");
     await page.getByRole("button", { name: /Open Yaadein/i }).click();
     assert(true, "8. Honest Voice guide tap-fallback sheet worked");
 
@@ -348,6 +350,17 @@ async function run() {
 
     // 10. Scoped reminder focus from Ghar -> Dadi card -> leave via Ghar -> regular Calls tab shows Papa
     await page.getByRole("button", { name: "Ghar" }).click();
+    await page.getByRole("button", { name: "Calls" }).click();
+    await page.getByText(/kept quiet for privacy/i).first().waitFor();
+    assert(await page.getByRole("button", { name: /^Listen$/i }).isDisabled(), "7g. Suppression survives tab changes");
+    // Use a fresh eligible source for reminder focus, never the suppressed one.
+    await page.getByRole("button", { name: "Record a voice note" }).click();
+    await page.getByRole("button", { name: /Or type your note/i }).click();
+    await page.locator("textarea").fill("Dadi, let's talk about the mango tree.");
+    await page.getByRole("button", { name: /Review update/i }).click();
+    await page.locator("select").selectOption("dadi");
+    await page.getByRole("button", { name: /Send only/i }).click();
+    await page.getByRole("button", { name: /Back|Ghar/i }).first().click();
     await page.getByRole("button", { name: "Calls" }).click();
     await page.getByRole("button", { name: /Remind me/i }).click();
     await page.getByRole("button", { name: /Tomorrow · 7 pm/i }).click();

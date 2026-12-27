@@ -94,7 +94,7 @@ export async function sarvamFetch(
       const res = await fetch(`${SARVAM_BASE_URL}${path}`, {
         ...init,
         headers,
-        signal: controller.signal,
+        signal: init.signal ? AbortSignal.any([controller.signal, init.signal]) : controller.signal,
         cache: "no-store",
       });
 

@@ -12,6 +12,10 @@ import {
   hasImpliedConfirmedArrival,
   isQuestionAddressingWrongMember,
 } from "@/lib/call-starter";
+import {
+  detectScriptFamilyHint,
+  getLanguageMeta,
+} from "@/lib/languages";
 import { SARVAM_MODELS, SarvamApiError, sarvamFetch } from "./client";
 import {
   detectScriptLocale,
@@ -191,10 +195,16 @@ export async function prepareNotesWithMayura(
   let translatedCount = 0;
 
   for (const note of request.notes) {
-    // Resolve ambiguous/unmatched text locale conservatively using script detection
+    // Respect confirmed metadata and compatible script families (e.g. Marathi
+    // shares Devanagari with Hindi — NEVER coerce an explicitly Marathi note
+    // targeted to Marathi into hi-IN -> mr-IN!).
+    const hint = detectScriptFamilyHint(note.transcript);
+    const declaredMeta = getLanguageMeta(note.locale);
     const detected = detectScriptLocale(note.transcript);
+    const scriptMatchesDeclared = hint === "unknown" || hint === declaredMeta.scriptFamily;
     const effectiveSourceLocale: SupportedLocale =
       note.locale === request.targetLanguage &&
+      !scriptMatchesDeclared &&
       detected !== "unknown" &&
       detected !== request.targetLanguage
         ? detected
@@ -274,10 +284,13 @@ export async function generateEditionWithSarvam105B(
       ? [SARVAM_MODELS.translate, SARVAM_MODELS.llm]
       : [SARVAM_MODELS.llm];
 
+  const targetMeta = getLanguageMeta(request.targetLanguage);
   const languageLabel =
     request.targetLanguage === "hi-IN"
       ? "natural Devanagari Hindi ONLY (hi-IN; allow necessary proper nouns, acronyms, and numbers, never fused Hinglish words like 'रohan')"
-      : "strictly English in Latin script ONLY (en-IN; zero Devanagari characters in any field)";
+      : request.targetLanguage === "en-IN"
+        ? "strictly English in Latin script ONLY (en-IN; zero Indic characters in any field)"
+        : `natural spoken ${targetMeta.englishName} (${targetMeta.nativeName}) in ${targetMeta.scriptFamily} script ONLY (${targetMeta.code}; allow necessary proper nouns, acronyms, and numbers, never fused mixed-script words)`;
 
   const quotedNotes = JSON.stringify(Array.from(aliases, ([id, note], index) => ({
     id, sourceAuthor: note.authorName, speaker: note.authorName,

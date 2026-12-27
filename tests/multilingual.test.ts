@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ALL_LOCALES,
   INDIAN_LOCALES,
@@ -23,6 +23,15 @@ import {
   translateWithMayura,
   validateFieldScript,
 } from "@/lib/server/sarvam/translate";
+import {
+  generateEditionWithSarvam105B,
+  prepareNotesWithMayura,
+} from "@/lib/server/sarvam/edition";
+import {
+  CreateFamilyInputSchema,
+  JoinFamilyInputSchema,
+  PrivateStorageLocaleSchema,
+} from "@/lib/family-contracts";
 
 describe("Day 3.1 language registry", () => {
   it("contains 10 Indian languages plus Indian English companion in canonical order", () => {
@@ -133,5 +142,147 @@ describe("Day 3.1 script hints, translation bypass & Bulbul allowlist", () => {
         expect(voice.usedFallbackProfile).toBe(true);
       }
     }
+  });
+});
+
+describe("Day 3.1A real server path & privacy contract", () => {
+  const prevKey = process.env.SARVAM_API_KEY;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    if (prevKey === undefined) delete process.env.SARVAM_API_KEY;
+    else process.env.SARVAM_API_KEY = prevKey;
+  });
+
+  it("uses natural Bengali grammar বাংলায় শুনুন", () => {
+    expect(interpolate(UI_CATALOGS["bn-IN"].home.listenIn, { lang: "বাংলা" })).toBe("বাংলায় শুনুন");
+  });
+
+  it("routes all 121 ordered (source, target) pairs cleanly through prepareNotesWithMayura", async () => {
+    process.env.SARVAM_API_KEY = "test-mock-key";
+    const calls: Array<{ src: string; tgt: string }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        source_language_code: string;
+        target_language_code: string;
+      };
+      calls.push({
+        src: body.source_language_code,
+        tgt: body.target_language_code,
+      });
+      return new Response(
+        JSON.stringify({ translated_text: "mock-translated", request_id: "r1" }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    let skippedCount = 0;
+    let translatedCalls = 0;
+
+    for (const src of ALL_LOCALES) {
+      for (const tgt of ALL_LOCALES) {
+        const res = await prepareNotesWithMayura({
+          familyId: "sharma-sandbox",
+          targetLanguage: tgt,
+          notes: [
+            {
+              id: `n-${src}-${tgt}`,
+              authorId: "anjali",
+              authorName: "Anjali",
+              locale: src,
+              transcript: LANGUAGE_REGISTRY[src].sampleNote,
+              createdAt: "2026-12-27T00:00:00.000Z",
+            },
+          ],
+        });
+        if (src === tgt) {
+          expect(res.translatedCount, `${src}->${tgt}`).toBe(0);
+          expect(res.preparedNotes[0].wasTranslated).toBe(false);
+          skippedCount += 1;
+        } else {
+          expect(res.translatedCount, `${src}->${tgt}`).toBe(1);
+          expect(res.preparedNotes[0].wasTranslated).toBe(true);
+          translatedCalls += 1;
+          const last = calls[calls.length - 1];
+          expect(last.src).toBe(toSarvamTranslateLocale(src));
+          expect(last.tgt).toBe(toSarvamTranslateLocale(tgt));
+        }
+      }
+    }
+
+    expect(skippedCount).toBe(11);
+    expect(translatedCalls).toBe(110);
+    expect(calls).toHaveLength(110);
+  });
+
+  it("instructs Sarvam 105B with the exact target language & script (not English) for non-EN targets", async () => {
+    process.env.SARVAM_API_KEY = "test-mock-key";
+    let capturedSystem = "";
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as {
+        messages: Array<{ role: string; content: string }>;
+      };
+      capturedSystem = body.messages[0]?.content ?? "";
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  headline: "অঞ্জলি পুরোনো বয়াম পেয়েছেন।",
+                  spokenScript: "অঞ্জলি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছেন।",
+                  speaker: "Anjali",
+                  certainty: "confirmed",
+                  deliveryTone: "everyday",
+                  sourceIds: ["s1"],
+                  languageCode: "bn-IN",
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const out = await generateEditionWithSarvam105B({
+      familyId: "sharma-sandbox",
+      targetLanguage: "bn-IN",
+      notes: [
+        {
+          id: "n-bn",
+          authorId: "anjali",
+          authorName: "Anjali",
+          locale: "bn-IN",
+          transcript: "আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।",
+          createdAt: "2026-12-27T00:00:00.000Z",
+        },
+      ],
+    });
+    expect(capturedSystem).toContain("Bengali (বাংলা)");
+    expect(capturedSystem).toContain("Bengali script ONLY (bn-IN");
+    expect(out.summary.languageCode).toBe("bn-IN");
+    expect(out.translatedCount).toBe(0);
+  });
+
+  it("rejects unsupported locales on private family write schemas", () => {
+    expect(PrivateStorageLocaleSchema.safeParse("en-IN").success).toBe(true);
+    expect(PrivateStorageLocaleSchema.safeParse("hi-IN").success).toBe(true);
+    expect(PrivateStorageLocaleSchema.safeParse("bn-IN").success).toBe(false);
+    expect(PrivateStorageLocaleSchema.safeParse("or-IN").success).toBe(false);
+    expect(
+      CreateFamilyInputSchema.safeParse({
+        familyName: "Test Home",
+        displayName: "Rohan",
+        preferredLocale: "bn-IN",
+      }).success
+    ).toBe(false);
+    expect(
+      JoinFamilyInputSchema.safeParse({
+        token: "1234567890123456",
+        displayName: "Dadi",
+        preferredLocale: "ta-IN",
+      }).success
+    ).toBe(false);
   });
 });

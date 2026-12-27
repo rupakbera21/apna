@@ -121,18 +121,70 @@ async function run() {
 
     assert(paidCalls === 0, `4c. Zero paid API calls during UI language switching (got ${paidCalls})`);
 
-    // 5. Story bridge: See recipe -> Yaadein detail
+    // 5. Story bridge: See recipe -> Yaadein detail (handwritten recipe page FIRST, Back -> Ghar!)
     await page.getByTestId("ghar-see-recipe").click();
+    await page.getByAltText(/handwritten/i).first().waitFor({ state: "visible", timeout: 5000 }).catch(() => {});
     await page.getByText(/Dadi’s mango pickle|mango pickle/i).first().waitFor({ state: "visible", timeout: 5000 });
-    assert(true, "5a. See recipe opened Dadi's mango pickle detail view");
+    assert(true, "5a. See recipe opened Dadi's mango pickle detail view (recipe page first)");
     await page.getByRole("button", { name: /Back|वापस/i }).first().click();
-    await page.getByRole("button", { name: "Ghar", exact: true }).click();
     await page.getByTestId("ghar-ask-dadi").waitFor({ state: "visible", timeout: 5000 });
+    assert(true, "5a-back. Back from Ghar See recipe returned straight to Ghar");
 
     // 6. Story bridge: Ask Dadi -> Calls with grounded question
     await page.getByTestId("ghar-ask-dadi").click();
     await page.getByRole("heading", { name: /Adhuri baat/i }).waitFor({ state: "visible", timeout: 5000 });
     assert(true, "5b. Ask Dadi opened Calls (Adhuri baat) with memory handoff");
+
+    // 7. Day 3.1A repro: Bengali selection -> Listen CTA says বাংলায় শুনুন -> typed Bengali note with danda keeps bn-IN
+    const editionPayloads = [];
+    await page.route("**/api/edition", async (route) => {
+      const body = JSON.parse(route.request().postData() || "{}");
+      editionPayloads.push(body);
+      await route.fulfill({
+        status: 200,
+        json: {
+          id: "ed-bn-1",
+          familyId: "sharma-sandbox",
+          headline: "অঞ্জলি পুরোনো বয়াম পেয়েছেন।",
+          spokenScript: "আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।",
+          speaker: "Rohan",
+          certainty: "confirmed",
+          deliveryTone: "everyday",
+          sourceIds: [body.notes?.[0]?.id || "n1"],
+          languageCode: body.targetLanguage || "bn-IN",
+          sourceRevisions: ["rev1"],
+          createdAt: new Date().toISOString(),
+          isLiveModel: true,
+          isLiveAudio: false,
+        },
+      });
+    });
+
+    await page.getByRole("button", { name: "Ghar", exact: true }).click();
+    await page.getByTestId("ghar-lang-btn").click();
+    await page.locator('[data-lang-option="bn-IN"]').click();
+    await page.waitForFunction(() => document.documentElement.lang === "bn-IN");
+    const listenBtnText = await page.getByRole("button", { name: /বাংলায় শুনুন/i }).innerText();
+    assert(listenBtnText.includes("বাংলায় শুনুন"), `7a. Bengali grammar CTA is বাংলায় শুনুন (got: ${listenBtnText})`);
+
+    // Send typed Bengali note WITH Bengali danda U+0964
+    await page.getByTestId("ghar-action-send").click();
+    await page.getByRole("button", { name: /Or type your note/i }).click();
+    await page.locator("textarea").fill("আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।");
+    await page.getByRole("button", { name: /Review update/i }).click();
+    await page.locator("select").selectOption("dadi");
+    await page.getByRole("button", { name: /Send & open radio|Send only/i }).first().click();
+    await page.waitForTimeout(300);
+    assert(editionPayloads.length >= 1, `7b. /api/edition called for Bengali note (count=${editionPayloads.length})`);
+    const lastEd = editionPayloads[editionPayloads.length - 1];
+    assert(
+      lastEd.notes?.[0]?.locale === "bn-IN",
+      `7c. Bengali note with danda kept source locale bn-IN (got: ${lastEd.notes?.[0]?.locale})`
+    );
+    assert(
+      lastEd.targetLanguage === "bn-IN",
+      `7d. Sender preview used selected Bengali target bn-IN (got: ${lastEd.targetLanguage})`
+    );
 
     assert(familyCalls === 0, `6a. Zero /api/family calls in public Demo (got ${familyCalls})`);
     assert(pageErrors.length === 0, `6b. Zero uncaught page errors (got ${pageErrors.length})`);

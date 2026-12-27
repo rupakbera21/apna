@@ -38,6 +38,8 @@ interface YaadeinDetailViewProps {
   onTakeToCalls?: (personName: string, question: string, contactId?: string) => void;
   /** Non-self demo contact options for personal call prompts when memory has no recipient. */
   contactOptions?: Array<{ id: string; name: string; hindiName: string }>;
+  /** Open the secondary handwritten recipe page first (e.g. Ghar "See recipe"). */
+  initialShowSecondaryPage?: boolean;
   onRemoveMemory: (memoryId: string) => void;
 }
 
@@ -59,10 +61,13 @@ export function YaadeinDetailView({
   onOpenCallPreview,
   onTakeToCalls,
   contactOptions,
+  initialShowSecondaryPage = false,
   onRemoveMemory,
 }: YaadeinDetailViewProps) {
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
-  const [showSecondaryPage, setShowSecondaryPage] = useState(false);
+  const [showSecondaryPage, setShowSecondaryPage] = useState(
+    Boolean(initialShowSecondaryPage && memory.secondaryImageUrl)
+  );
   const [removeOpen, setRemoveOpen] = useState(false);
 
   const [translatedText, setTranslatedText] = useState<string | null>(null);

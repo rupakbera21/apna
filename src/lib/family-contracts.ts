@@ -1,5 +1,13 @@
 import { z } from "zod";
-import { ActorIdSchema, SupportedLocaleSchema } from "./contracts";
+import { ActorIdSchema } from "./contracts";
+import { PRIVATE_STORAGE_LOCALES } from "./languages";
+
+/**
+ * Private Supabase storage currently enforces English and Hindi only.
+ * Validate strictly before any database call.
+ */
+export const PrivateStorageLocaleSchema = z.enum(PRIVATE_STORAGE_LOCALES);
+export type PrivateStorageLocale = z.infer<typeof PrivateStorageLocaleSchema>;
 
 /**
  * Private family mode stays OFF by default until the Supabase migration,
@@ -20,7 +28,7 @@ export const FamilyMemberRecordSchema = z.object({
   status: z.enum(["active", "removed"]),
   displayName: z.string().min(1).max(60),
   relationship: z.string().min(1).max(40),
-  preferredLocale: SupportedLocaleSchema,
+  preferredLocale: PrivateStorageLocaleSchema,
   simpleView: z.boolean(),
   avatarKey: ActorIdSchema,
   joinedAt: z.string(),
@@ -39,7 +47,7 @@ export const CreateFamilyInputSchema = z.object({
   familyName: z.string().trim().min(1).max(80),
   displayName: z.string().trim().min(1).max(60),
   relationship: z.string().trim().min(1).max(40).default("Owner"),
-  preferredLocale: SupportedLocaleSchema.default("en-IN"),
+  preferredLocale: PrivateStorageLocaleSchema.default("en-IN"),
   simpleView: z.boolean().default(false),
   avatarKey: ActorIdSchema.default("rohan"),
 });
@@ -56,7 +64,7 @@ export const JoinFamilyInputSchema = z.object({
   token: z.string().trim().min(16).max(128),
   displayName: z.string().trim().min(1).max(60),
   relationship: z.string().trim().min(1).max(40).default("Family"),
-  preferredLocale: SupportedLocaleSchema.default("hi-IN"),
+  preferredLocale: PrivateStorageLocaleSchema.default("hi-IN"),
   simpleView: z.boolean().default(false),
   avatarKey: ActorIdSchema.default("dadi"),
 });
@@ -71,7 +79,7 @@ export const PrivateVoiceNoteSchema = z.object({
   originalTranscript: z.string().max(2000).nullable().optional(),
   edited: z.boolean(),
   refined: z.boolean(),
-  sourceLocale: SupportedLocaleSchema,
+  sourceLocale: PrivateStorageLocaleSchema,
   sourceType: z.enum(["live-mic", "typed"]),
   durationSec: z.number().min(0).max(35),
   audioObjectPath: z.string().nullable().optional(),
@@ -90,7 +98,7 @@ export const SharePrivateNoteMetaSchema = z.object({
   originalTranscript: z.string().max(2000).optional(),
   edited: z.boolean().default(false),
   refined: z.boolean().default(false),
-  sourceLocale: SupportedLocaleSchema,
+  sourceLocale: PrivateStorageLocaleSchema,
   sourceType: z.enum(["live-mic", "typed"]),
   durationSec: z.number().min(0).max(35).default(0),
   parentNoteId: z.string().uuid().optional(),

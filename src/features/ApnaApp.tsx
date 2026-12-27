@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import {
   Bell,
   ChevronRight,
@@ -60,7 +61,7 @@ import { RecordView, type DraftCapture } from "./RecordView";
 import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
 import { LanguageSheet } from "./LanguageSheet";
-import { getLanguageMeta } from "@/lib/languages";
+import { detectScriptFamilyHint, getLanguageMeta } from "@/lib/languages";
 import { getUiCatalog, interpolate } from "@/lib/i18n/messages";
 import {
   clearLanguagePrefs,
@@ -94,6 +95,31 @@ type ActiveScreen =
   | "dadi-home";
 
 type TransitionMode = "stagger" | "forward" | "back" | "tab";
+
+function resolveNoteSourceLocale(
+  text: string,
+  fallbackLocale: SupportedLocale
+): SupportedLocale {
+  const hint = detectScriptFamilyHint(text);
+  if (hint === "unknown") return fallbackLocale;
+  const fallbackMeta = getLanguageMeta(fallbackLocale);
+  // Preserve explicit metadata whenever the script family matches (e.g. Marathi
+  // shares Devanagari with Hindi; Bengali danda U+0964 is excluded by detectScriptFamilyHint).
+  if (hint === fallbackMeta.scriptFamily) return fallbackLocale;
+  switch (hint) {
+    case "Devanagari": return "hi-IN";
+    case "Bengali": return "bn-IN";
+    case "Tamil": return "ta-IN";
+    case "Telugu": return "te-IN";
+    case "Kannada": return "kn-IN";
+    case "Malayalam": return "ml-IN";
+    case "Gujarati": return "gu-IN";
+    case "Gurmukhi": return "pa-IN";
+    case "Odia": return "or-IN";
+    case "Latin": return "en-IN";
+    default: return fallbackLocale;
+  }
+}
 
 export function ApnaApp() {
   const [showSplash, setShowSplash] = useState(true);
@@ -142,6 +168,7 @@ export function ApnaApp() {
   const [yaadeinPreset, setYaadeinPreset] = useState<
     { imageUrl: string; title?: string; locale?: SupportedLocale } | undefined
   >(undefined);
+  const [yaadeinDetailFromGhar, setYaadeinDetailFromGhar] = useState(false);
   const [reminders, setReminders] = useState<CallReminder[]>([]);
   const [callsHandoff, setCallsHandoff] = useState<ActiveCallsHandoff | null>(null);
   const [focusedReminderId, setFocusedReminderId] = useState<string | null>(null);
@@ -851,6 +878,7 @@ export function ApnaApp() {
       }
       setDemoDisplayLocale(next);
       setDemoListeningLocale(next);
+      clearPlayer();
       saveLanguagePrefs(SANDBOX_FAMILY_ID, activeActor, {
         version: 1,
         displayLocale: next,
@@ -1023,12 +1051,10 @@ export function ApnaApp() {
     setToastMsg("Sending…");
     const scopeEpoch = sessionScopeEpochRef.current;
     try {
-      const resolvedLocale: SupportedLocale =
-        /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
-          ? "hi-IN"
-          : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
-            ? "en-IN"
-            : draft.languageCode;
+      const resolvedLocale: SupportedLocale = resolveNoteSourceLocale(
+        editedTranscript,
+        draft.languageCode
+      );
 
       const res = await privateFamily.sendPrivateNote({
         recipientId: targetMember.user_id,
@@ -1089,12 +1115,10 @@ export function ApnaApp() {
     if (!draft || sending.current || retryRef.current || activeActor === recipientId) return;
     sending.current = true;
     const reqId = crypto.randomUUID();
-    const resolvedLocale: SupportedLocale =
-      /[\u0900-\u097F]/.test(editedTranscript) && !/[a-z]/i.test(editedTranscript)
-        ? "hi-IN"
-        : !/[\u0900-\u097F]/.test(editedTranscript) && /[a-z]/i.test(editedTranscript)
-          ? "en-IN"
-          : draft.languageCode;
+    const resolvedLocale: SupportedLocale = resolveNoteSourceLocale(
+      editedTranscript,
+      draft.languageCode
+    );
 
     const nowIso = new Date().toISOString();
     const newNote: FamilyNote = {
@@ -1170,7 +1194,7 @@ export function ApnaApp() {
         : saveToYaadein ? "Sent and saved to Yaadein" : "Added to this demo tab"
     );
     navigateTo("radio", "forward");
-    void showEdition(newNote, currentMember.locale);
+    void showEdition(newNote, activeListeningLocale);
   };
 
   const inbox = visibleNotes(notes, activeActor);
@@ -1357,7 +1381,7 @@ export function ApnaApp() {
 
   const openNote = (note: FamilyNote) => {
     navigateTo("radio", "forward");
-    void showEdition(note, isPrivateMode ? activeDisplayLocale : currentMember.locale);
+    void showEdition(note, activeListeningLocale);
   };
 
   const openPrivateNote = (privNote: PrivateNoteRow) => {
@@ -1575,9 +1599,6 @@ export function ApnaApp() {
 
   const renderGhar = () => {
     const recentNotes = inbox.filter(n => n.id !== latestNote?.id).slice(0, 2);
-    const activeDurationLabel = latestNote?.durationSec
-      ? `0:${String(latestNote.durationSec).padStart(2, "0")}`
-      : "Text";
 
     const homeAnimClass = hasPlayedHomeEntranceRef.current
       ? getTransitionClass("apna-trans-tab")
@@ -1773,9 +1794,12 @@ export function ApnaApp() {
           if (!featuredPickle) return null;
           return (
             <section className="apna-story-bridge" aria-label={uiCatalog.home.pickleTitle} data-testid="ghar-story-bridge">
-              <img
+              <Image
                 src={featuredPickle.imageUrl ?? "/samples/mango-pickle-jar.jpg"}
                 alt={uiCatalog.home.pickleTitle}
+                width={76}
+                height={76}
+                unoptimized
                 className="apna-story-thumb"
               />
               <div className="apna-story-body">
@@ -1788,6 +1812,7 @@ export function ApnaApp() {
                     data-testid="ghar-see-recipe"
                     onClick={() => {
                       setSelectedMemoryId(featuredPickle.id);
+                      setYaadeinDetailFromGhar(true);
                       navigateTo("yaadein-detail", "forward");
                     }}
                   >
@@ -2493,7 +2518,11 @@ export function ApnaApp() {
           {screen === "record" && (
             <RecordView
               replyTo={replyToMember}
-              member={activeAvatarMember}
+              member={
+                isPrivateMode
+                  ? activeAvatarMember
+                  : { ...activeAvatarMember, locale: activeListeningLocale }
+              }
               onBack={() =>
                 navigateTo(!isPrivateMode && activeActor === "dadi" ? "dadi-home" : "ghar", "back")
               }
@@ -2653,9 +2682,11 @@ export function ApnaApp() {
           )}
           {screen === "yaadein-detail" && selectedMemory && (
             <YaadeinDetailView
+              key={`${selectedMemory.id}:${yaadeinDetailFromGhar ? "recipe" : "photo"}`}
               memory={selectedMemory}
               viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
               locale={activeDisplayLocale}
+              initialShowSecondaryPage={yaadeinDetailFromGhar}
               isPlaying={isPlaying}
               isCompleted={isCompleted}
               isGeneratingAudio={isGeneratingAudio}
@@ -2664,7 +2695,9 @@ export function ApnaApp() {
               activeSource={activeAudioSource}
               onBack={() => {
                 clearPlayer();
-                navigateTo("yaadein", "back");
+                const backTarget: ActiveScreen = yaadeinDetailFromGhar ? "ghar" : "yaadein";
+                setYaadeinDetailFromGhar(false);
+                navigateTo(backTarget, "back");
               }}
               onPlayNarration={(text, lang, assetKey) => {
                 void requestNarration({

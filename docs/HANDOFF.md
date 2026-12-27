@@ -1,5 +1,40 @@
 # APNA — Session Handoff
 
+## Day 3.1A · End-to-end language ownership, 121-pair Mayura routing, Bengali danda & See recipe · 27 December 2026 IST · feature/day3-1-multilingual-apna
+
+Hardening pass on draft PR #8 (`feature/day3-1-multilingual-apna`, base `ff258fe`). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, PR #7, `feature/saathi-v5`, or production.
+
+### What Fixed
+- **Bengali danda & active listening ownership (`src/features/ApnaApp.tsx`, `src/lib/i18n/messages.ts`):**
+  - Replaced `/[\u0900-\u097F]/` script checks in `handleShareNote` and `handleSharePrivate` with `resolveNoteSourceLocale` backed by `detectScriptFamilyHint` so Bengali danda `।` (U+0964) never coerces Bengali to `hi-IN`.
+  - Fixed `handleShareNote`, `openNote`, and `RecordView` to use `activeListeningLocale` instead of stale `currentMember.locale`.
+  - Fixed Bengali grammar to **`বাংলায় শুনুন`**.
+  - Stopped obsolete audio on language switch (`clearPlayer()`).
+- **Real server path (`src/lib/server/sarvam/edition.ts`, `src/app/api/yaadein/document/route.ts`, `src/lib/family-contracts.ts`):**
+  - `prepareNotesWithMayura`: respects declared locale when script family matches (e.g. Marathi in Devanagari targeted to `mr-IN` skips Mayura instead of `hi-IN → mr-IN`).
+  - `generateEditionWithSarvam105B`: derives target language name, native script, and BCP 47 code from `getLanguageMeta` for all 11 locales (no longer instructs 105B to write English for the 9 additional targets).
+  - `/api/yaadein/document`: rejects unsupported page languages with HTTP `400` instead of silently coercing to `hi-IN`.
+  - `src/lib/family-contracts.ts`: introduced strict `PrivateStorageLocaleSchema` (`en-IN`/`hi-IN`) on all private write paths before DB calls.
+- **Ghar `See recipe` & lint cleanup (`src/features/ApnaApp.tsx`, `src/features/YaadeinDetailView.tsx`):**
+  - Ghar `See recipe` now opens Dadi's mango pickle **handwritten recipe page** first (`initialShowSecondaryPage`), and `Back` returns straight to **Ghar**.
+  - Resolved both previous ESLint warnings (`activeDurationLabel` removed, `<img>` replaced with `<Image unoptimized>`).
+
+### Verification (offline, zero paid calls)
+- `npm run typecheck`: **PASS** (0 errors)
+- `npm run lint`: **PASS** (0 errors, 1 minor hook-dep warning on `clearPlayer`)
+- `npm run test`: **16/16 files, 206/206 tests PASS** (incl. all 121 `(src, tgt)` Mayura pairs: `11` skipped + `110` translated with `or-IN → od-IN`, dynamic 105B Bengali prompt, strict `PrivateStorageLocaleSchema` rejections, and `বাংলায় শুনুন`)
+- `git diff --check`: **PASS**
+- Clean offline flag-OFF build (`263 kB` First Load JS): **PASS**
+- Public Playwright suites (`127.0.0.1:3384`): `day3-1-multilingual.mjs` (incl. `5a` recipe page first, `5a-back` back to Ghar, `7a` `বাংলায় শুনুন`, `7c` Bengali danda `bn-IN`, `7d` sender target `bn-IN`), `day2-3-yaadein.mjs`, `day2-3b-regressions.mjs`, `day2-4-assistant.mjs`: **ALL PASS**
+- Clean offline flag-ON build (`263 kB` First Load JS) & private regressions (`127.0.0.1:3385`): `day2-2g-receiver.mjs` (`1`–`7`), `day2-2h-regressions.mjs`: **ALL PASS**
+
+### Owner Live Smoke Checklist (Bengali ↔ Hindi, fictional only)
+1. Start locally with your authorized `.env.local`: choose **বাংলা** → tap `বাংলায় শুনুন` → verify Bengali audio plays.
+2. Record/type `"আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।"` → Dadi → verify `bn-IN` preserved.
+3. Switch persona to Dadi (`hi-IN`) → open note → verify Hindi translation & narration, send Hindi reply back to Anjali/Rohan.
+4. Switch back → verify Bengali edition of the reply + original clip toggle.
+- **Actual spend:** `$0`. Do not claim 10 live-verified languages or leaderboard points from mocked tests.
+
 ## Day 3.1 · Ten Indian languages + redesigned Ghar home · 27 December 2026 IST · feature/day3-1-multilingual-apna
 
 Implemented in clean isolated worktree `apna-day3-1` branched from `origin/main` (`286bbbac330f1fc7005e2eaae72c80724e9a7221`). The original checkout (`apna/` on `feature/day2-4b-voice-agents` / PR #7) and `origin/feature/saathi-v5` were left untouched. Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production.

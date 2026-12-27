@@ -54,7 +54,18 @@ export async function POST(request: Request) {
 
   const file = form.get("file");
   const rawLang = form.get("language");
-  const languageCode: "en-IN" | "hi-IN" = rawLang === "en-IN" ? "en-IN" : "hi-IN";
+  const normalizedLang = typeof rawLang === "string" ? rawLang.trim() : "";
+  if (normalizedLang && normalizedLang !== "en-IN" && normalizedLang !== "hi-IN") {
+    return NextResponse.json(
+      {
+        error: "Handwriting reading currently supports English and Hindi pages only. You can type the page manually.",
+        code: "BAD_REQUEST",
+        retryable: false,
+      },
+      { status: 400, headers: PRIVATE_NO_STORE_HEADERS }
+    );
+  }
+  const languageCode: "en-IN" | "hi-IN" = normalizedLang === "en-IN" ? "en-IN" : "hi-IN";
   const rawContentType = form.get("contentType");
   const contentType: "handwritten" | "mixed" =
     rawContentType === "mixed" ? "mixed" : "handwritten";

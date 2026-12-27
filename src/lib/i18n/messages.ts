@@ -159,7 +159,7 @@ export const UI_CATALOGS: Record<SupportedLocale, UiCatalog> = {
     nav: { ghar: "বাড়ি", yaadein: "স্মৃতি", calls: "কল", family: "পরিবার", recordAria: "ভয়েস নোট রেকর্ড করুন" },
     home: {
       familyRadio: "পারিবারিক রেডিও",
-      listenIn: "{lang}-এ শুনুন",
+      listenIn: "{lang}য় শুনুন",
       openRadio: "রেডিও খুলুন",
       original: "আসল কণ্ঠ",
       sendNote: "বার্তা পাঠান",

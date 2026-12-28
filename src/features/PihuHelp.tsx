@@ -68,7 +68,7 @@ export function Spotlight({scene,locale,step,count,item,close,change,run,toggle}
  },[]);
  useLayoutEffect(()=>{
    const card=panel.current!,dialog=modal.current!;
-   const target=document.querySelector<HTMLElement>('[data-tour="'+item.key+'"]');
+   const target=Array.from(document.querySelectorAll<HTMLElement>('[data-tour="'+item.key+'"]')).find(el=>el.getClientRects().length);
    const ring=dialog.querySelector<HTMLElement>(".pi-ring")!;
    const position=()=>{
      const r=target?.getBoundingClientRect();

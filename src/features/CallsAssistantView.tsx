@@ -1,4 +1,5 @@
 "use client";
+import {labels} from "@/components/Interface";
 
 import { reading } from "@/lib/i18n/reading";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -546,7 +547,7 @@ export function CallsAssistantView({
               {hindi ? "← वापस" : "← Back"}
             </button>
           )}
-          <h1 className="apna-heading">{hindi ? "अधूरी बात" : "Adhuri baat"}</h1>
+          <h1 className="apna-heading">{locale==="en-IN"?"Call ideas":labels[locale][0]}</h1>
         </div>
         <button
           type="button"
@@ -572,7 +573,7 @@ export function CallsAssistantView({
         )}
         {contactMember && <FamilyAvatar member={contactMember} size={72} />}
         <p className="apna-kicker" style={{ marginTop: "2px", marginBottom: 0 }}>
-          {defaultHeading}
+          {locale==="en-IN"?defaultHeading:contactMember?.name??defaultHeading}
         </p>
 
         <h2 className="apna-empty-title" style={{ fontSize: "20px", lineHeight: 1.4 }}>

@@ -9,6 +9,7 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { StoryObjectArt } from "@/components/HomeScene";
 
 interface DemoFamilySheetProps {
+  startCreating?:boolean;
   open: boolean;
   homes: Home[];
   allowSetup: boolean;
@@ -24,6 +25,7 @@ interface DemoFamilySheetProps {
  * One tap selects & switches. Zero login, zero tour overlays.
  */
 export function DemoFamilySheet({
+  startCreating=false,
   open,
   homes,
   allowSetup,
@@ -32,7 +34,7 @@ export function DemoFamilySheet({
   onSelect,
   onClose,
 }: DemoFamilySheetProps) {
-  const [adding, show] = React.useState(false);
+  const [adding, show] = React.useState(startCreating);
   if (open && allowSetup && adding)
     return (
       <BottomSheet open title="Create a demo family" onClose={onClose}>

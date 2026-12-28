@@ -518,6 +518,7 @@ export function PihuGuide(p: Props) {
           />
         </span>
       </button>
+      {!intro && !quiet && !open && <button type="button" className="pi-bubble" onClick={show}><strong>Pihu</strong><span>{hint?message:words[2]}</span><ChevronRight size={17}/></button>}
       {intro && eligible && stops.length>0 && <div className="pi-tip" data-testid="pi-welcome">
         <button onClick={()=>{show();setStep(0)}}>{words[1]} →</button>
         <button aria-label={ui.language.close} onClick={()=>invite(false)}>×</button>

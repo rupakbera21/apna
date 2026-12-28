@@ -1,0 +1,132 @@
+import React, { useContext, useId } from "react";
+import { Look } from "./HomeLook";
+
+// A moving postcard with a separate sky, neighbourhood and foreground.
+export function Street() {
+  const locale = useContext(Look),
+    id = useId().replace(/:/g, "");
+  const bridge = locale === "bn-IN",
+    coast = ["ta-IN", "ml-IN", "or-IN", "en-IN"].includes(locale);
+  const dusk = locale === "en-IN";
+  return (
+    <svg
+      viewBox="0 0 420 175"
+      preserveAspectRatio="xMidYMax slice"
+      className="street"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={id} x2="0" y2="1">
+          <stop
+            stopColor={
+              dusk
+                ? "#656597"
+                : bridge
+                  ? "#8cbfbf"
+                  : coast
+                    ? "#97d6cc"
+                    : "#ffbb78"
+            }
+          />
+          <stop offset="1" stopColor="#ffe7ab" />
+        </linearGradient>
+      </defs>
+      <path fill={"url(#" + id + ")"} d="M0 0h420v175H0z" />
+      <circle cx="304" cy="65" r="37" fill="#fff4c5" />
+      <g
+        className="sky-drift"
+        stroke="#fff9e8"
+        strokeWidth="5"
+        strokeLinecap="round"
+        opacity=".7"
+      >
+        <path d="M57 41h87m-61-7h35m113 16h45m62-22h84" />
+      </g>
+      <g fill="none" stroke="#583c38" strokeWidth="1.7" className="sky-flock">
+        <path d="M115 66q6-4 10 3q2-8 9-7m7-8q4-3 8 2q1-6 6-6" />
+      </g>
+      <path
+        fill="var(--primary)"
+        opacity=".22"
+        d="M0 120Q48 62 124 102T250 97T420 82V175H0Z"
+      />
+      {bridge ? (
+        <g stroke="#23475e" strokeWidth="3" fill="none">
+          <path d="M-10 110L55 52 125 92H300L375 49 440 112M0 108H420M0 114H420M44 134L55 52 68 134M364 134L375 49 387 134" />
+          {Array.from({ length: 13 }, (_, i) => (
+            <path
+              key={i}
+              transform={"translate(" + (57 + i * 24) + " 0)"}
+              d="M0 108l12-17 12 17"
+              strokeWidth="1.6"
+            />
+          ))}
+        </g>
+      ) : coast ? (
+        <g fill="#22574e">
+          {[25, 77, 358, 396].map((x, i) => (
+            <g
+              key={x}
+              transform={
+                "translate(" +
+                x +
+                " " +
+                (i % 2 ? 76 : 49) +
+                ") rotate(" +
+                (i % 2 ? 8 : -9) +
+                ")"
+              }
+            >
+              <path d="M-4 103Q9 32 0 0Q18 35 6 103M0 0Q-28 -27 -46 4Q-17 -5 0 0Q-32 -1 -31 27Q-18 7 0 0Q-1 -35 -21 -37Q-4 -29 0 0Q27 -39 46 -14Q23 -18 0 0Q32 -10 38 23Q22 5 0 0" />
+            </g>
+          ))}
+        </g>
+      ) : (
+        <g fill="#ad5036">
+          {[0, 42, 84, 126, 294, 336, 378, 420].map((x, i) => (
+            <g
+              key={x}
+              transform={"translate(" + x + " " + (i % 3 === 1 ? 66 : 86) + ")"}
+            >
+              <path d="M-20 90V10H20V90M-21 7Q-20 -7 0 -17Q20 -7 21 7Z" />
+              <path d="M0 -23v12" stroke="#ad5036" strokeWidth="2" />
+              {[-12, 0, 12].map((v) => (
+                <path
+                  key={v}
+                  transform={"translate(" + v + " 0)"}
+                  fill="#ffda93"
+                  d="M-4 34V21Q0 12 4 21V34Z"
+                />
+              ))}
+            </g>
+          ))}
+        </g>
+      )}
+      <path d="M0 130H420V175H0Z" fill="var(--primary)" />
+      <path
+        d="M0 159H420"
+        stroke="#ffeda8"
+        strokeDasharray="23 14"
+        opacity=".45"
+      />
+      <g className="rickshaw">
+        <g transform="translate(0 116)">
+          <path fill="#ffc348" d="M0 22V8Q0 0 7 0H37L46 19V26H0Z" />
+          <path d="M4 6h19v11H4Zm24 0h8l5 11H28Z" fill="#283b40" />
+          <path d="M0 18H46V28H0Z" fill="#e25c35" />
+          {[10, 36].map((x) => (
+            <circle
+              key={x}
+              cx={x}
+              cy={28}
+              r="5"
+              stroke="#202d28"
+              strokeWidth="4"
+              fill="#ffecae"
+            />
+          ))}
+        </g>
+      </g>
+    </svg>
+  );
+}

@@ -1,4 +1,6 @@
 "use client";
+import { Look, Embroidery } from "@/components/HomeLook";
+import { Pihu } from "@/components/Pihu";
 import { useState } from "react";
 import { FamilyAvatar, portraits } from "@/components/FamilyAvatar";
 import { LANGUAGE_LIST, type SupportedLocale } from "@/lib/languages";
@@ -25,7 +27,7 @@ export function HomeSetup({
   });
   const [step, go] = useState(0);
   const [picked, pick] = useState(false);
-  const [theme, color, sun, paper] = themes[v.palette];
+  const [theme, color, sun, paper, scene] = themes[v.palette];
   const first = step === 0,
     person = first ? "me" : "other",
     face = first ? "selfPortrait" : "otherPortrait";
@@ -44,6 +46,30 @@ export function HomeSetup({
         else onCreate(makeHome(v, crypto.randomUUID()));
       }}
     >
+      <Look.Provider value={v.palette}>
+        <div
+          className="look-preview"
+          style={
+            {
+              "--primary": color,
+              background: paper,
+              color,
+            } as React.CSSProperties
+          }
+        >
+          <Pihu scene={scene} size={64} mood="happy" />
+          <div>
+            <strong>{theme}</strong>
+            <br />
+            <small>
+              {picked
+                ? "Your chosen theme"
+                : "Suggested from your language · Change in step 3"}
+            </small>
+          </div>
+          <Embroidery />
+        </div>
+      </Look.Provider>
       <div className="setup-steps">
         {[0, 1, 2].map((i) => (
           <i key={i} style={{ opacity: i <= step ? 1 : 0.15 }} />
@@ -54,7 +80,7 @@ export function HomeSetup({
           [
             "1/3   ·   Your profile",
             "2/3   ·   Who would you call?",
-            "3/3   ·   Choose a home theme",
+            "3/3   ·   Your home and Pihu",
           ][step]
         }
       </strong>

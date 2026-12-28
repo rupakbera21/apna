@@ -2,6 +2,8 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { homeNotes, incomingNotes, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
+import { PihuGuide, PihuWidget, usePihuWindow } from "./PihuGuide";
+import { pihuKey } from "@/lib/pihu";
 import Image from "next/image";
 import {
   AudioLines,
@@ -1687,6 +1689,10 @@ export function ApnaApp({
 
   const confirmResetSampleData = () => {
     clearLanguagePrefs(activeDemoFamilyId);
+    for(const id of activeDemoMemberIds){
+      try{localStorage.removeItem(pihuKey(activeDemoFamilyId,id))}catch{}
+    }
+    companionWindow.host?.close();
     demoSnapshotsRef.current.delete(activeDemoFamilyId);
     setDemoDisplayLocale(null);
     setDemoListeningLocale(null);
@@ -1933,6 +1939,7 @@ export function ApnaApp({
           </h1>
         </section>
 
+        {guide}
         <div className={isPrivateMode?undefined:"ghar-letter"} data-testid="ghar-letter" data-sender={incoming?.authorId}>
         <section
           className={`apna-hero-card ${playingHere ? "is-playing" : ""}`}
@@ -2243,7 +2250,7 @@ export function ApnaApp({
           <button type="button" className="apna-home-saathi" data-testid="ghar-saathi"
             aria-haspopup="dialog" onClick={() => setSaathiSheetOpen(true)}>
             <AudioLines size={21} aria-hidden="true" />
-            <span>{activeDisplayLocale === "hi-IN" ? "अपना साथी" : "APNA Saathi"}</span>
+            <span>{activeDisplayLocale === "hi-IN" ? "पीहू से बात करें" : "Talk to Pihu"}</span>
             <small><span lang="hi">हिन्दी</span> · English</small>
             <ChevronRight size={18} aria-hidden="true" />
           </button>
@@ -2320,7 +2327,7 @@ export function ApnaApp({
             ? `${incomingDisplayName} को फ़ोन करें`
             : `Call ${incomingDisplayName}`
       : isBn ? "ফোন করুন" : isTa ? "அழைக்கவும்" : isHi ? "फ़ोन करें" : "Call";
-    const elderSaathiLabel = isBn ? "আপনা সাথীর সাথে কথা বলুন" : isTa ? "அப்னா சாதியுடன் பேசுங்கள்" : isHi ? "अपना साथी से बोलें" : "Talk to APNA Saathi";
+    const elderSaathiLabel = isBn ? "পিহুর সাথে কথা বলুন" : isTa ? "பிஹுவுடன் பேசுங்கள்" : isHi ? "पीहू से बोलें" : "Talk to Pihu";
     const elderEmptyLabel = isBn ? "এখনও কোনো বার্তা নেই।" : isTa ? "இன்னும் செய்திகள் இல்லை." : isHi ? "अभी कोई संदेश नहीं है।" : "No updates yet.";
     const elderGreeting = isBn
       ? `নমস্কার ${elder.hindiName}`
@@ -2406,6 +2413,7 @@ export function ApnaApp({
         </button>
       </div>
 
+      {guide}
       {incomingAuthor && <div className="ghar-elder" data-testid="elder-letter" data-sender={incoming.authorId}>
         <FamilyAvatar member={incomingAuthor} size={76}/>
         <div><strong>{incomingDisplayName}</strong><p>{incomingText}</p></div>
@@ -2626,7 +2634,7 @@ export function ApnaApp({
               (activeDisplayLocale === "hi-IN" ? "माइक बंद करें" : "Mute")}
           </button>
           <button type="button" className="apna-btn-secondary" onClick={saathiCompact.stop}>
-            {activeDisplayLocale === "hi-IN" ? "साथी रोकें" : "Stop Saathi"}
+            {activeDisplayLocale === "hi-IN" ? "पीहू रोकें" : "Stop Pihu"}
           </button>
         </>
       )}
@@ -2812,6 +2820,45 @@ export function ApnaApp({
   const blockedNote = isSuppressed && resolvedSource?.sourceKind === "note" ? resolvedSource.sourceId : null;
   const hindiVoice = activeDisplayLocale === "hi-IN";
   const home: ActiveScreen = currentMember.simpleView ? "dadi-home" : "ghar";
+  const companionKey = pihuKey(activeDemoFamilyId, activeActor);
+  const companionWindow = usePihuWindow(companionKey, isPrivateMode);
+  const pihuNote = incoming && incoming.id !== blockedNote && incoming.authorId !== activeActor &&
+    activeDemoMemberIds.includes(incoming.authorId) ? incoming : null;
+  const newMail = !!pihuNote && !opened.has(readKey(pihuNote));
+  const upcoming = selectViewerReminders(reminders, activeActor, new Date(gharNowTick)).active[0];
+  const guide = !isPrivateMode && !showSplash && !saathiCompact?.active && (
+    <PihuGuide key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
+      locale={activeDisplayLocale} senior={currentMember.simpleView}
+      viewer={activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? currentMember.hindiName : currentMember.name}
+      memberNames={activeDemoMemberIds.flatMap(id=>[activeDemoMembers[id].name,activeDemoMembers[id].hindiName])}
+      sender={pihuNote ? senderLabel ?? "" : ""} fresh={newMail}
+      reminder={upcoming?.contactName}
+      onPlan={() => { if(upcoming) setFocusedReminderId(upcoming.id); navigateTo("calls","forward"); }}
+      onListen={() => { if(pihuNote) openNote(pihuNote); }}
+      onCall={() => { if(pihuNote && senderLabel) setCallSheetTarget(senderLabel); }}
+      onVoice={() => {clearPlayer();setSaathiSheetOpen(true)}}
+      onDraft={(text) => {
+        if (!pihuNote || pihuNote.authorId === activeActor || !activeDemoMemberIds.includes(pihuNote.authorId)) return;
+        clearPlayer();
+        setReplyParentNoteId(pihuNote.id);
+        setDraft({ blob:null, audioUrl:null, mimeType:"text/plain", durationSec:0, transcript:text,
+          originalTranscript:text, languageCode:activeDisplayLocale, source:"typed", isLiveTranscript:false });
+        sending.current=false;
+        navigateTo("review","forward");
+      }}
+      onFamily={() => navigateTo("family","tab")}
+      onReply={() => {
+        if (!pihuNote) return;
+        clearPlayer();
+        setReplyParentNoteId(pihuNote.id);
+        navigateTo("record","forward");
+      }}
+      onStory={() => navigateTo("yaadein","tab")}
+      useBulbul={sarvamConfigured===true} onSpeak={clearPlayer}
+      canPin={companionWindow.canPin}
+      pin={() => void companionWindow.pin().catch(()=>setToastMsg("Pihu can stay here in APNA."))}
+    />
+  );
   const browseTabs: ActiveScreen[] = [home, "yaadein", "calls", "family"];
   const browseIndex = browseTabs.indexOf(screen === "yaadein-detail" ? "yaadein" : screen === "radio" ? home : screen);
   const changeBrowseTab = (delta: number) => {
@@ -3227,6 +3274,10 @@ export function ApnaApp({
           }
           data-demo-family={isPrivateMode ? undefined : activeDemoFamilyId}
         >
+          {companionWindow.host && <PihuWidget host={companionWindow.host} scene={activeDemoFamily.sceneClass}
+            locale={activeDisplayLocale} fresh={newMail} onReturn={()=>{
+              if(screen !== "record" && screen !== "review" && !document.querySelector('[role="dialog"]')) navigateTo(home,"tab");
+            }}/>}
           {screen === "ghar" && renderGhar()}
           {screen === "dadi-home" && renderDadiHome()}
           {screen === "record" && (
@@ -3548,7 +3599,7 @@ export function ApnaApp({
           )}
           {screen === "calls" && renderCalls()}
           {saathiCompact?.active && !saathiSheetOpen && (
-            <SaathiPersistentStrip
+            <SaathiPersistentStrip scene={activeDemoFamily.sceneClass}
               isSharmaDadi={!isPrivateMode && activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi"}
               locale={resolveSaathiLocale(activeDisplayLocale, !isPrivateMode && activeDemoFamilyId === SANDBOX_FAMILY_ID && activeActor === "dadi")}
               status={saathiCompact.status}
@@ -3561,7 +3612,7 @@ export function ApnaApp({
               onStop={saathiCompact.stop}
             />
           )}
-          <VoiceGuideSheet
+          <VoiceGuideSheet scene={activeDemoFamily.sceneClass}
             key={isPrivateMode ? "private" : activeDemoFamilyId}
             screen={screen}
             onVoiceHint={setToastMsg}

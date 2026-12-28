@@ -16,10 +16,11 @@ import {
   getSaathiGoodbye,
   SAATHI_STATUS_LABELS,
 } from "@/lib/voice-saathi-constants";
-import { ApnaVoiceAura } from "@/components/ApnaVoiceAura";
+import { Pihu } from "@/components/Pihu";
 import { BottomSheet } from "@/components/BottomSheet";
 
 interface VoiceGuideSheetProps {
+  scene?: string;
   screen: string;
   onVoiceHint: (message: string) => void;
   open: boolean;
@@ -55,6 +56,7 @@ interface VoiceGuideSheetProps {
 }
 
 export function VoiceGuideSheet({
+  scene,
   screen,
   onVoiceHint,
   open,
@@ -102,12 +104,14 @@ export function VoiceGuideSheet({
   // The SDK subscribes once. Later commands must use the current screen,
   // viewer-visible notes and privacy decisions, even in the compact strip.
   const screenRef = useRef(screen);
+  const [inferring,setInferring]=useState(false);
   const modelRef = useRef<AbortController | null>(null);
   const recentRef = useRef<{ id: ActorId; at: number } | null>(null);
   const dispatchRef = useRef(onExecuteProposal);
   React.useLayoutEffect(() => { dispatchRef.current = onExecuteProposal; }, [onExecuteProposal]);
 
   const clearPendingNav = () => {
+    setInferring(false);
     modelRef.current?.abort();
     modelRef.current = null;
     if (pendingNavTimerRef.current) {
@@ -303,6 +307,7 @@ export function VoiceGuideSheet({
 
     const h = createVoiceAgentSession({
       locale: speechLocale,
+      senior: members[viewerId]?.simpleView,
       isCurrent: () => sessionGenRef.current === gen,
       onStatus: (next) => {
         if (sessionGenRef.current !== gen) return;
@@ -392,12 +397,14 @@ export function VoiceGuideSheet({
               pendingNavTimerRef.current = null;
               if (sessionGenRef.current !== gen || mutedRef.current || activeScreen !== screenRef.current) return;
               const controller = new AbortController();
+              setInferring(true);
               modelRef.current = controller;
               const timeout = setTimeout(() => controller.abort(), 5000);
               const action = await inferNavigation({
                 text: trimmed, screen: activeScreen, locale: speechLocale, hasRecentContact: !!recent,
               }, controller.signal).catch(() => null);
               clearTimeout(timeout);
+              if(controller===modelRef.current)setInferring(false);
               if (controller !== modelRef.current || sessionGenRef.current !== gen ||
                   mutedRef.current || activeScreen !== screenRef.current) return;
               modelRef.current = null;
@@ -520,12 +527,15 @@ export function VoiceGuideSheet({
   return (
     <BottomSheet
       open={open}
-      title={hindi ? "अपना साथी" : "APNA Saathi"}
+      title={hindi ? "पीहू · APNA" : "Pihu · APNA"}
       onClose={() => {
         void stopAndClear(false);
         onClose();
       }}
     >
+      <div style={{display:"grid",placeItems:"center"}}>
+        <Pihu scene={scene} level={muted?0:audioLevel} mood={muted?"muted":inferring?"thinking":status==="review"?"happy":status} size={readiness==="enabled"?132:98}/>
+      </div>
       {readiness !== "enabled" ? (
         <p className="apna-muted" style={{ fontSize: "14px", margin: 0 }}>
           {hindi
@@ -534,7 +544,7 @@ export function VoiceGuideSheet({
         </p>
       ) : (
         <div data-saathi-guide="" style={{ display: "grid", gap: "12px", justifyItems: "center" }}>
-          <ApnaVoiceAura volume={audioLevel} state={status} variant="full" />
+
 
           <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>
             {hindi
@@ -582,7 +592,7 @@ export function VoiceGuideSheet({
             <div className="apna-callout" style={{ width: "100%", display: "grid", gap: "8px" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
                 <strong role="status" aria-live="polite" style={{ fontSize: "14.5px" }}>
-                  {statusText}
+                  {inferring&&!muted?SAATHI_STATUS_LABELS[locale].thinking:statusText}
                 </strong>
                 {status === "listening" &&
                   typeof idleSecondsLeft === "number" &&

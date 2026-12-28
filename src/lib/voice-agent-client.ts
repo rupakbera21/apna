@@ -61,6 +61,7 @@ export interface VoiceClientHandle {
 interface StartVoiceOptions {
   locale: SaathiLocale;
   isDadi?: boolean;
+  senior?: boolean;
   onStatus: (status: VoiceSessionStatus) => void;
   onTranscript: (ev: VoiceTranscriptEvent) => void;
   onAudioLevel?: (level: number, direction: "input" | "output") => void;
@@ -401,7 +402,9 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         input_sample_rate: 16000,
         output_sample_rate: 16000,
         initial_language_name: SAATHI_LANGUAGE_NAME[opts.locale] as never,
-        initial_bot_message: SAATHI_GREETINGS[opts.locale],
+        initial_bot_message: opts.senior
+          ? opts.locale === "hi-IN" ? "नमस्ते! मैं पीहू हूँ, अपना की एआई साथी। आप कैसे हैं? घर की खबर सुनें?" : "Namaste, I’m Pihu, APNA’s AI guide. Would you like to hear from home?"
+          : SAATHI_GREETINGS[opts.locale],
       },
       audioInterface,
       audioLevelCallback: (level: { direction?: string; rms?: number }) => {

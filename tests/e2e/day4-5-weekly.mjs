@@ -18,6 +18,7 @@ try {
     return route.fulfill({ status: 503, json: {} });
   });
   await p.goto(base, { waitUntil: "networkidle", timeout: 60000 });
+  await p.getByRole("button", {name:"Skip intro",exact:true}).click();
   const btn = (name) => p.getByRole("button", { name, exact: true });
   const body = p.getByTestId("weekly-body");
   const open = async () => {
@@ -40,7 +41,7 @@ try {
     0,
   );
   await first.getByRole("button", { name: "Call preview" }).click();
-  await p.getByRole("dialog", { name: "Call Dadi" }).waitFor();
+  await p.getByRole("dialog", { name: "Call preview · Dadi", exact: true }).waitFor();
   await btn("Close sheet").click();
   await open();
   await first.getByText("Remind me").click();

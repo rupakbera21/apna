@@ -93,7 +93,7 @@ export function gharLabels(locale: SupportedLocale) {
   const [, , , call, fresh] = copy[locale];
   return { call, fresh };
 }
-function greeting(home: Home, lang: SupportedLocale) {
+export function greeting(home: Home, lang: SupportedLocale) {
   const c = copy[lang];
   switch (home.id) {
     case "sharma-sandbox":

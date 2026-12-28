@@ -48,6 +48,7 @@ interface YaadeinDetailViewProps {
   initialShowSecondaryPage?: boolean;
   /** Accessible label for the Back button matching the entry point. */
   backLabel?: string;
+  sampleTitle?:string;
   onRemoveMemory: (memoryId: string) => void;
 }
 
@@ -70,7 +71,7 @@ export function YaadeinDetailView({
   onTakeToCalls,
   contactOptions,
   initialShowSecondaryPage = false,
-  backLabel,
+  backLabel,sampleTitle,
   onRemoveMemory,
 }: YaadeinDetailViewProps) {
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
@@ -339,7 +340,7 @@ export function YaadeinDetailView({
           <span className="apna-source-dot" aria-hidden="true" />
           <span>{provenanceLabel}</span>
         </span>
-        <h2 className="apna-heading" style={{ fontSize: "26px" }}>{pickle && locale !== "en-IN" ? ui.home.pickleTitle : memory.title}</h2>
+        <h2 className="apna-heading" style={{ fontSize: "26px" }}>{memory.isSample && sampleTitle ? sampleTitle : pickle && locale !== "en-IN" ? ui.home.pickleTitle : memory.title}</h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", fontSize: "13px", color: "var(--ink-muted)" }}>
           <span>{memory.storytellerName}</span>
           {memory.confirmedDate && (

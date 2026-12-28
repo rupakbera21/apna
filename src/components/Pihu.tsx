@@ -1,8 +1,11 @@
 "use client";
+import {useStitch} from "./HomeLook";
 import React, { useId } from "react";
 
 export type Mood =
   | "idle"
+  | "curious"
+  | "delighted"
   | "listening"
   | "connecting"
   | "thinking"
@@ -33,7 +36,7 @@ export function Pihu({
       ? Math.min(1, Math.sqrt(Math.max(level || 0, 0)) * 1.75)
       : 0;
   const listening = mood === "listening";
-  const accent = south ? "#602856" : bengal ? "#ad2635" : "#ae3b28";
+  const [trim,accent,motif]=useStitch();
   return (
     <svg
       viewBox="0 0 160 160"
@@ -107,7 +110,7 @@ export function Pihu({
             <path d="M98 91q27 12 37-3l-4 12 8 6q-23 10-41-6" />
             <path d="M39 83q41 18 82-1l-3 14-39 17-37-16Z" />
           </g>
-          <g data-trim={south ? "temple" : bengal ? "jamdani" : "bandhani"}>
+          <g data-trim={trim}>
             <path
               d="M42 89Q81 108 119 89L113 103Q80 126 47 103Z"
               fill={bengal ? "#fff4dc" : accent}
@@ -118,7 +121,7 @@ export function Pihu({
               fill="none"
               strokeWidth="3"
             />
-            {south ? (
+            {trim==="temple" ? (
               <path
                 d="m50 101 7-4 2 9 8-6 2 10 9-9 6 10 9-10 2 7 8-10 2 6 7-8"
                 fill="#ffcf58"
@@ -128,14 +131,10 @@ export function Pihu({
                 <path
                   key={x}
                   transform={`translate(${x} ${i === 0 || i === 3 ? 101 : 105})`}
-                  d={
-                    bengal
-                      ? "M0 -4 4 0 0 4 -4 0Z"
-                      : "M0 -3v.2M-3 0v.2M3 0v.2M0 3v.2"
-                  }
-                  fill={accent}
+                  d={motif}
+                  fill="none"
                   stroke={bengal ? accent : "#ffec9e"}
-                  strokeWidth={bengal ? 1 : 2}
+                  strokeWidth={trim==="bandhani"?2:1.45}
                   strokeLinecap="round"
                 />
               ))
@@ -194,6 +193,13 @@ export function Pihu({
                 />
               </g>
             ))}
+            {(mood==="happy" || mood==="delighted") && <g fill="#e95c56" opacity=".5">
+              <ellipse cx="48" cy="79" rx="9" ry="4"/><ellipse cx="112" cy="79" rx="9" ry="4"/>
+            </g>}
+            {mood==="delighted" && <g className="pi-hearts" fill="#ce4543">
+              <path d="M17 39C-2 27 12 17 17 25C24 16 34 29 17 39Z"/>
+              <path d="M142 52C126 42 137 32 142 39C149 30 158 43 142 52Z"/>
+            </g>}
             <path className="pi-beak" d="M70 73q10 20 20 0" fill="#922c23" />
             <path d="M70 73q10-13 20 0L80 78Z" fill={fill("gold")} />
             {south ? (
@@ -209,8 +215,8 @@ export function Pihu({
                       "translate(" + (108 + 8 * i) + " " + (23 + 8 * i) + ")"
                     }
                   >
-                    <circle r="8" fill="#ffffe9" />
-                    <circle r="3" fill="#ffbb53" />
+                    <circle r="8" fill={trim==="phulkari"?"#ffbc42":trim==="stars"?"#c7d1ff":"#ffffe9"} />
+                    <circle r="3" fill={trim==="kasuti"?"#ba4c38":"#ffbb53"} />
                   </g>
                 ))}
               </g>

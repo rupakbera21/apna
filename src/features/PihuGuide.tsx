@@ -35,6 +35,7 @@ type PiPWindow = Window & {
   };
 };
 type Props = {
+  playback?: "loading" | "playing";
   startTour?: boolean;
   startAsk?: boolean;
   guestTurnMode?: boolean;
@@ -505,12 +506,17 @@ export function PihuGuide(p: Props) {
           <Pihu
             size={78}
             scene={scene}
-            prop={fresh && !reminder ? "radio" : "phone"}
+            prop={p.playback || (fresh && !reminder) ? "radio" : "phone"}
+            level={p.playback==="playing" ? 0.3 : 0}
             mood={
               offset.x || offset.y
                 ? "fly"
+                : p.playback === "playing" ? "listening"
+                : p.playback === "loading" ? "thinking"
                 : happy
-                  ? "happy"
+                  ? "delighted"
+                  : !quiet && p.due ? "knock"
+                  : !quiet && fresh ? "curious"
                   : hint && !quiet
                     ? "knock"
                     : "idle"
@@ -518,6 +524,7 @@ export function PihuGuide(p: Props) {
           />
         </span>
       </button>
+      {!intro && !quiet && !open && <button type="button" className="pi-bubble" onClick={show}><strong>Pihu</strong><span>{hint||p.due?message:fresh&&sender?ui.dadi.listenFamily+" · "+sender:sender?ui.dadi.whatToAsk+" · "+sender:ui.dadi.memories}</span><ChevronRight size={17}/></button>}
       {intro && eligible && stops.length>0 && <div className="pi-tip" data-testid="pi-welcome">
         <button onClick={()=>{show();setStep(0)}}>{words[1]} →</button>
         <button aria-label={ui.language.close} onClick={()=>invite(false)}>×</button>

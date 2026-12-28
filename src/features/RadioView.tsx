@@ -1,5 +1,6 @@
 "use client";
 
+import {labels} from "@/components/Interface";
 import { getUiCatalog } from "@/lib/i18n/messages";
 import { reading } from "@/lib/i18n/reading";
 import React from "react";
@@ -142,7 +143,7 @@ export function RadioView({
         <button
           type="button"
           className="apna-icon-btn"
-          aria-label="Back to Ghar"
+          aria-label={edition.languageCode==="en-IN"?"Back to Ghar":ui.common.back}
           onClick={onBack}
         >
           <ArrowLeft size={22} />
@@ -199,6 +200,7 @@ export function RadioView({
 
       <div className="apna-radio-art-card">
         <TransistorHero showBackdrop isPlaying={isPlaying} />
+        <div aria-hidden="true" className="play-ribbon" data-active={isPlaying}>{Array.from({length:46},(_,i)=><i key={i} style={{height:6+Math.round(Math.abs(Math.sin(i*1.9)*Math.cos(i*.28))*23),opacity:progressPct>i*100/46?1:.35,animationDelay:-(i%7)*.12+"s"}}/>)}</div>
       </div>
 
       <div>
@@ -290,7 +292,7 @@ export function RadioView({
                   : undefined
               }
             >
-              {statusText}
+              {pendingLanguage || isGeneratingAudio ? null : statusText}
             </span>
           </div>
         </div>
@@ -328,7 +330,7 @@ export function RadioView({
           <span>
             {isHindi
               ? "संदेश पूरा हुआ। दोबारा सुनें या जवाब भेजें।"
-              : "Finished listening. Replay anytime or send a reply."}
+              : labels[edition.languageCode][1]}
           </span>
         </div>
       )}

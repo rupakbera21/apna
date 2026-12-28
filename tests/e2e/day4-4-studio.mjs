@@ -62,6 +62,7 @@ try {
       route.fulfill({ body: clip.buffer, contentType: clip.mimeType }),
     );
     await page.goto(base, { waitUntil: "networkidle" });
+    await page.getByRole("button", {name:"Skip intro",exact:true}).click();
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).click();
     await click("Yaadein");

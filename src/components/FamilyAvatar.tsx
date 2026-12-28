@@ -27,7 +27,7 @@ const paint = {
   paati: ["#a85e40", "#8b7c7a", "#682e67", "#ffc554", "#ffddae", 30, 5.6],
 } as const;
 
-export function FamilyAvatar({
+export const FamilyAvatar = React.memo(function FamilyAvatar({
   member,
   size = 48,
   portrait,
@@ -273,4 +273,4 @@ export function FamilyAvatar({
       </svg>
     </span>
   );
-}
+});

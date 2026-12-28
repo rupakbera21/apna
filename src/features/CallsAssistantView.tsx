@@ -1,4 +1,8 @@
 "use client";
+import { getUiCatalog } from "@/lib/i18n/messages";
+import {stories} from "@/lib/i18n/stories";
+import {Pihu} from "@/components/Pihu";
+import {labels} from "@/components/Interface";
 
 import { reading } from "@/lib/i18n/reading";
 import React, { useEffect, useMemo, useRef, useState } from "react";
@@ -60,6 +64,10 @@ interface CallsAssistantViewProps {
   onAnalysis: (scopeKey: string, result: FollowUpApiResponse) => void;
   isSuppressed: boolean;
   activeQuestion: string | null;
+  scene?:string;
+  ideas?:string[];
+  relativeName?:string;
+  onIdea?:(question:string)=>void;
   playableText: string;
   defaultHeading: string;
   /** Current in-memory Demo reminders. */
@@ -129,7 +137,7 @@ export function CallsAssistantView({
   scopedAnalysis,
   onAnalysis,
   isSuppressed,
-  activeQuestion,
+  activeQuestion,scene,ideas=[],onIdea,relativeName,
   playableText,
   defaultHeading,
   reminders,
@@ -159,6 +167,7 @@ export function CallsAssistantView({
   onRemoveReminder,
   onOpenYaadein,
 }: CallsAssistantViewProps) {
+  const words=stories[locale],ui=getUiCatalog(locale);
   const hindi = locale === "hi-IN";
   const scopeKey = source?.scopeKey ?? "none";
 
@@ -233,11 +242,11 @@ export function CallsAssistantView({
     : null;
 
   const contactMember = source?.contactMember ?? null;
-  const contactName = contactMember
+  const contactName = relativeName ?? (contactMember
     ? hindi
       ? contactMember.hindiName
       : contactMember.name
-    : null;
+    : null);
 
   const activeEvidence = isSuppressed
     ? null
@@ -534,7 +543,7 @@ export function CallsAssistantView({
         <span className="apna-sandbox-note">{familyName}</span>
       </header>
 
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
+      <div style={{ display: "flex", flexWrap:"wrap",alignItems: "center", justifyContent: "space-between", gap: "10px" }}>
         <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
           {onBack && (
             <button
@@ -543,10 +552,10 @@ export function CallsAssistantView({
               style={{ width: "auto", minHeight: "40px", padding: "0 12px", fontSize: "13px" }}
               onClick={onBack}
             >
-              {hindi ? "← वापस" : "← Back"}
+              ← {ui.common.back}
             </button>
           )}
-          <h1 className="apna-heading">{hindi ? "अधूरी बात" : "Adhuri baat"}</h1>
+          <h1 className="apna-heading">{locale==="en-IN"?"Call ideas":labels[locale][0]}</h1>
         </div>
         <button
           type="button"
@@ -555,27 +564,31 @@ export function CallsAssistantView({
           onClick={() => (onOpenSaathi ? onOpenSaathi() : setVoiceSheetOpen(true))}
         >
           <Mic size={15} />
-          <span>{hindi ? "APNA से बोलें" : "Voice guide"}</span>
+          <span>{words.guide}</span>
         </button>
       </div>
 
       <div
         ref={conversationCardRef}
         tabIndex={-1}
-        className="apna-empty-card"
-        style={{ justifyContent: "flex-start", paddingTop: "14px", gap: "10px" }}
+        className="apna-empty-card call-story"
+        style={{ justifyContent: "flex-start", gap: "14px" }}
       >
         {voiceNotice && (
           <p role="status" className="apna-muted" style={{ fontSize: "12.5px", margin: 0 }}>
             {voiceNotice}
           </p>
         )}
-        {contactMember && <FamilyAvatar member={contactMember} size={72} />}
+        <div className="call-pair">
+          {contactMember && <FamilyAvatar member={contactMember} size={66} />}
+          <Pihu scene={scene} size={61} level={isPlayingCallsAudio?0.35:0} prop="phone"
+            mood={isSuppressed?"idle":analyzing||isGeneratingCallsAudio?"thinking":isPlayingCallsAudio?"listening":remindOpen?"knock":ideas.includes(activeQuestion??"") && activeQuestion!==ideas[0]?"happy":"curious"}/>
+        </div>
         <p className="apna-kicker" style={{ marginTop: "2px", marginBottom: 0 }}>
-          {defaultHeading}
+          {locale==="en-IN"?defaultHeading:contactName??defaultHeading}
         </p>
 
-        <h2 className="apna-empty-title" style={{ fontSize: "20px", lineHeight: 1.4 }}>
+        <h2 aria-live="polite" className="apna-empty-title" style={{ fontSize: "20px", lineHeight: 1.4 }}>
           {scopedAnalysis?.decision.suppressedForSensitivity
             ? hindi
               ? "इस संदेश को गोपनीय रखा गया है। चाहें तो साधारण हाल-चाल पूछें।"
@@ -590,6 +603,14 @@ export function CallsAssistantView({
                   : "Even a quick hello makes a good call.")}
         </h2>
 
+        {ideas.length>1 && !focusedReminder && !isSuppressed && <div className="question-picker">
+          <label htmlFor="call-idea">{words.choose} · {contactName}</label>
+          <select id="call-idea" value={activeQuestion??""} disabled={analyzing}
+            onChange={event=>{onCancelCallsAudio?.();onIdea?.(event.target.value)}}>
+            {!activeQuestion && <option value="" disabled>{words.choose}</option>}
+            {ideas.map((idea,i)=><option key={idea} value={idea}>{i+1}. {idea}</option>)}
+          </select>
+        </div>}
         {activeEvidence && !isSuppressed && (
           <p className="apna-muted" style={{ fontSize: "12.5px", margin: 0, maxWidth: "310px" }}>
             {hindi ? "आधार: " : "Why this? "}“{activeEvidence}”
@@ -640,7 +661,7 @@ export function CallsAssistantView({
             style={{ fontSize: "12.5px", minHeight: "30px" }}
             onClick={onOpenSource}
           >
-            {source.sourceTitle}
+            {locale!=="en-IN" && locale!=="hi-IN" ? (source.sourceKind==="note"?ui.home.latestFromHome:reading[locale].memory)+(contactName?" · "+contactName:""):source.sourceTitle}
           </button>
         )}
 
@@ -651,7 +672,7 @@ export function CallsAssistantView({
             style={{ fontSize: "12px", color: "var(--ink-muted)", minHeight: "26px" }}
             onClick={onClearHandoff}
           >
-            {hindi ? "सामान्य सुझाव दिखाएँ" : "Clear selected source"}
+            {locale==="en-IN"?"Clear selected source":ui.common.back}
           </button>
         )}
 
@@ -745,17 +766,17 @@ export function CallsAssistantView({
               >
                 <Sparkles size={14} />
                 <span>
-                  {hindi ? "नया सवाल सुझाएँ (Sarvam Prism)" : "Find a follow-up (Sarvam Prism)"}
+                  {hindi ? "नया सवाल सुझाएँ" : locale==="en-IN"?"Suggest something to ask":getUiCatalog(locale).dadi.whatToAsk}
                 </span>
               </button>
-              <p className="apna-muted" style={{ fontSize: "11.5px", margin: 0, textAlign: "center" }}>
+              <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>
                 {isSuppressed
                   ? hindi
                     ? "यह संदेश गोपनीय रखा गया है।"
                     : "This update is kept quiet for privacy."
                   : hindi
                     ? `समीक्षित टेक्स्ट Sarvam को भेजा जाएगा: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`
-                    : `Sends approved text to Sarvam: “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`}
+                    : `${words.sarvam} · “${source.approvedText.slice(0, 60)}${source.approvedText.length > 60 ? "…" : ""}”`}
               </p>
             </div>
           )}

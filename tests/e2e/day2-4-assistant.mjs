@@ -196,7 +196,7 @@ async function run() {
     );
 
     const pResp = page.waitForResponse((res) => res.url().includes("/api/assistant/follow-up"));
-    await page.getByRole("button", { name: /Find a follow-up/i }).click();
+    await page.getByRole("button", { name: /Suggest something to ask/i }).click();
     await pResp;
 
     const req1 = capturedFollowUpBodies[0];
@@ -239,7 +239,7 @@ async function run() {
     await page.getByText("दादी, मसाला कब डालना है?").waitFor({ state: "visible" });
 
     const mResp = page.waitForResponse((res) => res.url().includes("/api/assistant/follow-up"));
-    await page.getByRole("button", { name: /Find a follow-up/i }).click();
+    await page.getByRole("button", { name: /Suggest something to ask/i }).click();
     await mResp;
     await page.getByText(/when do we add the masala/i).waitFor({ state: "visible" });
 
@@ -288,7 +288,7 @@ async function run() {
     await page.waitForTimeout(150);
     mockMode = "sensitive";
     const sResp = page.waitForResponse((res) => res.url().includes("/api/assistant/follow-up"));
-    await page.getByRole("button", { name: /Find a follow-up/i }).click();
+    await page.getByRole("button", { name: /Suggest something to ask/i }).click();
     await sResp;
     await page.getByText(/kept quiet for privacy/i).first().waitFor({ state: "visible" });
     releaseNarrate();
@@ -327,7 +327,7 @@ async function run() {
     await page.waitForTimeout(150);
     mockMode = "sensitive";
     const sResp2 = page.waitForResponse((res) => res.url().includes("/api/assistant/follow-up"));
-    await page.getByRole("button", { name: /Find a follow-up/i }).click();
+    await page.getByRole("button", { name: /Suggest something to ask/i }).click();
     await sResp2;
     await page.getByText(/kept quiet for privacy/i).first().waitFor({ state: "visible" });
     await page.waitForTimeout(200);

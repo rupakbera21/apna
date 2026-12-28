@@ -1,5 +1,9 @@
 "use client";
 
+import {household} from "@/lib/i18n/household";
+import {stories} from "@/lib/i18n/stories";
+import {getUiCatalog} from "@/lib/i18n/messages";
+import {reading} from "@/lib/i18n/reading";
 import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -58,6 +62,7 @@ export function YaadeinComposer({
   onBack,
   onSave,
 }: YaadeinComposerProps) {
+  const ui=getUiCatalog(locale),w=household(locale),words=stories[locale],en=locale==="en-IN";
   const hindi = locale === "hi-IN";
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const activeAbortRef = useRef<AbortController | null>(null);
@@ -641,10 +646,10 @@ export function YaadeinComposer({
 
   const heading =
     kind === "photo"
-      ? hindi ? "तस्वीर के पीछे की कहानी" : "Photo story"
+      ? hindi ? "तस्वीर के पीछे की कहानी" : en ? "Photo story" : words.photo
       : kind === "document"
-        ? hindi ? "विरासत · हाथ से लिखा पन्ना" : "Virasat · Handwritten page"
-        : hindi ? "आवाज़ की कहानी" : "Voice story";
+        ? hindi ? "विरासत · हाथ से लिखा पन्ना" : en?"Virasat · Handwritten page":words.document
+        : hindi ? "आवाज़ की कहानी" : en ? "Voice story" : words.voice;
 
   return (
     <div className="apna-content no-nav apna-trans-forward" style={{ gap: "16px" }}>
@@ -652,7 +657,7 @@ export function YaadeinComposer({
         <button
           type="button"
           className="apna-icon-btn"
-          aria-label={hindi ? "वापस जाएँ" : "Back to Yaadein"}
+          aria-label={hindi ? "वापस जाएँ" : en ? "Back to Yaadein" : ui.common.back}
           onClick={() => {
             cancelActiveWork();
             onBack();
@@ -845,7 +850,7 @@ export function YaadeinComposer({
             <div>
               <p style={{ margin: 0, fontWeight: 600, fontSize: "14px" }}>
                 {kind === "voice"
-                  ? hindi ? "अपनी आवाज़ रिकॉर्ड करें" : "Record your voice story"
+                  ? hindi ? "अपनी आवाज़ रिकॉर्ड करें" : en ? "Record your voice story" : ui.nav.recordAria
                   : hindi ? "अपनी आवाज़ जोड़ें (वैकल्पिक)" : "Add your voice (optional)"}
               </p>
               <p className="apna-muted" style={{ margin: 0, fontSize: "12px" }}>
@@ -853,7 +858,7 @@ export function YaadeinComposer({
                   ? `${hindi ? "रिकॉर्डिंग" : "Recording"} · 0:${String(recordElapsed).padStart(2, "0")} / 0:${String(MAX_RECORDING_SECONDS).padStart(2, "0")}`
                   : hindi
                     ? "रुकने पर आवाज़ लिखने के लिए Sarvam को भेजी जाएगी।"
-                    : "When stopped, audio is sent to Sarvam to transcribe."}
+                    : w.transcribe}
               </p>
             </div>
 
@@ -866,7 +871,7 @@ export function YaadeinComposer({
                 onClick={() => void startRecording()}
               >
                 <Mic size={16} />
-                <span>{originalAudioUrl ? (hindi ? "फिर रिकॉर्ड करें" : "Re-record") : (hindi ? "रिकॉर्ड करें" : "Record")}</span>
+                <span>{originalAudioUrl ? (hindi ? "फिर रिकॉर्ड करें" : "Re-record") : (hindi ? "रिकॉर्ड करें" : en ? "Record" : ui.nav.recordAria)}</span>
               </button>
             ) : (
               <button
@@ -941,7 +946,7 @@ export function YaadeinComposer({
       )}
 
       <label style={{ display: "grid", gap: "6px", fontSize: "14px", fontWeight: 600 }}>
-        {hindi ? "शीर्षक" : "Title"}
+        {hindi ? "शीर्षक" : en ? "Title" : w.title}
         <input
           type="text"
           className="apna-textarea"
@@ -949,7 +954,7 @@ export function YaadeinComposer({
           maxLength={120}
           value={title}
           onChange={(e) => setTitle(e.target.value)}
-          placeholder={hindi ? "जैसे: दादी का आम का अचार" : "e.g. Dadi’s mango pickle"}
+          placeholder={hindi ? "जैसे: दादी का आम का अचार" : en ? "e.g. Dadi’s mango pickle" : ui.home.pickleTitle}
         />
       </label>
 
@@ -958,7 +963,7 @@ export function YaadeinComposer({
           ? hindi ? "आपको क्या याद है?" : "What do you remember?"
           : kind === "document"
             ? hindi ? "पढ़ा गया पाठ (मिलाकर ठीक करें)" : "Page text (check & edit)"
-            : hindi ? "आपकी कहानी" : "Your family story"}
+            : hindi ? "आपकी कहानी" : en ? "Your family story" : w.story}
         <textarea
           className="apna-textarea"
           rows={kind === "document" ? 5 : 4}
@@ -971,7 +976,7 @@ export function YaadeinComposer({
           placeholder={
             kind === "document"
               ? hindi ? "हाथ से लिखा पाठ यहाँ लिखें या पढ़ें…" : "Read the page above or type the words here…"
-              : hindi ? "इस याद की कहानी अपने शब्दों में लिखें…" : "Record above or write what makes this moment special…"
+              : hindi ? "इस याद की कहानी अपने शब्दों में लिखें…" : en?"Record above or write what makes this moment special…":w.story
           }
         />
       </label>
@@ -1003,9 +1008,9 @@ export function YaadeinComposer({
         </label>
       )}
 
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,170px),1fr))", gap: "10px" }}>
         <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-          {hindi ? "पक्की तारीख (यदि पता हो)" : "Confirmed date (optional)"}
+          {hindi ? "पक्की तारीख (यदि पता हो)" : en ? "Confirmed date (optional)" : w.date}
           <input
             type="date"
             className="apna-textarea"
@@ -1016,7 +1021,7 @@ export function YaadeinComposer({
         </label>
 
         <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-          {hindi ? "जगह (यदि पता हो)" : "Place (optional)"}
+          {hindi ? "जगह (यदि पता हो)" : en ? "Place (optional)" : w.place}
           <input
             type="text"
             className="apna-textarea"
@@ -1024,13 +1029,13 @@ export function YaadeinComposer({
             maxLength={120}
             value={confirmedPlace}
             onChange={(e) => setConfirmedPlace(e.target.value)}
-            placeholder={hindi ? "जैसे: दादी की रसोई" : "e.g. Dadi’s kitchen"}
+            placeholder={hindi ? "जैसे: दादी की रसोई" : en ? "e.g. Dadi’s kitchen" : w.place}
           />
         </label>
       </div>
 
       <label style={{ display: "grid", gap: "6px", fontSize: "13px", fontWeight: 600 }}>
-        {hindi ? "अगली बार फ़ोन पर पूछने का सवाल (वैकल्पिक)" : "Question to ask next call (optional)"}
+        {hindi ? "अगली बार फ़ोन पर पूछने का सवाल (वैकल्पिक)" : en ? "Question to ask next call (optional)" : reading[locale].question}
         <input
           type="text"
           className="apna-textarea"
@@ -1038,7 +1043,7 @@ export function YaadeinComposer({
           maxLength={240}
           value={groundedQuestion}
           onChange={(e) => setGroundedQuestion(e.target.value)}
-          placeholder={hindi ? "जैसे: दादी, मसाला कब डालना है?" : "e.g. Dadi, when does the masala go in?"}
+          placeholder={hindi ? "जैसे: दादी, मसाला कब डालना है?" : en ? "e.g. Dadi, when does the masala go in?" : ui.home.pickleQuestion}
         />
       </label>
 
@@ -1049,14 +1054,14 @@ export function YaadeinComposer({
             checked={resurfaceEnabled}
             onChange={(e) => setResurfaceEnabled(e.target.checked)}
           />
-          <span>{hindi ? "सालगिरह पर 'आज के दिन' में दिखाएँ" : "Allow “On this day” resurfacing"}</span>
+          <span>{hindi ? "सालगिरह पर 'आज के दिन' में दिखाएँ" : en ? "Allow “On this day” resurfacing" : words.today}</span>
         </label>
       )}
 
       <p className="apna-muted" style={{ fontSize: "12.5px", margin: 0 }}>
         {isPrivateMode
           ? hindi ? "यह याद अभी निजी परिवार में सहेजने के लिए तैयार नहीं है।" : "Private Yaadein persistence is not enabled on this server yet."
-          : hindi ? "डेमो · रीलोड तक सुरक्षित। कोई निजी डेटा सर्वर पर नहीं जाता।" : "Demo · Saved until refresh. Nothing is sent to a database."}
+          : hindi ? "डेमो · रीलोड तक सुरक्षित। कोई निजी डेटा सर्वर पर नहीं जाता।" : en?"Demo · Saved until refresh. Nothing is sent to a database.":words.reset}
       </p>
 
       <button
@@ -1066,7 +1071,7 @@ export function YaadeinComposer({
         onClick={handleSave}
       >
         <Check size={18} />
-        <span>{hindi ? "यादों में सहेजें" : "Save to Yaadein"}</span>
+        <span>{hindi ? "यादों में सहेजें" : en ? "Save to Yaadein" : ui.common.save+" · "+ui.nav.yaadein}</span>
       </button>
     </div>
   );

@@ -8,20 +8,32 @@ using Microsoft.Web.WebView2.Wpf;
 
 public class Snapshot {
     public string scene,token,locale,hello,catchMe,choice;
-    public bool mail,quiet,knock;
+    public bool mail,quiet,knock,senior;
+    public string status;
     public Dictionary<string,string> actions;
 }
 class Home:Window {
-    const string page="https://pihu.example/index.html";
+    readonly string page;
+    readonly bool live;
+    void Suspend(){
+        if(view.CoreWebView2==null)return;
+        view.CoreWebView2.IsMuted=true;
+        if(live && LoadedApp)_=view.ExecuteScriptAsync("window.dispatchEvent(new Event('pihu-suspend'))");
+    }
     readonly WebView2 view=new WebView2();
     readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=4096};
     public bool LoadedApp,Quitting;
     public Action<Snapshot> Update;
     public Home(){
-        Title="APNA   ·   Living Pihu   /   Offline demo";
+        string mode=Environment.GetEnvironmentVariable("PIHU_APNA_MODE");
+        live=mode=="voice"||mode=="family";
+        page=live?(mode=="voice"?"http://127.0.0.1:43170/":"http://127.0.0.1:43171/"):"https://pihu.example/index.html";
+        Title="APNA   ·   Living Pihu   /   "+(live?(mode=="voice"?"Sarvam Voice":"Private Family"):"Offline demo");
+        StateChanged+=(s,e)=>{if(WindowState==WindowState.Minimized)Suspend();};
+        Activated+=(s,e)=>{if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;};
         Width=460;Height=Math.Min(850,SystemParameters.WorkArea.Height);
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Content=view;Closing+=(s,e)=>{if(!Quitting){e.Cancel=true;if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=true;Hide();}};
+        Content=view;Closing+=(s,e)=>{if(!Quitting){e.Cancel=true;Suspend();Hide();}};
     }
     public async void Start(){
         // Attach the WebView HWND before explicit initialization, without taking focus.
@@ -32,16 +44,55 @@ class Home:Window {
             var env=await CoreWebView2Environment.CreateAsync(null,profile);
             await view.EnsureCoreWebView2Async(env);
             var core=view.CoreWebView2;
-            core.SetVirtualHostNameToFolderMapping("pihu.example",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"demo"),CoreWebView2HostResourceAccessKind.DenyCors);
+            if(!live)core.SetVirtualHostNameToFolderMapping("pihu.example",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"demo"),CoreWebView2HostResourceAccessKind.DenyCors);
+            if(live)await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
+              if (window === window.top && navigator.mediaDevices) {
+                const active = new Set();
+                let generation = 0;
+                const acquire = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+                navigator.mediaDevices.getUserMedia = async options => {
+                  if(document.hidden) throw new DOMException('Show APNA first','NotAllowedError');
+                  const token = generation;
+                  const stream = await acquire(options);
+                  if(token !== generation || document.hidden){
+                    stream.getTracks().forEach(t=>t.stop());
+                    throw new DOMException('Cancelled','AbortError');
+                  }
+                  for(const t of stream.getTracks()) {
+                    active.add(t);
+                    t.addEventListener('ended',()=>active.delete(t),{once:true});
+                  }
+                  return stream;
+                };
+                const release = () => {generation++;for(const t of active)t.stop();active.clear()};
+                addEventListener('pihu-suspend',release);
+                addEventListener('pagehide',release);
+                document.addEventListener('visibilitychange',()=>{if(document.hidden)release()});
+              }");
             core.IsMuted=true;
             core.Settings.AreDevToolsEnabled=false;
             core.Settings.AreDefaultContextMenusEnabled=false;
             core.Settings.AreHostObjectsAllowed=false;
             core.NavigationStarting+=(s,e)=>{e.Cancel=e.Uri!=page;if(!e.Cancel){LoadedApp=false;Update(null);}};
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
-            core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
+            core.PermissionRequested+=(s,e)=>{
+                e.SavesInProfile=false;
+                e.State=CoreWebView2PermissionState.Deny;
+                if(!live || !LoadedApp || !IsActive || !IsVisible || e.PermissionKind!=CoreWebView2PermissionKind.Microphone ||
+                    !Uri.TryCreate(e.Uri,UriKind.Absolute,out var origin) || origin.GetLeftPart(UriPartial.Authority)!=page.TrimEnd('/'))return;
+                // Ask the user for each new capture permission, outside the WebView callback.
+                var hold=e.GetDeferral();
+                Dispatcher.BeginInvoke(new Action(()=>{
+                    try{
+                        if(!Quitting && IsVisible && IsActive &&
+                            MessageBox.Show(this,"Allow APNA to use your microphone for this voice request? Audio goes to Sarvam.","Pihu · Microphone",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes
+                            && IsVisible && LoadedApp && core.Source==page)e.State=CoreWebView2PermissionState.Allow;
+                    }finally{hold.Complete();}
+                }));
+            };
             core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             core.WebResourceRequested+=(s,e)=>{
+                if(live)return;
                 var u=new Uri(e.Request.Uri);
                 if(u.Scheme=="blob"||u.Scheme=="data")return;
                 if(u.Scheme!="https"||u.Host!="pihu.example"||u.AbsolutePath.StartsWith("/api/"))
@@ -60,7 +111,7 @@ class Home:Window {
         }catch(Exception){MessageBox.Show("APNA requires Microsoft Edge WebView2 Runtime and the complete extracted folder. Pihu can still perch.","Living Pihu");}
     }
     public void Send(string token,string action){
-        if(action!="tick"){if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;ShowInTaskbar=true;ShowActivated=true;Show();WindowState=WindowState.Normal;Activate();}
+        if(action!="tick" && action!="learning" && action!="quiet" && action!="forget"){if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;ShowInTaskbar=true;ShowActivated=true;Show();WindowState=WindowState.Normal;Activate();}
         if(LoadedApp && token!=null)view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new{token,action}));
     }
     public void Quit(){Quitting=true;view.Dispose();Close();}

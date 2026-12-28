@@ -4,7 +4,7 @@ using static System.Math;
 // Coordinates are the centre of the feet, in physical screen pixels.
 class Motion {
     public double X,Y,Angle,Head,Wing,EyeX,EyeY,Lid=1,Lift,Squash=1,Time;
-    public bool Held,Reduced,Sleeping;
+    public bool Held,Reduced,Sleeping,Calm=false;
     public string State="rest";
     public double Scale=1;
     double startX,startY,age,length,blink=2.7,knock=-10,joy=-10,stretch=15;
@@ -73,9 +73,10 @@ class Motion {
             if(t-joy<.55)hop=12*Sin(PI*(t-joy)/.55);
         }
         Head=Damp(Head,Sleeping?11:EyeX*2.8-9*wake+1.7*Sin(t*1.4)-bank*.32,11,dt);
-        Angle=Damp(Angle,bank,17,dt);
-        Wing=Damp(Wing,flap,48,dt);
+        Angle=Damp(Angle,Calm?bank*.38:bank,17,dt);
+        Wing=Damp(Wing,Calm?flap*.54:flap,48,dt);
         Lift=(Sleeping?-3:0)+1.3*Sin(t*(Sleeping?1.65:2.7))+4*wake+hop;
+        if(Calm)Lift*=.55;
         Squash=squish;
     }
 }

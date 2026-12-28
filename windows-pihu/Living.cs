@@ -29,7 +29,7 @@ class Living:Window {
     System.Speech.Synthesis.SpeechSynthesizer speaker;
     double lastSpoken=-60;
     void CatchPhrase(){
-        if(!talk || pause || snap==null || snap.quiet || bird.Time-lastSpoken<60)return;
+        if(snap?.senior==true || !talk || pause || snap==null || snap.quiet || bird.Time-lastSpoken<60)return;
         try{
             if(speaker==null)speaker=new System.Speech.Synthesis.SpeechSynthesizer();
             foreach(var v in speaker.GetInstalledVoices()){
@@ -86,11 +86,11 @@ class Living:Window {
             if(moved){
                 var area=F.Screen.FromPoint(Desktop.Cursor).WorkingArea;
                 anchor=Motion.Limit((bird.X-area.Left)/area.Width,.1,.9);
-                if(bird.Time-grabTime>.34 && snap!=null && !snap.quiet && !pause){
+                if(snap?.senior!=true && bird.Time-grabTime>.34 && snap!=null && !snap.quiet && !pause){
                     catchPending=true;CatchPhrase();
                 }
                 parkUntil=bird.Time+7;parked=true;bird.Fly();inspect=0;
-            }else {bird.Happy();Bubble();}
+            }else {if(snap?.senior!=true)bird.Happy();Bubble();}
         };
         art.LostMouseCapture+=(s,e)=>{clicked=drag=false;inspect=0;};
         comic.PlacementTarget=art;
@@ -117,7 +117,9 @@ class Living:Window {
         var ink=new SolidColorBrush(Color.FromRgb(51,40,35));
         panel.Children.Add(new TextBlock{TextWrapping=TextWrapping.Wrap,Text=caught?a?.catchMe:(a?.hello??"Hello")+"!   ·   Pihu",FontSize=18,FontWeight=FontWeights.Bold,Foreground=ink,Margin=new Thickness(6,3,0,8)});
         if(a==null){Open();return;}
-        foreach(var action in new[]{caught && a.actions.ContainsKey("call")?"call":a.choice,"listen","plan","call","busy","guide"}){
+        if(a.status=="offline" || a.status=="reconnecting")
+            panel.Children.Add(new TextBlock{Text="Sync pending…",Margin=new Thickness(6),Foreground=ink});
+        foreach(var action in new[]{caught && a.actions.ContainsKey("call")?"call":a.choice,"voice","listen","plan","call","busy","guide","quiet","learning","forget"}){
             if(action==null||!a.actions.TryGetValue(action,out var label))continue;
             bool exists=false;
             foreach(var c in panel.Children)if(c is Button prev && (string)prev.Tag==action)exists=true;
@@ -130,7 +132,7 @@ class Living:Window {
             panel.Children.Add(button);
         }
         var box=new Border{CornerRadius=new CornerRadius(22,22,5,22),Background=new SolidColorBrush(Color.FromRgb(255,250,237)),BorderBrush=ink,BorderThickness=new Thickness(2),Padding=new Thickness(13),Child=panel};
-        comic.Child=box;comic.IsOpen=true;
+        comic.Child=new ScrollViewer{MaxHeight=Max(160,(floor-top)/bird.Scale-35),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=box};comic.IsOpen=true;
     }
     void Place(){
         int x=(int)Round(bird.X-84*bird.Scale),y=(int)Round(bird.Y-132*bird.Scale);
@@ -155,6 +157,7 @@ class Living:Window {
         double pad=72*s;
         bool onEdge=(follow || (fields && owner<0)) && owner!=0 && r.Top>=top && r.Top<next &&
             Min(r.Right,area.Right)-Max(r.Left,area.Left)>2*pad;
+        if(snap?.senior==true && owner>0)onEdge=false;
         if(parked && bird.Time<parkUntil)onEdge=false;
         else parked=false;
         long dest=onEdge?owner:0;
@@ -167,7 +170,7 @@ class Living:Window {
         }
         if(fell||dest!=surface || next<floor-8)bird.Fly(fell);
         surface=dest;floor=next;
-        if(now>tick && !bird.Reduced && !pause && idle>4 && idle<80 && snap!=null && !snap.quiet && !home.IsActive){
+        if(now>tick && !bird.Reduced && !pause && idle>(snap?.senior==true?15:4) && idle<80 && snap!=null && !snap.quiet && !home.IsActive){
             tick=now+4;home.Send(snap.token,"tick");
         }
     }
@@ -179,6 +182,7 @@ class Living:Window {
         bool slow=hidden||full||comic.IsOpen;
         timer.Interval=TimeSpan.FromMilliseconds(slow?140:bird.State=="rest"&&!clicked?32:16);
         if(slow)return;
+        bird.Calm=snap?.senior==true;
         bird.Held=drag;
         if(drag){
             var a=F.Screen.FromPoint(p).WorkingArea;
@@ -188,6 +192,9 @@ class Living:Window {
         bird.Step(dt,tx,ty,top,floor,p.X,p.Y,idle);
         Place();
         var prop=bird.Time<showProp?(snap?.mail==true?"letter":snap?.choice=="listen"?"radio":"phone"):"hand";
+        if(!bird.Reduced && !drag && bird.State=="rest" && snap?.status=="listening"){
+            bird.Head=9;bird.Wing=35+3*Sin(bird.Time*4);
+        }
         art.Draw(bird,prop);
         if(catchPending && !clicked && bird.State=="rest"){
             catchPending=false;

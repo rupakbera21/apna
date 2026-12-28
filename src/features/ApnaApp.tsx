@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { homeNotes, incomingNotes, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
 import { PihuGuide, usePihuWindow } from "./PihuGuide";
+import {PrivatePihu} from "./PrivatePihu";
 import {useWindowsPihu} from "./useWindowsPihu";
 import {PihuCompanion,usePerch} from "./PihuCompanion";
 import {prefKey,type Choice} from "@/lib/pihu-companion";
@@ -2904,7 +2905,7 @@ export function ApnaApp({
   const blockedNote = isSuppressed && resolvedSource?.sourceKind === "note" ? resolvedSource.sourceId : null;
   const hindiVoice = activeDisplayLocale === "hi-IN";
   const home: ActiveScreen = currentMember.simpleView ? "dadi-home" : "ghar";
-  const companionKey = pihuKey(activeDemoFamilyId, activeActor);
+  const companionKey = isPrivateMode ? pihuKey("signed-in",scopeKey) : pihuKey(activeDemoFamilyId, activeActor);
   const companionWindow = usePihuWindow(companionKey, isPrivateMode);
   const pihuNote = incoming && incoming.id !== blockedNote && incoming.authorId !== activeActor &&
     activeDemoMemberIds.includes(incoming.authorId) ? incoming : null;
@@ -2944,7 +2945,38 @@ export function ApnaApp({
     requestWidget(null);
     if(readyForAction())document.querySelector<HTMLButtonElement>('[data-testid="pihu"]')?.click();
   },[widgetRequest,showSplash,screen,home,readyForAction]);
-  useWindowsPihu({identity:JSON.stringify([companionKey,pihuNote?.id,upcoming?.id]),scene:activeDemoFamily.sceneClass,locale:activeDisplayLocale,senior:currentMember.simpleView,available:!!pihuNote,fresh:newMail,due:!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick,blocked:companionBlocked || isPlaying || isGeneratingAudio,perch,ready:readyForAction,run:runWidget});
+  const [privateVoice,setPrivateVoice]=useState<string|null>(null);
+  const closePrivateVoice=useCallback(()=>setPrivateVoice(null),[]);
+  useEffect(()=>{
+    setPrivateVoice(null);
+  },[companionKey]);
+  useEffect(()=>{
+    const stop=()=>{setSaathiStopSignal(x=>x+1);setSaathiSheetOpen(false);setPrivateVoice(null);pauseSharedAudio()};
+    window.addEventListener("pihu-suspend",stop);
+    return ()=>window.removeEventListener("pihu-suspend",stop);
+  },[pauseSharedAudio]);
+  const uid=privateFamily.session?.userId, fid=privateFamily.family?.id;
+  const personal=uid && fid && activePrivateMember && !privateFamily.syncError ?
+    privateFamily.notes.find(n=>n.recipient_id===uid && n.sender_id!==uid && !n.read_at &&
+      isAuthorisedPrivateNote(n,uid,fid,privateFamily.members)) : undefined;
+  const privateBlocked=!!(showSplash || !activePrivateMember || privateVoice || draft || screen==="record" ||
+    screen==="yaadein-create" || isPlaying || isGeneratingAudio || callSheetTarget);
+  useWindowsPihu({
+    identity:JSON.stringify([companionKey,isPrivateMode?personal?.id:pihuNote?.id,isPrivateMode?null:upcoming?.id]),
+    signedOut:privateFamily.enabled && !isPrivateMode,privateMode:isPrivateMode,viewer:activeDisplayName,senior:!!activeAvatarMember.simpleView,
+    scene:isPrivateMode?"sharma":activeDemoFamily.sceneClass,locale:activeDisplayLocale,
+    available:isPrivateMode?!!personal:!!pihuNote,fresh:isPrivateMode?!!personal:newMail,
+    due:!isPrivateMode && !!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick,
+    blocked:isPrivateMode?privateBlocked:companionBlocked || isPlaying || isGeneratingAudio || privateFamily.enabled,
+    status:saathiCompact?.active?saathiCompact.status:isPrivateMode?(privateFamily.syncError?"offline":privateFamily.realtimeStatus):"idle",perch,
+    ready:isPrivateMode?()=>!privateBlocked && !document.querySelector('[role="dialog"]'):readyForAction,
+    voice:()=>{clearPlayer();if(isPrivateMode)setPrivateVoice(companionKey);else setSaathiSheetOpen(true)},
+    run:action=>{
+      if(!isPrivateMode)return runWidget(action);
+      // Bring up the authorised inbox. Opening, reading or replying still needs an explicit tap.
+      navigateTo("ghar","tab");
+    }
+  });
   // The offline Android shell accepts only a scene, locale and non-sensitive state.
   useEffect(()=>{
     const bridge=(window as Window & {ApnaWidget?:{show:(scene:string,locale:string,state:string)=>void}}).ApnaWidget;
@@ -3294,9 +3326,9 @@ export function ApnaApp({
           <main className="apna-shell" data-screen="unavailable">
             <div className="apna-content" style={{ gap: "16px", paddingTop: "32px" }}>
               <BrandLogo variant="dark" height={30} />
-              <h1 className="apna-heading">Demo families are turned off</h1>
+              <h1 className="apna-heading">{privateFamily.enabled ? "Connect your family" : "Demo families are turned off"}</h1>
               <p className="apna-muted">
-                This server has disabled fictional demo households. Sign in with a private family account when enabled.
+                {privateFamily.enabled ? "Sign in with your own email to see family updates on this device." : "Private family sign-in is unavailable."}
               </p>
               <FamilySyncPanel
                 session={privateFamily.session}
@@ -3305,7 +3337,6 @@ export function ApnaApp({
                 onSessionChange={privateFamily.setSession}
                 onRefresh={privateFamily.refreshInbox}
                 onSignOut={privateFamily.signOut}
-                onContinueDemo={() => {}}
               />
             </div>
           </main>
@@ -3316,6 +3347,9 @@ export function ApnaApp({
 
   return (
     <div className="apna-viewport">
+      {isPrivateMode && privateVoice===companionKey && <PrivatePihu key={companionKey} hi={hindiVoice}
+        senior={!!activePrivateMember?.simple_view} close={closePrivateVoice}
+        go={where=>{closePrivateVoice();navigateTo(where==="family"?"family":"ghar","tab")}}/>}
       {/* Screen-reader live announcements */}
       <div className="apna-sr-only" aria-live="polite" aria-atomic="true">
         {announcement}

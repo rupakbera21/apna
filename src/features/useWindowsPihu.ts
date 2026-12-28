@@ -1,33 +1,43 @@
 import {useLayoutEffect,useRef} from "react";
-import {mayKnock,markKnock,suggest,knockDelay,type Choice} from "@/lib/pihu-companion";
+import {markKnock,suggest,perchText,emptyPref,type Choice} from "@/lib/pihu-companion";
 import type {Perch} from "./PihuCompanion";
 import {pihuLines} from "@/lib/pihu";
 import {getUiCatalog} from "@/lib/i18n/messages";
 import type {SupportedLocale} from "@/lib/contracts";
 
+import {desktopNudge} from "@/lib/desktop-pihu";
 type Host = {postMessage:(s:string)=>void} & EventTarget;
 type Context = {
-  identity:string; scene:string; locale:SupportedLocale; senior:boolean;
+  signedOut:boolean; privateMode:boolean; viewer:string; voice:()=>void; status?:string; identity:string; scene:string; locale:SupportedLocale; senior:boolean;
   available:boolean; fresh:boolean; due:boolean; blocked:boolean;
   perch:Perch; ready:()=>boolean; run:(choice:Choice)=>void;
 };
 
-// Only the packaged virtual origin can participate. No note contents, names or IDs cross IPC.
+// Only the packaged demo or dedicated local app can participate. No private names, IDs or note contents cross IPC.
 export function useWindowsPihu(p:Context){
   const last=useRef(""), generation=useRef(""), key=useRef(""), since=useRef(0);
   useLayoutEffect(()=>{
-    if(location.origin!=="https://pihu.example")return;
+    const live=["http://127.0.0.1:43170","http://127.0.0.1:43171"].includes(location.origin);
+    if(!live && location.origin!=="https://pihu.example")return;
     const host=(window as Window & {chrome?:{webview?:Host}}).chrome?.webview;
     if(!host)return;
     const {locale,scene,available,perch,blocked,due,fresh}=p;
     const copy=pihuLines(locale,p.senior,""), ui=getUiCatalog(locale);
     const locked=blocked || !perch.ready;
-    const actions:Partial<Record<Choice,string>>={guide:"APNA"};
+    const actions:Partial<Record<Choice|"voice"|"learning"|"quiet"|"forget",string>>={guide:"APNA"};
     if(!locked){
-      if(available)Object.assign(actions,{listen:ui.dadi.listenFamily,call:ui.home.planCall,busy:copy.busy});
+      if(live){
+        const [,wake,,learn,forget]=perchText(locale);
+        actions.voice="Pihu · हिन्दी / English";
+        actions.quiet=perch.quiet?wake:copy.quiet;
+        actions.learning=(perch.pref.learn?"✓ ":"")+learn;
+        if(perch.pref.learn)actions.forget=forget;
+      }
+      if(p.privateMode && available)actions.listen=ui.home.latestFromHome;
+      if(!p.privateMode && available)Object.assign(actions,{listen:ui.dadi.listenFamily,call:ui.home.planCall,busy:copy.busy});
       if(due)actions.plan=ui.home.planCall;
     }
-    const choice=locked || perch.quiet ? "guide" : suggest(perch.pref,fresh,due,available);
+    const choice=locked || perch.quiet ? "guide" : p.privateMode ? (available?"listen":"guide") : suggest(perch.pref,fresh,due,available);
     const signature=JSON.stringify([p.identity,scene,locale,locked,perch.quiet,fresh,due,actions,choice]);
     if(signature!==key.current){
       generation.current=crypto.randomUUID();
@@ -35,7 +45,7 @@ export function useWindowsPihu(p:Context){
       since.current=Date.now();
     }
     const token=generation.current;
-    const payload=JSON.stringify({token,scene:scene.split("-").pop(),locale,hello:copy.hello,catchMe:copy.catchMe,
+    const payload=JSON.stringify({token,scene:scene.split("-").pop(),locale,senior:p.senior,status:p.status,hello:copy.hello+(p.privateMode || p.signedOut?"":" · "+p.viewer),catchMe:copy.catchMe,
       actions,choice,quiet:perch.quiet,mail:!locked && fresh && !perch.quiet});
     if(payload!==last.current){host.postMessage(payload);last.current=payload}
     const receive=(event:Event)=>{
@@ -43,13 +53,16 @@ export function useWindowsPihu(p:Context){
       if(m?.token!==token || locked || !p.ready())return;
       if(m.action==="tick"){
         const now=Date.now();
-        if(!perch.quiet && (fresh || due || (perch.pref.learn && available)) && mayKnock(perch.pref,now)
-          && now-since.current>=knockDelay(perch.pref,due) && !document.querySelector("input:focus,textarea:focus")){
+        if(!perch.quiet && (fresh || due || (!p.privateMode && perch.pref.learn && available)) && desktopNudge(perch.pref,p.senior,due,since.current,now) && !document.querySelector("input:focus,textarea:focus")){
           since.current=now;
           perch.update(x=>markKnock(x,now));
           host.postMessage(JSON.stringify({token,knock:true}));
         }
       }else if(Object.prototype.hasOwnProperty.call(actions,m.action)){
+        if(m.action==="quiet")return perch.mute();
+        if(m.action==="forget")return perch.update(x=>({...x,learn:false,scores:emptyPref().scores,periods:[],ignored:false}));
+        if(m.action==="learning")return perch.update(x=>x.learn?{...x,learn:false,scores:[0,0,0],periods:[],ignored:false}:{...x,learn:true});
+        if(m.action==="voice")return p.voice();
         perch.choose(m.action);
         p.run(m.action);
       }

@@ -252,26 +252,28 @@ export function usePrivateFamily(options?: {
     return { signedOut: true as const, remoteRevoked };
   }, [session?.accessToken, cancelPendingRefresh, teardownRealtime]);
 
+  const inboxRequest=useRef(0);
   const refreshInbox = useCallback(
     async (overrideSession?: PrivateSession) => {
       const active = overrideSession ?? session;
       if (!enabled || !active) return;
       const epoch = sessionEpochRef.current;
+      const pending=++inboxRequest.current;
       setLoading(true);
-      setSyncError(null);
       try {
         const [famRes, notesRes] = await Promise.all([
           authFetch("/api/family", {}, active),
           authFetch("/api/family/notes", {}, active),
         ]);
-        if (epoch !== sessionEpochRef.current) return;
+        if (epoch !== sessionEpochRef.current || pending!==inboxRequest.current) return;
         if (famRes.status === 401 || notesRes.status === 401) {
           await signOut();
           return;
         }
+        setSyncError(famRes.ok && notesRes.ok ? null : "Unable to sync family updates.");
         if (famRes.ok) {
           const famData = (await famRes.json()) as { family: PrivateFamilyRow | null; members: PrivateMemberRow[] };
-          if (epoch !== sessionEpochRef.current) return;
+          if (epoch !== sessionEpochRef.current || pending!==inboxRequest.current) return;
           const nextMembers = famData.members ?? [];
           const stillMember =
             Boolean(famData.family) && nextMembers.some((m) => m.user_id === active.userId);
@@ -282,6 +284,7 @@ export function usePrivateFamily(options?: {
             setInboxSyncVersion(0);
             setInboxHasMore(false);
             onSignOutRef.current?.();
+            return;
           } else {
             setFamily(famData.family);
             setMembers(nextMembers);
@@ -289,18 +292,18 @@ export function usePrivateFamily(options?: {
         }
         if (notesRes.ok) {
           const noteData = (await notesRes.json()) as { notes: PrivateNoteRow[] };
-          if (epoch !== sessionEpochRef.current) return;
+          if (epoch !== sessionEpochRef.current || pending!==inboxRequest.current) return;
           const nextNotes = noteData.notes ?? [];
           setNotes(nextNotes);
           setInboxHasMore(nextNotes.length >= 50);
           setInboxSyncVersion((v) => v + 1);
         }
       } catch {
-        if (epoch === sessionEpochRef.current) {
+        if (epoch === sessionEpochRef.current && pending===inboxRequest.current) {
           setSyncError("Could not refresh your family updates right now.");
         }
       } finally {
-        if (epoch === sessionEpochRef.current) {
+        if (epoch === sessionEpochRef.current && pending===inboxRequest.current) {
           setLoading(false);
         }
       }
@@ -349,6 +352,7 @@ export function usePrivateFamily(options?: {
           if (subscribeEpoch !== sessionEpochRef.current) return;
           const newRow = payload.new as PrivateNoteRow | undefined;
           if (payload.eventType === "INSERT" && newRow?.id) {
+            if(newRow.family_id!==family.id || (newRow.sender_id!==subscribedUserId && newRow.recipient_id!==subscribedUserId))return;
             setNotes((prev) => (prev.some((n) => n.id === newRow.id) ? prev : [newRow, ...prev]));
             if (newRow.sender_id !== subscribedUserId) {
               onIncomingRef.current?.(newRow);
@@ -376,13 +380,16 @@ export function usePrivateFamily(options?: {
   useEffect(() => {
     if (!enabled || !session) return;
     const onFocus = () => void refreshInbox(session);
+    const timer=location.origin==="http://127.0.0.1:43171"
+      ? window.setInterval(onFocus,realtimeStatus==="connected"?180000:45000) : undefined;
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onFocus);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("focus", onFocus);
       window.removeEventListener("online", onFocus);
     };
-  }, [enabled, session, refreshInbox]);
+  }, [enabled, session, refreshInbox,realtimeStatus]);
 
   const sendPrivateNote = useCallback(
     async (params: {

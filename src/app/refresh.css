@@ -1546,3 +1546,30 @@ html[data-night] :is(.pi-voice-entry .pi-mic,.idea-list button[aria-pressed=true
   background:#ffdfa0; color:#152320;
 }
 html[data-night] .idea-list button[aria-pressed=true] { border-color:#ffdfa0; background:#324038 }
+
+/* Keep the voice controls, player and notices on separate rows. */
+.apna-viewport:has(.apna-saathi-strip, .apna-mini-player, .pihu-dock) .apna-toast {
+  top: calc(env(safe-area-inset-top, 0px) + 10px);
+  bottom: auto;
+  overflow-wrap: anywhere;
+}
+.apna-shell:has(.apna-saathi-strip) .apna-mini-player {
+  bottom: calc(160px + var(--safe-bottom));
+}
+.apna-shell:has(.apna-saathi-strip) > .apna-content.has-mini {
+  padding-bottom: calc(252px + var(--safe-bottom));
+}
+@media (max-width: 380px) {
+  .apna-content { padding-inline: 14px; }
+  .apna-shell .pi-guide { gap: 2px; padding-inline: 3px 8px; }
+  .pi-voice-entry > span:first-child { min-width: 0; }
+  .apna-shell .display-options > button { flex: auto; white-space: normal; }
+  .apna-shell .ghar-respond button { min-width: 0; overflow-wrap: anywhere; }
+  .apna-saathi-strip { gap: 5px; padding-inline: 7px; }
+  .apna-dadi-large :is(button, h1, h2, p) { overflow-wrap: anywhere; white-space: normal; }
+}
+@media (min-width: 960px) {
+  .apna-desktop-layout { align-items: start; }
+  .apna-desktop-rail { gap: 18px; }
+  .apna-rail-card { overflow-wrap: anywhere; }
+}

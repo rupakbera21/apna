@@ -486,15 +486,16 @@ export function ReviewView({
         </span>
       </div>
 
-      {locked && (
+      {retrying && !isSending && (
         <div style={{ display: "flex", justifyContent: "center" }}>
-          <ProcessingWave label={isSending ? (hindi ? "भेजा जा रहा है…" : "Sending…") : (hindi ? "कृपया रुकें…" : "Listening again…")} />
+          <ProcessingWave label={hindi ? "कृपया रुकें…" : "Listening again…"} />
         </div>
       )}
 
       <button
         type="button"
         className="apna-btn-primary"
+        aria-busy={isSending}
         disabled={
           locked ||
           !text.trim() ||

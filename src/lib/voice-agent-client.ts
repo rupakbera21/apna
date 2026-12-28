@@ -1,5 +1,5 @@
 "use client";
-import { pihuPlaybackTone } from "./pihu-tone";
+import { PIHU_LIFT, pihuPlaybackTone } from "./pihu-tone";
 
 
 import type { SaathiLocale } from "@/lib/voice-saathi-constants";
@@ -350,7 +350,8 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         firstOutput = false;
         internal.nextPlayTime = Math.max(internal.nextPlayTime, context.currentTime + 0.15);
       }
-      await output(audio, sampleRate);
+      // Let the SDK schedule using the adjusted duration to avoid gaps between packets.
+      await output(audio, Math.round((sampleRate || 16000) * PIHU_LIFT));
     };
 
     const origStart = internal.start.bind(audioInterface);

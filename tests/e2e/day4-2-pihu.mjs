@@ -77,6 +77,7 @@ try {
     timeout: 160000,
     waitUntil: "domcontentloaded",
   });
+  await page.getByRole("button", {name:"Skip intro",exact:true}).click();
   await id("pihu").waitFor();
   await shots("Sharma");
   const dialog = page.getByRole("dialog");
@@ -91,7 +92,7 @@ try {
   console.log("PASS speaker tap plays only fixed UI copy");
 
   await id("pi-call").click();
-  assert.match(await dialog.innerText(), /Call Dadi/);
+  assert.match(await dialog.innerText(), /Call preview · Dadi/);
   await page.keyboard.press("Escape");
   const pos = await id("pihu").boundingBox();
   await page.mouse.move(pos.x + 27, pos.y + 24);
@@ -144,7 +145,7 @@ try {
   assert.match(await outfit(), /iyer/);
   await id("pihu").click();
   await id("pi-voice").click();
-  await page.getByText(/not configured on this server yet/i).waitFor();
+  await page.getByText(/Live conversation is unavailable/i).waitFor();
   await dialog.locator("svg.pihu").waitFor();
   await page.keyboard.press("Escape");
   await id("ghar-family-switch").click();

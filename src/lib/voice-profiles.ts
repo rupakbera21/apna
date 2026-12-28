@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "./contracts";
 
-export const VOICE_PROFILE_VERSION = "v6";
+export const VOICE_PROFILE_VERSION = "v7";
 
 export const DeliveryToneSchema = z.enum([
   "everyday",
@@ -125,6 +125,7 @@ export const VERIFIED_BULBUL_SPEAKERS = new Set([
   "dev_en_conversational",
   "shubh_en_narration_gentle",
   "aparna_en_companion",
+  "aparna_hi_kyc",
   "roopa_en_conversational",
   "roopa_hi_conversational",
 ]);
@@ -139,9 +140,10 @@ export const VOICE_PROFILES: Record<
   Character,
   Partial<Record<SupportedLocale, VoiceProfile>>
 > = {
+  // APNA Saathi v5 uses Aparna KYC for both live languages.
   pihu: {
-    "hi-IN": persona("pihu","hi-IN","roopa_hi_companion",0.94,"gentle","simran_hi_conversation"),
-    "en-IN": persona("pihu","en-IN","sophia_en_conversational",0.94,"friendly","simran_en_customer"),
+    "hi-IN": persona("pihu","hi-IN","aparna_hi_kyc",0.96,"gentle","simran_hi_conversation"),
+    "en-IN": persona("pihu","en-IN","aparna_hi_kyc",0.96,"friendly","simran_en_customer"),
   },
   mili: {
     "bn-IN": persona("mili","bn-IN","roopa_bn_conversational",1.03,"friendly","shreya_hi_conversational"),

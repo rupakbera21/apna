@@ -1288,7 +1288,7 @@ export function ApnaApp({
 
     sending.current = true;
     setIsPrivateSending(true);
-    setToastMsg("Sending…");
+    setToastMsg(null);
     const scopeEpoch = sessionScopeEpochRef.current;
     try {
       const resolvedLocale: SupportedLocale = resolveNoteSourceLocale(

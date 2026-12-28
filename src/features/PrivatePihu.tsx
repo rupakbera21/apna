@@ -1,3 +1,4 @@
+import { tunePihuClip } from "@/lib/pihu-tone";
 import {useLayoutEffect,useRef,useState} from "react";
 import {BottomSheet} from "@/components/BottomSheet";
 import {Pihu} from "@/components/Pihu";
@@ -50,6 +51,7 @@ export function PrivatePihu({hi,senior,close,go}:{hi:boolean; senior:boolean;clo
           const reply=await fetch("/api/narrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,actorId:"pihu",languageCode:locale}),signal});
           if(!reply.ok)return;
           const audio=new Audio("data:audio/wav;base64,"+(await reply.json()).audioBase64);
+          tunePihuClip(audio);
           if(signal.aborted)return;
           signal.addEventListener("abort",()=>audio.pause(),{once:true});
           await audio.play();

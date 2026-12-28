@@ -18,8 +18,10 @@
   gap: 12px;
   text-align: left;
   width: 100%;
-  background: var(--sunlight-soft);
-  padding: 10px 12px;
+  background: transparent;
+  border: none;
+  overflow-wrap: anywhere;
+  padding: 6px 4px;
 }
 .entry span {
   flex: 1;
@@ -100,3 +102,7 @@
   display: block;
   margin-top: 15px;
 }
+.entry:hover, .entry:focus-visible { background: var(--sunlight-soft); }
+.entry svg { flex: none; }
+.entry span { min-width: 0; }
+.entry small { margin-top: 1px; font-size: 13px; }

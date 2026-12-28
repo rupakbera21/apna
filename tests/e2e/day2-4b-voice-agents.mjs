@@ -217,6 +217,14 @@ async function run() {
       window.WebSocket = FakeVoiceWebSocket;
     });
 
+    const farewells = [];
+    await simPage.route("**/api/narrate", async r => {
+      const payload = r.request().postDataJSON();
+      if (payload.actorId === "pihu") {
+        farewells.push({ ...payload, live: await simPage.evaluate(() => window.__lateMicTracks.some(t => t.readyState === "live")) });
+      }
+      await r.fulfill({json:{speaker: "aparna_hi_kyc", audioBase64:makeSilentWavBase64(0.4)}});
+    });
     await simPage.route("**/api/assistant/voice-session", (r) =>
       r.fulfill({ status: 200, json: { enabled: true } })
     );
@@ -267,7 +275,7 @@ async function run() {
     await simPage.getByRole("button", { name: /Start voice/i }).click();
     await simPage.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible", timeout: 8000 });
     await simPage.locator(".apna-saathi-strip").waitFor({ state: "visible", timeout: 5000 });
-    assert(await simPage.evaluate(() => window.__voiceLocale === "Hindi" && window.__greeting.startsWith("नमस्ते")),
+    assert(await simPage.evaluate(() => window.__voiceLocale === "Hindi" && window.__greeting === "हाय, मैं पीहू हूँ। घर की खबर सुनें?"),
       "Hindi selection reaches the SDK in an English UI");
     assert(true, "6. Hands-free OPEN_MEMORIES navigated to Yaadein with compact Saathi strip visible");
 
@@ -655,6 +663,7 @@ async function run() {
       "31. Explicit confirmation saves one demo reminder");
     const clips = [];
     await simPage.route("**/api/narrate", async r => {
+      if (r.request().postDataJSON().actorId === "pihu") return r.fallback();
       clips.push(r.request().postDataJSON().text);
       await r.fulfill({json:{ audioBase64:makeSilentWavBase64(20), mimeType:"audio/wav" }});
     });
@@ -687,14 +696,15 @@ async function run() {
     await say("Take this to Calls","calls");
     await say("ghar chalo","dadi-home");
     assert(await simPage.evaluate(() => window.__wsCount) === sockets, "33. All commands used the same connected session");
-    const previousGoodbyes = await simPage.evaluate(() => window.__farewells.length);
+    const previousGoodbyes = farewells.length;
     await say("बंद करो");
     await simPage.locator(".apna-saathi-strip").waitFor({ state: "hidden", timeout: 4000 });
     assert(await simPage.evaluate(() => window.__lateMicTracks.every(t => t.readyState === "ended")),
       "22. Dadi spoken stop ends every mic track");
 
-    const endings = await simPage.evaluate(() => window.__farewells);
-    assert(endings.length === previousGoodbyes + 1 && endings.at(-1).lang === "hi-IN" &&
+    const endings = farewells;
+    assert(await simPage.evaluate(() => window.__farewells.length === 0), "No device voice for farewells");
+    assert(endings.length === previousGoodbyes + 1 && endings.at(-1).languageCode === "hi-IN" &&
       endings.at(-1).text.includes("दादी") && !endings.at(-1).live,
       "27. One localized goodbye follows mic teardown");
     assert(pageErrors.length === 0, `12. Zero uncaught page errors (got ${pageErrors.length}: ${pageErrors.join("; ")})`);

@@ -1077,3 +1077,11 @@ Branch `feature/day4-4-content-studio` starts at Day 4.3 commit d71a49c. Keep PR
 ### Day 5 voice refinement
 - Preserve familiar Bengali address in Mili's message. Expected “মিলি বলছে, মা কেমন আছো তুমি?” Avoid mixing “আছেন” with “তুমি”. Compare approved input, translation, narration and playback separately.
 - Review Pihu tap narration cadence and warmth separately from household character voices. Keep Day 4.3 voice profiles unchanged during the audition.
+
+## Day 4.5 · Your week at home
+
+Local branch feature/day4-5-family-briefing builds on f4d5b45. In the public demo, tap Pihu’s weekly row on Ghar or the elder home. It uses seven IST calendar dates including today through now. Review incoming notes, event mentions, tentative plans, linked replies and call reminders. Active plans are shown independently of the seven-day note window. The selected contact opens the existing call preview, note composer or editable reminder. No automatic dial, send or calendar write. Demo state is session-only.
+
+The summary is a local rules-based view. Question and event keywords are hints, not a complete language classifier. Only explicit parent-linked responses to the author mark an item answered. The current Calls suppression and household/member visibility checks apply. Excluded private mode. Titles cover all APNA locales. Detailed labels use English, Hindi, Bengali or Tamil. The optional Cowork panel is English.
+
+Cowork is an optional manual handoff. Inspect a task containing only numbered category, age and reminder-state rows (up to 12), copy it deliberately, sign in to Indus Cowork separately, then paste there. Enter a suggested N-number back in the same sheet to locate the local contact for review. These references are temporary. No remote API, login, content transfer, background schedule or provider execution is implied. Never paste transcripts, credentials or phone numbers. Test offline with tests/weekly.test.ts and tests/e2e/day4-5-weekly.mjs on 127.0.0.1:3445.

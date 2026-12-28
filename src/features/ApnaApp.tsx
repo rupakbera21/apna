@@ -1,5 +1,6 @@
 "use client";
 
+import { WeeklyBrief } from "./WeeklyBrief";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { homeNotes, incomingNotes, openingMessage, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
 import { PihuIdleHelp, guidance } from "./PihuHelp";
@@ -1910,6 +1911,24 @@ export function ApnaApp({
         targetLanguage: currentMember.locale,
       });
 
+  const renderWeek = () => !isPrivateMode && (
+    <WeeklyBrief key={JSON.stringify([activeDemoFamilyId, activeActor, activeDisplayLocale])}
+      home={activeDemoFamily} viewer={activeActor} notes={notes} reminders={reminders}
+      now={Math.max(gharNowTick,Date.now())} blocked={blockedNote} locale={activeDisplayLocale}
+      onCall={id => openDemoCall(activeDisplayLocale===activeDemoFamily.primaryIndicLocale ? activeDemoMembers[id].hindiName : activeDemoMembers[id].name,id)}
+      onReply={note => {
+        clearPlayer();
+        setReplyParentNoteId(note.id);
+        navigateTo("record","forward");
+      }}
+      onPlan={(id, existing) => {
+        setFocusedReminderId(existing ?? null);
+        setPreviewReminder(existing ? null : id);
+        navigateTo("calls","forward");
+      }}
+    />
+  );
+
   const renderGhar = () => {
     const recentNotes = received.slice(1);
     const playingHere = isPlaying && (isPrivateMode || (incoming?.id === latestNote?.id && !activeAudioKey?.startsWith("calls:") && !activeAudioKey?.startsWith("yaadein:")));
@@ -2138,6 +2157,7 @@ export function ApnaApp({
           </button>
         </nav>
 
+      {renderWeek()}
         {!isPrivateMode && (() => {
           const st = activeDemoFamily.story;
           const featuredMem = demoMemories.find(
@@ -2555,6 +2575,7 @@ export function ApnaApp({
         <span>{elderSaathiLabel}</span>
       </button>
 
+      {renderWeek()}
       {(() => {
         const vr = selectViewerReminders(reminders, activeActor);
         if (vr.active.length === 0 && !incoming) return null;

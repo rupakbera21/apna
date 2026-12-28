@@ -71,7 +71,7 @@ interface CallsAssistantViewProps {
   focusedReminderId?: string | null;
   onClearFocusedReminder?: () => void;
   onClearHandoff: () => void;
-  onOpenCallPreview: (name: string) => void;
+  onOpenCallPreview: (name: string, id: ActorId, question?: string) => void;
   onPlaySourceText: (text: string, label: string, key: string) => void;
   /** Plays the newest visible update authored specifically by authorId. Returns false if none exists. */
   onPlayAuthorUpdate?: (authorId: ActorId) => boolean;
@@ -85,6 +85,8 @@ interface CallsAssistantViewProps {
   onOpenSaathi?: () => void;
   /** Optional voice proposal dispatched from the app-level persistent Saathi session. */
   voiceControls?: React.ReactNode;
+  previewReminder?: ActorId | null;
+  onConsumePreviewReminder?: () => void;
   incomingSaathiProposal?: { id: number; proposal: VoiceActionProposal } | null;
   onConsumeSaathiProposal?: (id: number) => void;
   onConfirmReminder: (reminder: CallReminder) => void;
@@ -146,6 +148,8 @@ export function CallsAssistantView({
   onGoHome,
   onOpenSaathi,
   voiceControls,
+  previewReminder,
+  onConsumePreviewReminder,
   incomingSaathiProposal,
   onConsumeSaathiProposal,
   onConfirmReminder,
@@ -324,6 +328,16 @@ export function CallsAssistantView({
     setCustomDateTime(toIstDateTimeLocalValue(iso));
   };
 
+  // A tap is a manual reminder, with a known recipient and an editable preset.
+  useEffect(() => {
+    if (!previewReminder) return;
+    if (!isPrivateMode && previewReminder !== viewerId && members[previewReminder]) {
+      openReminderSheet({ draftContactId: previewReminder });
+    }
+    onConsumePreviewReminder?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [previewReminder]);
+
   // Consume proposals dispatched by the lifted app-level Saathi session.
   useEffect(() => {
     if (!incomingSaathiProposal) return;
@@ -466,7 +480,7 @@ export function CallsAssistantView({
     const effectiveContactName = hindi ? effectiveMember.hindiName : effectiveMember.name;
     confirmingRef.current = true;
 
-    const matchingSource = source && source.contactId === effectiveContactId ? source : null;
+    const matchingSource = !isSuppressed && source && source.contactId === effectiveContactId ? source : null;
 
     const reminder: CallReminder = {
       id:
@@ -491,7 +505,7 @@ export function CallsAssistantView({
             : `Call ${effectiveContactName}`,
       question: matchingSource ? activeQuestion : null,
       evidenceQuote: matchingSource && !isSuppressed ? activeEvidence : null,
-      rawTimePhrase: scopedAnalysis?.timePhrase ?? null,
+      rawTimePhrase: matchingSource ? scopedAnalysis?.timePhrase ?? null : null,
       dueAtIso: due.toISOString(),
       timeZone: "Asia/Kolkata",
       state: "confirmed",
@@ -658,9 +672,9 @@ export function CallsAssistantView({
             disabled={focusedReminder ? false : !contactMember || !contactName}
             onClick={() => {
               if (focusedReminder) {
-                onOpenCallPreview(focusedReminder.contactName);
-              } else if (contactName) {
-                onOpenCallPreview(contactName);
+                onOpenCallPreview(focusedReminder.contactName, focusedReminder.contactId);
+              } else if (contactName && source) {
+                onOpenCallPreview(contactName, source.contactId, isSuppressed ? undefined : activeQuestion ?? undefined);
               }
             }}
           >

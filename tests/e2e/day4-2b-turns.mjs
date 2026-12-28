@@ -164,6 +164,8 @@ try {
   assert.match(await page.innerText("body"), /Paati|பாட்டி/);
   console.log("PASS Tamil contextual AI → editable Paati draft");
   await page.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.locator('main[data-demo-family="iyer-sandbox"]').waitFor();
+  await switchTo("sharma");
   await open();
   await page.evaluate(() => (window.delay = true));
   await id("turn-mic").click();

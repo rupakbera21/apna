@@ -40,7 +40,7 @@ interface YaadeinDetailViewProps {
   onPlayOriginal: (originalUrl: string, assetKey: string) => void;
   onStopAudio: () => void;
   onTogglePause: () => void;
-  onOpenCallPreview: (personName: string, question?: string) => void;
+  onOpenCallPreview: (personName: string, question?: string, chosenId?: string) => void;
   onTakeToCalls?: (personName: string, question: string, contactId?: string, line?: string) => void;
   /** Non-self demo contact options for personal call prompts when memory has no recipient. */
   contactOptions?: Array<{ id: string; name: string; hindiName: string }>;
@@ -509,7 +509,7 @@ export function YaadeinDetailView({
               className="apna-btn-secondary"
               disabled={!effectiveTargetName}
               style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
-              onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, callQuestion)}
+              onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, callQuestion, effectiveTargetId)}
             >
               <Phone size={16} />
               {copy.preview}

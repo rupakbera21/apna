@@ -35,7 +35,11 @@ Demo updates stay in this tab. The New marker clears when that person opens the 
 3. Type “Dadi, which spoon did you use?” and choose **Take to Calls**. Check the source quote and **Call Dadi (preview)**. The demo never dials or sends a message.
 4. To use your own fictional example, open **Yaadein → Add a memory → Voice story**. Record a short story for Saaras transcription. **Suggest line breaks** sends the same recording to Sarvam Dictate only on request. APNA accepts spacing changes after review and keeps the original audio. If words or quantities differ, edit the text yourself.
 
-Demo families and new memories reset on reload. Set `APNA_DEMO_ONBOARDING_ENABLED=false` before building to hide custom demo creation. Signed-out demo access does not enable private accounts. The reader offers ten Indian listening languages plus English. Choose Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia on Ghar. The line controls, question prompt and call preview disclosure follow your display language. Changing the listening language affects narration only. Some secondary screens still use English or Hindi.
+The public demo remembers the last built-in household and profile on this browser, alongside that profile’s language preferences. Reset this demo returns to Sharma. Custom households, notes, recordings, reminders and new memories still disappear on reload. With storage blocked, the demo starts fresh.
+
+From Ghar, choose a sender’s call preview, or follow the recipe question into Calls. Leave a note opens an editable draft addressed to that person. Remind me later opens a time picker for confirmation. Neither path dials, sends or schedules anything on its own.
+
+Set `APNA_DEMO_ONBOARDING_ENABLED=false` before building to hide custom demo creation. Signed-out demo access does not enable private accounts. The reader offers ten Indian listening languages plus English. Choose Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia on Ghar. The line controls, question prompt and call preview disclosure follow your display language. Changing the listening language affects narration only. Some secondary screens still use English or Hindi.
 
 For offline QA run `npm test -- tests/virasat.test.ts`. With Chromium and playwright-core installed, point `APNA_BASE_URL` to the local build and run `node tests/e2e/day3-4-virasat.mjs`. The browser test uses simulated microphone input and mocked provider responses.
 

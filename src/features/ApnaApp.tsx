@@ -76,6 +76,8 @@ import { ReviewView } from "./ReviewView";
 import { RadioView } from "./RadioView";
 import { LanguageSheet } from "./LanguageSheet";
 import { getLanguageMeta, resolveNoteSourceLocale } from "@/lib/languages";
+import { forgetSelection, readSelection, rememberSelection } from "@/lib/demo-resume";
+import { callNext } from "@/lib/i18n/call-next";
 import { previewNotice, reading } from "@/lib/i18n/reading";
 import { getUiCatalog, interpolate } from "@/lib/i18n/messages";
 import {
@@ -168,9 +170,12 @@ export function ApnaApp({
   const autoplayRef = useRef<string | null>(null);
   const [pendingLanguage, setPendingLanguage] = useState<SupportedLocale | null>(null);
   const [retryLanguage, setRetryLanguage] = useState<SupportedLocale | null>(null);
-  const [replyParentNoteId, setReplyParentNoteId] = useState<string | null>(
-    null
-  );
+  const [replyParentNoteId, setParentId] = useState<string | null>(null);
+  const [callRecipient, setCallRecipient] = useState<ActorId | null>(null);
+  const setReplyParentNoteId = useCallback((id: string | null) => {
+    setCallRecipient(null);
+    setParentId(id);
+  }, []);
   const [selectedPrivateNote, setSelectedPrivateNote] = useState<PrivateNoteRow | null>(null);
   const [selectedPrivateNoteId, setSelectedPrivateNoteId] = useState<string | null>(null);
   const [selectedPrivateSyncVersion, setSelectedPrivateSyncVersion] = useState(0);
@@ -312,7 +317,10 @@ export function ApnaApp({
   );
 
   // Reusable iOS-style bottom sheets
-  const [callSheetTarget, setCallSheetTarget] = useState<string | null>(null);
+  const [previewReminder, setPreviewReminder] = useState<ActorId | null>(null);
+  const [callSheetTarget, setCallSheetTarget] = useState<{
+    name: string; id: ActorId; question?: string;
+  } | null>(null);
   const [resetSheetOpen, setResetSheetOpen] = useState(false);
 
   // V4: Dadi Reading Mode (A / A+) persisted in localStorage
@@ -449,10 +457,11 @@ export function ApnaApp({
     callsAudioTokenRef.current += 1;
     setDraft(null);
     setReplyParentNoteId(null);
+    setPreviewReminder(null);
     setCallSheetTarget(null);
     setEdition(createInitialSampleEdition());
     setScreen("ghar");
-  }, [pauseSharedAudio]);
+  }, [pauseSharedAudio, setReplyParentNoteId]);
 
   const privateFamilyMembersRef = useRef<Array<{ user_id: string; display_name: string }>>([]);
   const privateFamily = usePrivateFamily({
@@ -928,7 +937,7 @@ export function ApnaApp({
         setPrivateAudioError(null);
       }
     }
-  }, [scopeKey, resetPrivateToDemo, pauseSharedAudio]);
+  }, [scopeKey, resetPrivateToDemo, pauseSharedAudio, setReplyParentNoteId]);
 
   const activePrivateMember = isPrivateMode ? privateFamily.currentMember : null;
   const activeDisplayLocale: SupportedLocale = isPrivateMode
@@ -952,6 +961,30 @@ export function ApnaApp({
     setDemoListeningLocale(loaded.listeningLocale);
     setDemoCaptureLocale(loaded.captureLocale);
   }, [isPrivateMode, activeDemoFamilyId, activeActor, currentMember.locale]);
+
+  // Restore only a validated demo identity, below the splash and after hydration.
+  const resumed = useRef(false);
+  const canResume = demoFamiliesEnabled && !privateFamily.enabled && !isPrivateMode;
+  useEffect(() => {
+    if (resumed.current) return;
+    resumed.current = true;
+    if (!canResume) return;
+    const saved = readSelection();
+    if (!saved) return;
+    const family = getDemoFamily(saved.family);
+    const member = family.members[saved.actor];
+    const seeded = homeNotes(family);
+    const prefs = loadLanguagePrefs(saved.family, saved.actor, member.locale);
+    setActiveDemoFamilyId(saved.family);
+    setActiveActor(saved.actor);
+    setNotes(seeded);
+    setDemoMemories(family.createSeedMemories());
+    setEdition(homeEdition(family, seeded, saved.actor, prefs.listeningLocale));
+    setDemoDisplayLocale(prefs.displayLocale);
+    setDemoListeningLocale(prefs.listeningLocale);
+    setDemoCaptureLocale(prefs.captureLocale);
+    setScreen(member.simpleView ? "dadi-home" : "ghar");
+  }, [canResume]);
 
   // Keep <html lang> synced to the active reading language.
   useEffect(() => {
@@ -1242,6 +1275,7 @@ export function ApnaApp({
       sending.current ||
       retryRef.current ||
       activeActor === recipientId ||
+      (callRecipient !== null && recipientId !== callRecipient) ||
       !activeDemoMemberIds.includes(recipientId) ||
       !activeDemoMembers[recipientId]
     ) {
@@ -1371,7 +1405,7 @@ export function ApnaApp({
       setSelectedPrivateNoteId((prev) => (prev === noteId ? null : prev));
       setPrivateAudioError(null);
       setReplyTargetPrivate((prev) => (prev?.parentNoteId === noteId ? null : prev));
-      setReplyParentNoteId((prev) => (prev === noteId ? null : prev));
+      setParentId((prev) => (prev === noteId ? null : prev));
       setEdition(createInitialSampleEdition());
     },
     [pauseSharedAudio]
@@ -1484,7 +1518,7 @@ export function ApnaApp({
             hindiName: replyTargetPrivate.recipientName,
           }
         : undefined)
-    : (replyParent && activeDemoMemberIds.includes(replyParent.authorId) ? activeDemoMembers[replyParent.authorId] : undefined);
+    : callRecipient ? activeDemoMembers[callRecipient] : (replyParent && activeDemoMemberIds.includes(replyParent.authorId) ? activeDemoMembers[replyParent.authorId] : undefined);
   const received = isPrivateMode ? [] : incomingNotes(activeDemoFamily,notes,activeActor);
   const incoming = received[0];
   const sender = incoming && activeDemoMembers[incoming.authorId];
@@ -1579,7 +1613,7 @@ export function ApnaApp({
     }
   };
 
-  const switchDemoFamily = (nextId: HomeId, forceDiscard = false, created?:Home) => {
+  const switchDemoFamily = (nextId: HomeId, forceDiscard = false, created?:Home, resetting = false) => {
     if (nextId === activeDemoFamilyId) {
       setFamilySheetOpen(false);
       return;
@@ -1590,7 +1624,7 @@ export function ApnaApp({
       return;
     }
     // Synchronously save current household snapshot & claim a fresh generation.
-    demoSnapshotsRef.current.set(activeDemoFamilyId, {
+    if (!resetting) demoSnapshotsRef.current.set(activeDemoFamilyId, {
       notes,
       demoMemories,
       reminders,
@@ -1611,6 +1645,7 @@ export function ApnaApp({
     setReplyParentNoteId(null);
     setReplyTargetPrivate(null);
     setDraft(null);
+    setPreviewReminder(null);
     setCallSheetTarget(null);
     saathiHistoryRef.current = [];
     setFamilySheetOpen(false);
@@ -1622,13 +1657,14 @@ export function ApnaApp({
     const nextMems = snap?.demoMemories ?? nextFam.createSeedMemories();
     const nextRems = snap?.reminders ?? [];
     const nextActor =
-      snap?.activeActor && nextFam.memberIds.includes(snap.activeActor)
+      !resetting && snap?.activeActor && nextFam.memberIds.includes(snap.activeActor)
         ? snap.activeActor
         : nextFam.defaultViewer;
     const nextPrefs = loadLanguagePrefs(nextId, nextActor, nextFam.members[nextActor].locale);
     const nextEd =
       homeEdition(nextFam,nextNotes,nextActor,nextPrefs.listeningLocale);
 
+    if (canResume && !resetting) rememberSelection(nextId, nextActor);
     setActiveDemoFamilyId(nextId);
     setNotes(nextNotes);
     setDemoMemories(nextMems);
@@ -1651,6 +1687,9 @@ export function ApnaApp({
     setReplyParentNoteId(null);
     const targetLocale = loadLanguagePrefs(activeDemoFamilyId, actor, nextMember.locale).listeningLocale;
     setEdition(homeEdition(activeDemoFamily,notes,actor,targetLocale));
+    if (canResume) rememberSelection(activeDemoFamilyId, actor);
+    setPreviewReminder(null);
+    setCallSheetTarget(null);
     setActiveActor(actor);
     setCallsHandoff(null);
     setFocusedReminderId(null);
@@ -1739,11 +1778,48 @@ export function ApnaApp({
     setOpened(prev=>new Set([...prev].filter(k=>!k.startsWith(activeDemoFamilyId+"/"))));
     setEdition(homeEdition(activeDemoFamily,resetNotes,activeDemoFamily.defaultViewer,activeDemoFamily.members[activeDemoFamily.defaultViewer].locale));
     setReplyParentNoteId(null);
+    setPreviewReminder(null);
     setCallSheetTarget(null);
     setActiveActor("rohan");
     setResetSheetOpen(false);
+    if (canResume) forgetSelection();
+    if (activeDemoFamilyId !== DEFAULT_DEMO_FAMILY_ID) {
+      switchDemoFamily(DEFAULT_DEMO_FAMILY_ID, true, undefined, true);
+    }
     setToastMsg("Sample family reset");
     navigateTo("ghar", "tab");
+  };
+
+  const [laterPrompt, leaveNote, remindLater, callbackText] = callNext[activeDisplayLocale];
+  const openDemoCall = (name: string, id: ActorId, question?: string) => {
+    if (isPrivateMode || id === activeActor || !activeDemoMemberIds.includes(id)) return;
+    setCallSheetTarget({ name, id, question: question?.trim() });
+  };
+
+  const continueCall = (action: "note" | "reminder") => {
+    if (!callSheetTarget || isPrivateMode || draft) return;
+    const { id, question } = callSheetTarget;
+    if (id === activeActor || !activeDemoMemberIds.includes(id)) return;
+    clearPlayer();
+    setPreviewReminder(null);
+    setCallSheetTarget(null);
+    setFocusedReminderId(null);
+    setSaathiStopSignal(n => n + 1);
+    if (action === "reminder") {
+      setPreviewReminder(id);
+      navigateTo("calls", "forward");
+      return;
+    }
+    const text = question || callbackText;
+    setParentId(null);
+    setCallRecipient(id);
+    sending.current = false;
+    setDraft({
+      blob: null, audioUrl: null, mimeType: "text/plain", durationSec: 0,
+      transcript: text, originalTranscript: text, languageCode: activeDisplayLocale,
+      source: "typed", isLiveTranscript: false,
+    });
+    navigateTo("review", "forward");
   };
 
   const showBottomNav =
@@ -2001,7 +2077,7 @@ export function ApnaApp({
 
           {!isPrivateMode && incoming && senderLabel && (
             <div className="ghar-respond">
-              <button type="button" data-testid="ghar-call" onClick={()=>setCallSheetTarget(senderLabel)}>
+              <button type="button" data-testid="ghar-call" onClick={()=>openDemoCall(senderLabel, incoming.authorId)}>
                 <Phone size={19}/><span>{homeCopy.call.replace("{name}", () => senderLabel)}</span>
               </button>
               <button type="button" data-testid="ghar-reply" onClick={()=>{
@@ -2446,7 +2522,7 @@ export function ApnaApp({
           type="button"
           className="apna-simple-btn outline"
           disabled={!incoming || !incomingAuthor}
-          onClick={() => incomingAuthor && setCallSheetTarget(incomingDisplayName)}
+          onClick={() => incomingAuthor && openDemoCall(incomingDisplayName, incomingAuthor.id)}
         >
           <Phone size={22} />
           {elderCallLabel}
@@ -2680,7 +2756,7 @@ export function ApnaApp({
         focusedReminderId={isPrivateMode ? null : focusedReminderId}
         onClearFocusedReminder={() => setFocusedReminderId(null)}
         onClearHandoff={() => setCallsHandoff(null)}
-        onOpenCallPreview={(name) => setCallSheetTarget(name)}
+        onOpenCallPreview={openDemoCall}
         onPlaySourceText={(text, _label, key) => {
           if (!playableText || playableText !== text || pendingCallsAudioToken !== null) return;
           const hasDevanagari = /[\u0900-\u097F]/.test(text);
@@ -2744,6 +2820,8 @@ export function ApnaApp({
         onBack={activeActor === "dadi" ? () => navigateTo("dadi-home", "back") : undefined}
         onGoHome={() => navigateTo(activeActor === "dadi" ? "dadi-home" : "ghar", "tab")}
         onOpenSaathi={() => setSaathiSheetOpen(true)}
+        previewReminder={previewReminder}
+        onConsumePreviewReminder={() => setPreviewReminder(null)}
         incomingSaathiProposal={pendingSaathiProposal}
         onConsumeSaathiProposal={(id) =>
           setPendingSaathiProposal((prev) => (prev && prev.id === id ? null : prev))
@@ -2835,7 +2913,7 @@ export function ApnaApp({
       reminder={upcoming?.contactName}
       onPlan={() => { if(upcoming) setFocusedReminderId(upcoming.id); navigateTo("calls","forward"); }}
       onListen={() => { if(pihuNote) openNote(pihuNote); }}
-      onCall={() => { if(pihuNote && senderLabel) setCallSheetTarget(senderLabel); }}
+      onCall={() => { if(pihuNote && senderLabel) openDemoCall(senderLabel, pihuNote.authorId); }}
       onVoice={() => {clearPlayer();setSaathiSheetOpen(true)}}
       onDraft={(text) => {
         if (!pihuNote || pihuNote.authorId === activeActor || !activeDemoMemberIds.includes(pihuNote.authorId)) return;
@@ -2911,7 +2989,7 @@ export function ApnaApp({
     if (kind === "CALL_PREVIEW") {
       const id = proposal.contactId;
       if (!id || id === activeActor || !activeDemoMemberIds.includes(id) || !activeDemoMembers[id]) return unavailable();
-      setCallSheetTarget(hindiVoice ? activeDemoMembers[id].hindiName : activeDemoMembers[id].name);
+      openDemoCall(hindiVoice ? activeDemoMembers[id].hindiName : activeDemoMembers[id].name, id);
       return;
     }
     if (kind === "CLOSE_PREVIEW" || kind === "CONFIRM_REMINDER" || kind === "REMINDER_TOMORROW") return unavailable();
@@ -3318,7 +3396,7 @@ export function ApnaApp({
               draft={draft}
               members={isPrivateMode ? SHARMA_MEMBERS : activeDemoMembers}
               allowedMemberIds={isPrivateMode ? undefined : activeDemoMemberIds}
-              replyTo={isPrivateMode ? undefined : replyParent?.authorId}
+              replyTo={isPrivateMode ? undefined : callRecipient ?? replyParent?.authorId}
               replyRecipientUserId={isPrivateMode ? replyTargetPrivate?.recipientUserId : undefined}
               retrying={retrying}
               isSending={isPrivateSending}
@@ -3509,8 +3587,11 @@ export function ApnaApp({
                 clearPlayer();
               }}
               onTogglePause={toggleSharedPlay}
-              onOpenCallPreview={(personName) => {
-                setCallSheetTarget(personName);
+              onOpenCallPreview={(personName, question, chosenId) => {
+                if (!canViewMemory(selectedMemory, activeActor)) return;
+                const target = chosenId ?? (selectedMemory.storytellerId !== activeActor
+                  ? selectedMemory.storytellerAvatar : selectedMemory.recipientId);
+                if (target) openDemoCall(personName, target as ActorId, question);
               }}
               contactOptions={
                 !isPrivateMode
@@ -3828,17 +3909,32 @@ export function ApnaApp({
       {/* Reusable Bottom Sheet: Call Preview (safe — never dials a real number) */}
       <BottomSheet
         open={Boolean(callSheetTarget)}
-        title={activeDisplayLocale === "en-IN" ? `Call ${callSheetTarget ?? ""}` : `${reading[activeDisplayLocale].preview} · ${callSheetTarget ?? ""}` }
+        title={activeDisplayLocale === "en-IN" ? `Call ${callSheetTarget?.name ?? ""}` : `${reading[activeDisplayLocale].preview} · ${callSheetTarget?.name ?? ""}` }
         onClose={() => setCallSheetTarget(null)}
       >
         {modalVoiceControls}
         <p className="apna-muted" style={{ fontSize: "15px" }}>
           {previewNotice[activeDisplayLocale]}
         </p>
+        {callSheetTarget && !draft && !isPrivateMode && (
+          <section className="call-next">
+            <div>
+              <FamilyAvatar member={activeDemoMembers[callSheetTarget.id]} size={60} />
+              <strong>{callSheetTarget.question || laterPrompt}</strong>
+            </div>
+            {callSheetTarget.question && <span>{laterPrompt}</span>}
+            <button type="button" className="apna-btn-primary" data-testid="call-note" onClick={() => continueCall("note")}>
+              {leaveNote} · {callSheetTarget.name}
+            </button>
+            <button type="button" className="apna-btn-secondary" data-testid="call-later" onClick={() => continueCall("reminder")}>
+              {remindLater}
+            </button>
+          </section>
+        )}
 
         <button
           type="button"
-          className="apna-btn-primary"
+          className="apna-btn-secondary"
           onClick={() => {
             setCallSheetTarget(null);
             setToastMsg(uiCatalog.common.done);
@@ -3855,8 +3951,7 @@ export function ApnaApp({
         onClose={() => setResetSheetOpen(false)}
       >
         <p className="apna-muted" style={{ fontSize: "15px" }}>
-          This restores the initial Sharma family notes and clears any audio
-          recorded in this browser tab.
+          Clear this demo’s changes and return to the Sharma family. Other demos in this tab keep their updates.
         </p>
         <button
           type="button"

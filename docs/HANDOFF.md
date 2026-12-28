@@ -1063,3 +1063,17 @@ This section supersedes older status claims below. Keep the V4 visuals frozen.
   - `POST /api/notes/transcribe` (`saaras:v4`) → `200 OK`, `3161 ms`, Hindi round-trip transcript matched
 - **Security note for public traffic:** Routes enforce same-origin checks, `Cache-Control: private, no-store`, payload/speaker limits, and soft per-IP rate limiting. For multi-instance public spend caps, add a project-scoped Vercel Firewall rate-limit rule in the Vercel dashboard.
 - **30-second manual phone check (pending physical device):** Open `https://apna-home-radio.vercel.app` on phone → tap mic → record 5s English note → review → share → switch to **हिन्दी** → tap Play → tap **Listen to original voice**.
+
+## Day 4.4 · Family clips in Yaadein
+
+Branch `feature/day4-4-content-studio` starts at Day 4.3 commit d71a49c. Keep PR #16 separate. No database changes.
+
+- Open a demo family's Yaadein → Dub a family clip. Choose a short, authorised WAV, MP3 or MP4 up to 4 MB. Compare the original and AI export before deciding whether to share outside APNA. APNA does not send these clips to family or save them to the archive. Closing the sheet clears its local preview.
+- Hosted/manual path opens [Sarvam Content Studio](https://indus.sarvam.ai/creator-studio) in another tab. No file, settings or credentials pass through the link. Repeat the language and voice settings there, disable cloning for a preset, export, then select the export back in APNA. The external editor controls its own consent and billing. APNA cannot verify the identity of imported clips or speakers.
+- For a trusted local test only, provide a server-side SARVAM_API_KEY with Dubbing access and APNA_STUDIO_ENABLED=true in .env.local, restart with `npm run dev -- --hostname 127.0.0.1`. Never expose this local service through a tunnel. The server blocks Vercel deployments. Only a deliberate upload starts a paid job. Use a short recording of your own voice. Preset Ishita is the default. Voice preservation requires explicit permission from every speaker in addition to upload consent. These confirmations are self-attestations.
+- [API contract](https://docs.sarvam.ai/creative/api/dubbing/overview) uses one target and one export per job. APNA checks file signatures, not duration or content. Signed Azure upload never receives API credentials. A one-hour HttpOnly ticket scopes polling. Status retries only check the existing job. Closing does not cancel billing or erase files held by Sarvam. Keep temporary export links private. For a hosted automatic flow first add authentication, durable spend limits and a retention/withdrawal policy.
+- Offline QA with `npm run test` and `node tests/e2e/day4-4-studio.mjs` against 127.0.0.1:3444. Live provider, audio quality and export playback require an authorised real clip. Language selectors cover APNA's 11 locales. Sheet instructions currently use Hindi or English.
+
+### Day 5 voice refinement
+- Preserve familiar Bengali address in Mili's message. Expected “মিলি বলছে, মা কেমন আছো তুমি?” Avoid mixing “আছেন” with “তুমি”. Compare approved input, translation, narration and playback separately.
+- Review Pihu tap narration cadence and warmth separately from household character voices. Keep Day 4.3 voice profiles unchanged during the audition.

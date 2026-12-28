@@ -21,6 +21,7 @@ import {
   getLocalDateKey,
   getOnThisDayCandidate,
 } from "@/lib/yaadein-selectors";
+import { MemoryStudio } from "./MemoryStudio";
 import { BrandLogo } from "@/components/BrandLogo";
 import { BottomSheet } from "@/components/BottomSheet";
 
@@ -120,6 +121,8 @@ export function YaadeinView({
           </button>
         )}
       </div>
+
+      {!isPrivateMode && <MemoryStudio key={familyName + viewerId} locale={locale} />}
 
       {isPrivateMode && (
         <div className="apna-callout" role="status" style={{ fontSize: "13.5px", lineHeight: 1.45 }}>

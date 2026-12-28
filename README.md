@@ -121,8 +121,11 @@ Open http://localhost:3000.
 Tap the sparrow beside the incoming update. Open the sender’s Radio message, preview a call or choose **Busy? Draft a reply**. Edit the suggested text and check the person before you send. In the demo, only the current tab changes. Drag Pihu for a playful invitation to call.
 
 - Pihu wears a different accessory in each of the three demo homes. Language changes keep the outfit. The guide has 10 Indian languages plus English. The speaker button can send fixed interface phrases to Bulbul. A matching local device voice is a fallback. No microphone is needed for this.
-- **Quiet for today** suppresses the knock until the next IST day. Only a day and interaction state are saved per home and person in local storage. Pihu does not monitor other apps.
-- **Pin Pihu** opens a floating companion on browsers supporting Document Picture-in-Picture. Keep the APNA tab open. Other browsers use the in-app guide. This is a browser feature, with no native lock-screen widget or push delivery.
+- **Float here** adds a draggable sparrow within APNA. Tap it to expand, drag it to play catch or select the speech bubble to open the guide. The desktop perch changes sides when idle. Reduced-motion settings disable autonomous flight.
+- **Pin Pihu** uses Document Picture-in-Picture where supported. **Fly on desktop** opens a separate popup on wide screens with a fine pointer. Keep APNA open. Allow popups to try the travelling window. Browsers and window managers may restrict movement and stacking. Only the pinned option requests an always-on-top window.
+- **Quiet for today** pauses proactive prompts through the current IST day. The companion limits timed knocks to two per profile per day, at least an hour apart, using device storage when available. It pauses for APNA edits and dialogs. It never observes other apps. A visible radio or phone opens the update or a call preview. Busy replies always open for review.
+- Catch speech is optional and uses an installed local voice for the selected language. Optional favourites remember three weighted action counts locally per household and profile. Turn the setting off to clear the counts. The companion does not store message bodies or audio.
+- [Android launcher widget](android-widget/README.md) is a separate offline demo. For browser checks run `node tests/e2e/day4-3-pihu.mjs` with APNA_BASE_URL set to your local server.
 - Run `node tests/e2e/day4-2-pihu.mjs` against a local demo build for the mocked walkthrough. The guide never activates a live voice session automatically.
 
 ### Ask Pihu in the family demo

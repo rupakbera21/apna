@@ -2,7 +2,10 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { homeNotes, incomingNotes, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
-import { PihuGuide, PihuWidget, usePihuWindow } from "./PihuGuide";
+import { PihuGuide, usePihuWindow } from "./PihuGuide";
+import {PihuCompanion,usePerch} from "./PihuCompanion";
+import {prefKey,type Choice} from "@/lib/pihu-companion";
+import {pihuLines} from "@/lib/pihu";
 import { pihuKey } from "@/lib/pihu";
 import Image from "next/image";
 import {
@@ -1729,8 +1732,10 @@ export function ApnaApp({
   const confirmResetSampleData = () => {
     clearLanguagePrefs(activeDemoFamilyId);
     for(const id of activeDemoMemberIds){
-      try{localStorage.removeItem(pihuKey(activeDemoFamilyId,id))}catch{}
+      try{localStorage.removeItem(pihuKey(activeDemoFamilyId,id));localStorage.removeItem(prefKey(pihuKey(activeDemoFamilyId,id)))}catch{}
     }
+    perch.reload();
+    setFloating(null);
     companionWindow.host?.close();
     demoSnapshotsRef.current.delete(activeDemoFamilyId);
     setDemoDisplayLocale(null);
@@ -2904,8 +2909,55 @@ export function ApnaApp({
     activeDemoMemberIds.includes(incoming.authorId) ? incoming : null;
   const newMail = !!pihuNote && !opened.has(readKey(pihuNote));
   const upcoming = selectViewerReminders(reminders, activeActor, new Date(gharNowTick)).active[0];
+  const perch=usePerch(companionKey);
+  const [floating,setFloating]=useState<string|null>(null);
+  const [widgetRequest,requestWidget]=useState<Choice|null>(null);
+  const companionBlocked=!!(showSplash || isPrivateMode || !demoFamiliesEnabled || saathiSheetOpen ||
+    saathiCompact?.active || draft || screen==="record" || screen==="yaadein-create" ||
+    familySheetOpen || languageSheetOpen || resetSheetOpen || callSheetTarget || pendingSwitchFamilyId);
+  const readyForAction=useCallback(()=>!companionBlocked && !document.querySelector('[role="dialog"]'),[companionBlocked]);
+  const draftBusy=(text:string)=>{
+        if (!pihuNote || pihuNote.authorId === activeActor || !activeDemoMemberIds.includes(pihuNote.authorId)) return;
+        clearPlayer();
+        setReplyParentNoteId(pihuNote.id);
+        setDraft({ blob:null, audioUrl:null, mimeType:"text/plain", durationSec:0, transcript:text,
+          originalTranscript:text, languageCode:activeDisplayLocale, source:"typed", isLiveTranscript:false });
+        sending.current=false;
+        navigateTo("review","forward");
+  };
+  const runWidget=(action:Choice)=>{
+    if(!readyForAction())return;
+    if(action==="listen" && pihuNote)return openNote(pihuNote);
+    if(action==="busy" && pihuNote)return draftBusy(pihuLines(activeDisplayLocale,currentMember.simpleView,"").draft);
+    if(action==="call" && pihuNote && senderLabel)return openDemoCall(senderLabel,pihuNote.authorId);
+    if(action==="plan" && upcoming){setFocusedReminderId(upcoming.id);navigateTo("calls","forward");return}
+    requestWidget("guide");
+    navigateTo(home,"tab");
+  };
+  useEffect(()=>{
+    setFloating(null);
+    requestWidget(null);
+  },[companionKey,isPrivateMode]);
+  useEffect(()=>{
+    if(!widgetRequest || showSplash || screen!==home)return;
+    requestWidget(null);
+    if(readyForAction())document.querySelector<HTMLButtonElement>('[data-testid="pihu"]')?.click();
+  },[widgetRequest,showSplash,screen,home,readyForAction]);
+  // The offline Android shell accepts only a scene, locale and non-sensitive state.
+  useEffect(()=>{
+    const bridge=(window as Window & {ApnaWidget?:{show:(scene:string,locale:string,state:string)=>void}}).ApnaWidget;
+    if(!bridge || showSplash)return;
+    const state=isPrivateMode || !demoFamiliesEnabled || perch.quiet ? "rest" : newMail ? "new" : "guide";
+    bridge.show(activeDemoFamily.sceneClass,activeDisplayLocale,state);
+    const open=()=>{if(!isPrivateMode && demoFamiliesEnabled && !document.querySelector('[role="dialog"]')){navigateTo(home,"tab");requestWidget("guide")}};
+    if(!companionBlocked){
+      window.addEventListener("apna-widget",open);
+      if(location.hash==="#pihu"){history.replaceState(null,"",location.pathname);open()}
+    }
+    return ()=>window.removeEventListener("apna-widget",open);
+  },[activeDemoFamily.sceneClass,activeDisplayLocale,showSplash,companionBlocked,isPrivateMode,demoFamiliesEnabled,perch.quiet,newMail,home,navigateTo]);
   const guide = !isPrivateMode && !showSplash && !saathiCompact?.active && (
-    <PihuGuide key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
+    <PihuGuide perch={perch} float={()=>{companionWindow.host?.close();setFloating(companionKey)}} key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
       locale={activeDisplayLocale} senior={currentMember.simpleView}
       viewer={activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? currentMember.hindiName : currentMember.name}
       memberNames={activeDemoMemberIds.flatMap(id=>[activeDemoMembers[id].name,activeDemoMembers[id].hindiName])}
@@ -2915,15 +2967,7 @@ export function ApnaApp({
       onListen={() => { if(pihuNote) openNote(pihuNote); }}
       onCall={() => { if(pihuNote && senderLabel) openDemoCall(senderLabel, pihuNote.authorId); }}
       onVoice={() => {clearPlayer();setSaathiSheetOpen(true)}}
-      onDraft={(text) => {
-        if (!pihuNote || pihuNote.authorId === activeActor || !activeDemoMemberIds.includes(pihuNote.authorId)) return;
-        clearPlayer();
-        setReplyParentNoteId(pihuNote.id);
-        setDraft({ blob:null, audioUrl:null, mimeType:"text/plain", durationSec:0, transcript:text,
-          originalTranscript:text, languageCode:activeDisplayLocale, source:"typed", isLiveTranscript:false });
-        sending.current=false;
-        navigateTo("review","forward");
-      }}
+      onDraft={draftBusy}
       onFamily={() => navigateTo("family","tab")}
       onReply={() => {
         if (!pihuNote) return;
@@ -2933,8 +2977,8 @@ export function ApnaApp({
       }}
       onStory={() => navigateTo("yaadein","tab")}
       useBulbul={sarvamConfigured===true} onSpeak={clearPlayer}
-      canPin={companionWindow.canPin}
-      pin={() => void companionWindow.pin().catch(()=>setToastMsg("Pihu can stay here in APNA."))}
+      canPin={companionWindow.canPin} canTravel={companionWindow.canTravel}
+      pin={(travel) => {setFloating(null);void companionWindow.pin(travel).catch(()=>{setFloating(companionKey);setToastMsg("Pihu · "+uiCatalog.home.latestFromHome)})}}
     />
   );
   const browseTabs: ActiveScreen[] = [home, "yaadein", "calls", "family"];
@@ -3352,10 +3396,12 @@ export function ApnaApp({
           }
           data-demo-family={isPrivateMode ? undefined : activeDemoFamilyId}
         >
-          {companionWindow.host && <PihuWidget host={companionWindow.host} scene={activeDemoFamily.sceneClass}
-            locale={activeDisplayLocale} fresh={newMail} onReturn={()=>{
-              if(screen !== "record" && screen !== "review" && !document.querySelector('[role="dialog"]')) navigateTo(home,"tab");
-            }}/>}
+          {!isPrivateMode && demoFamiliesEnabled && (companionWindow.host || floating===companionKey) &&
+            <PihuCompanion key={companionKey+activeDisplayLocale} host={companionWindow.host??undefined}
+              scene={activeDemoFamily.sceneClass} locale={activeDisplayLocale} senior={currentMember.simpleView}
+              fresh={newMail} sender={pihuNote ? senderLabel??"" : ""} due={!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick}
+              blocked={companionBlocked || isPlaying || isGeneratingAudio} perch={perch} act={runWidget}
+              close={()=>{setFloating(null);companionWindow.host?.close()}}/>}
           {screen === "ghar" && renderGhar()}
           {screen === "dadi-home" && renderDadiHome()}
           {screen === "record" && (

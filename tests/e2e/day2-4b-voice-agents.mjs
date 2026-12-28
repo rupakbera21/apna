@@ -405,6 +405,11 @@ async function run() {
     await startVoice.click();
     await simPage.getByText(/I’m listening|आप बोलिए, दादी|Listening…/i).waitFor({ state: "visible", timeout: 8000 });
     assert(await simPage.evaluate(() => window.__wsCount === 1), "11c. Explicit retry opens one socket");
+    await simPage.locator(".pihu-dock").waitFor();
+    assert(await simPage.locator(".pihu-dock").evaluate(el=>el.clientHeight<125 && !document.querySelector(".apna-sheet-backdrop")), "Compact Pihu with no modal backdrop after capture");
+    await simPage.getByRole("button",{name:"Expand Pihu controls"}).click();
+    await simPage.getByRole("button",{name:"Minimize Pihu"}).click();
+    assert(await simPage.evaluate(()=>window.__wsCount===1),"Same session through expand and minimize");
     await simPage.getByRole("button", { name: "Stop", exact: true }).click();
     await startVoice.waitFor({ state: "visible" });
 

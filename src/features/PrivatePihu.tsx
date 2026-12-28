@@ -47,7 +47,7 @@ export function PrivatePihu({hi,senior,close,go}:{hi:boolean; senior:boolean;clo
           set(result);
           const text=hi?({home:"घर चलें?",updates:"संदेश देखें?",family:"परिवार खोलें?",unknown:"कृपया फिर से बोलिए।"})[result]:
             ({home:"Go home?",updates:"Show updates?",family:"Open family?",unknown:"Please try again."})[result];
-          const reply=await fetch("/api/narrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,actorId:"family-radio",languageCode:locale}),signal});
+          const reply=await fetch("/api/narrate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text,actorId:"pihu",languageCode:locale}),signal});
           if(!reply.ok)return;
           const audio=new Audio("data:audio/wav;base64,"+(await reply.json()).audioBase64);
           if(signal.aborted)return;

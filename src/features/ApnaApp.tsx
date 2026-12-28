@@ -1931,7 +1931,7 @@ export function ApnaApp({
     showBottomNav && Boolean(activeAudioUrl) && !miniDismissed;
 
   const playingClip = clip && activeAudioKey === clip.key ? clip : null;
-  const clipMember = playingClip?.actor && playingClip.actor !== "family-radio"
+  const clipMember = playingClip?.actor && playingClip.actor !== "family-radio" && playingClip.actor !== "pihu"
     ? activeDemoMembers[playingClip.actor] : undefined;
   const clipLabel = playingClip ? [
     playingClip.key.startsWith("calls:") ? uiCatalog.nav.calls : uiCatalog.nav.yaadein,
@@ -2469,16 +2469,6 @@ export function ApnaApp({
         </section>
 
         )}
-        {!isPrivateMode && (
-          <button type="button" className="apna-home-saathi" data-testid="ghar-saathi"
-            aria-haspopup="dialog" onClick={openDesktopVoice}>
-            <AudioLines size={21} aria-hidden="true" />
-            <span>{activeDisplayLocale === "hi-IN" ? "पीहू से बात करें" : activeDisplayLocale==="bn-IN"?"পিহুর সাথে কথা বলুন":activeDisplayLocale==="ta-IN"?"பிஹுவுடன் பேசுங்கள்":activeDisplayLocale==="en-IN"?"Talk to Pihu":words.guide}</span>
-            <small><span lang="hi">हिन्दी</span> · English</small>
-            <ChevronRight size={18} aria-hidden="true" />
-          </button>
-        )}
-
         {isPrivateMode && privateFamily.family && privateFamily.session ? (
           <PrivateInboxSection
             familyName={privateFamily.family.name}
@@ -2550,7 +2540,6 @@ export function ApnaApp({
             ? `${incomingDisplayName} को फ़ोन करें`
             : `Call ${incomingDisplayName}`
       : isBn ? "ফোন করুন" : isTa ? "அழைக்கவும்" : isHi ? "फ़ोन करें" : "Call";
-    const elderSaathiLabel = isBn ? "পিহুর সাথে কথা বলুন" : isTa ? "பிஹுவுடன் பேசுங்கள்" : isHi ? "पीहू से बोलें" : activeDisplayLocale==="en-IN"?"Talk to Pihu":words.guide;
     const elderEmptyLabel = isBn ? "এখনও কোনো বার্তা নেই।" : isTa ? "இன்னும் செய்திகள் இல்லை." : isHi ? "अभी कोई संदेश नहीं है।" : "No updates yet.";
     const elderGreeting = isBn
       ? `নমস্কার ${elder.hindiName}`
@@ -2683,15 +2672,6 @@ export function ApnaApp({
       <p className="apna-muted apna-hindi" style={{ fontSize: "15px" }}>
         {incoming ? uiCatalog.common.demoNote : elderEmptyLabel}
       </p>
-
-      <button
-        type="button"
-        className="apna-simple-btn outline apna-hindi"
-        onClick={openDesktopVoice}
-      >
-        <Mic size={20} />
-        <span>{elderSaathiLabel}</span>
-      </button>
 
       {renderWeek()}
       {(() => {
@@ -3227,8 +3207,9 @@ export function ApnaApp({
     const unavailable = () => setToastMsg(hindiVoice ? "यह विकल्प इस पन्ने पर उपलब्ध नहीं है।" : "That control is unavailable here.");
     // Only explicit review controls may operate inside a modal. The model
     // cannot construct a selector or supply a confirmation or contact value.
-    const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
-    if (dialog && !dialog.querySelector("[data-saathi-guide]")) {
+    const dialog = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"],dialog[open]'))
+      .reverse().find(el => !el.querySelector("[data-saathi-guide]"));
+    if (dialog) {
       if (kind === "GO_BACK" || kind === "CLOSE_PREVIEW" || kind === "GO_HOME") {
         if (!callSheetTarget && !dialog.querySelector("[data-saathi-reminder]")) return;
         dialog.querySelector<HTMLButtonElement>(".apna-sheet-header button")?.click();

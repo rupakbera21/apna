@@ -1436,3 +1436,113 @@ html[data-night] .apna-size-btn.active {
     opacity: 1;
   }
 }
+
+/* Keep both family actions flush with the card, even when labels wrap. */
+.display-options {
+  width: 100%;
+  align-items: stretch;
+}
+.display-options button {
+  flex: 1 1 auto;
+  justify-content: center;
+  min-width: 0;
+}
+.display-options svg { flex-shrink: 0 }
+.idea-trigger, .idea-list button {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  width: 100%;
+  gap: 12px;
+  padding: 12px 14px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--paper-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  text-align: start;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.idea-trigger { justify-content: space-between; color: var(--primary); font-size: 15px }
+.idea-trigger span:last-child { font-size: 22px; line-height: 1 }
+.idea-list { display: grid; gap: 10px }
+.idea-list button span {
+  display: grid;
+  place-items: center;
+  flex: 0 0 29px;
+  height: 29px;
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--primary);
+}
+.idea-list button[aria-pressed=true] {
+  background: color-mix(in srgb, var(--primary) 10%, var(--paper-elevated));
+  border-color: var(--primary);
+}
+.idea-list button[aria-pressed=true] span { background: var(--primary); color: var(--paper-elevated) }
+.pihu-dock {
+  position: fixed;
+  bottom: calc(80px + var(--safe-bottom, 0px));
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100% - 24px), 436px);
+  z-index: 35;
+  color: var(--ink);
+  background: var(--paper-elevated);
+  box-shadow: 0 6px 25px #102d2929;
+  border: 1px solid var(--rule-strong);
+  border-radius: 26px;
+  padding: 8px;
+}
+.pihu-dock > div, .pihu-more { display:flex; align-items:center; gap: 7px }
+.pihu-dock button { min-height: 48px; border: 0; cursor: pointer; padding: 0; font: inherit }
+.pihu-more { flex:1; text-align:start; min-width:0; color: inherit; background: transparent }
+.pihu-more > span { min-width: 0 }
+.pihu-more strong { font-size: 14px; line-height: 1.25; display: block }
+.pihu-more small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px }
+.pihu-toggle,.pihu-end { flex: 0 0 48px; display: grid; place-items:center; border-radius: 50% }
+.pihu-toggle { background: var(--primary); color: var(--paper-elevated) }
+.pihu-end { background: #a13427; color: white }
+.apna-shell:has(.pihu-dock) > .apna-content { padding-bottom: calc(180px + var(--safe-bottom, 0px)) }
+
+.apna-shell .pi-guide {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px;
+  margin: 0;
+  padding: 5px 10px 5px 4px;
+  background: linear-gradient(105deg, color-mix(in srgb,var(--sunlight) 24%,var(--paper-elevated)), var(--paper-elevated));
+  border: 1px solid var(--rule);
+  border-radius: 24px;
+}
+.pi-guide .pi-voice-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 56px;
+  text-align: left;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.pi-voice-entry strong { display:block; font-size:17px; line-height:1.25 }
+.pi-voice-entry small { display:block; font-size:13px; margin-top:3px; line-height:1.35 }
+.pi-voice-entry .pi-mic {
+  display:grid;
+  place-items:center;
+  border-radius:50%;
+  flex:0 0 44px;
+  height:44px;
+  background:var(--primary);
+  color:var(--paper-elevated);
+}
+.pi-guide :is(.pi-tip,.pi-bubble) { grid-column:1 / -1; margin:0 2px 5px 6px }
+body:has(.pc[data-host="false"]:not([hidden])) .apna-shell .pi-guide { grid-template-columns:1fr; padding-inline:14px }
+body:has(.pc[data-host="false"]:not([hidden])) .pi-perch { display:none }
+html[data-night] :is(.idea-trigger, .idea-list button span) { color:#ffdfa0 }
+html[data-night] :is(.pi-voice-entry .pi-mic,.idea-list button[aria-pressed=true] span,.pihu-toggle) {
+  background:#ffdfa0; color:#152320;
+}
+html[data-night] .idea-list button[aria-pressed=true] { border-color:#ffdfa0; background:#324038 }

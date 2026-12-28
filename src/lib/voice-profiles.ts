@@ -19,6 +19,7 @@ export const VoiceActorIdSchema = z.enum([
   "anjali",
   "papa",
   "family-radio",
+  "pihu",
 ]);
 export type VoiceActorId = z.infer<typeof VoiceActorIdSchema>;
 export const VoiceFamilySchema = z.enum(["sharma", "chatterjee", "iyer"]);
@@ -36,7 +37,7 @@ export function demoVoiceFamily(id: string): VoiceFamily | undefined {
 }
 
 function characterFor(slot: VoiceActorId, family?: VoiceFamily): Character {
-  if (!family || family === "sharma") return slot;
+  if (slot === "pihu" || !family || family === "sharma") return slot;
   if (slot === "rohan") return family === "iyer" ? "kavin" : "mili";
   if (slot === "dadi") return family === "iyer" ? "paati" : "ma";
   return "family-radio";
@@ -112,6 +113,8 @@ export const VERIFIED_BULBUL_SPEAKERS = new Set([
   "meenakshi_ta_narration",
   "suman_hi_companion",
   "amit_hi_conversational",
+  "roopa_hi_companion",
+  "sophia_en_conversational",
   "simran_hi_conversation",
   "aditya_hi_conversational",
   "shubh_hi_customer",
@@ -136,6 +139,10 @@ export const VOICE_PROFILES: Record<
   Character,
   Partial<Record<SupportedLocale, VoiceProfile>>
 > = {
+  pihu: {
+    "hi-IN": persona("pihu","hi-IN","roopa_hi_companion",0.96,"gentle","simran_hi_conversation"),
+    "en-IN": persona("pihu","en-IN","sophia_en_conversational",0.96,"friendly","simran_en_customer"),
+  },
   mili: {
     "bn-IN": persona("mili","bn-IN","roopa_bn_conversational",1.03,"friendly","shreya_hi_conversational"),
     "hi-IN": persona("mili","hi-IN","shreya_hi_conversational",1.01,"friendly","roopa_bn_conversational"),

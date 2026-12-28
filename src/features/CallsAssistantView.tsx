@@ -174,6 +174,7 @@ export function CallsAssistantView({
   const [analyzing, setAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
+  const [choosingIdea, setChoosingIdea] = useState(false);
   const [remindOpen, setRemindOpen] = useState(false);
   const [editingReminderId, setEditingReminderId] = useState<string | null>(null);
   const [draftContactId, setDraftContactId] = useState<ActorId | null>(null);
@@ -604,12 +605,26 @@ export function CallsAssistantView({
         </h2>
 
         {ideas.length>1 && !focusedReminder && !isSuppressed && <div className="question-picker">
-          <label htmlFor="call-idea">{words.choose} · {contactName}</label>
-          <select id="call-idea" value={activeQuestion??""} disabled={analyzing}
-            onChange={event=>{onCancelCallsAudio?.();onIdea?.(event.target.value)}}>
-            {!activeQuestion && <option value="" disabled>{words.choose}</option>}
-            {ideas.map((idea,i)=><option key={idea} value={idea}>{i+1}. {idea}</option>)}
-          </select>
+          <button id="call-idea" type="button" className="idea-trigger"
+            aria-haspopup="dialog" aria-expanded={choosingIdea}
+            disabled={analyzing} onClick={()=>setChoosingIdea(true)}>
+            <span>{words.choose} · {contactName}</span><span aria-hidden="true">⌄</span>
+          </button>
+          <BottomSheet open={choosingIdea} title={words.choose + " · " + contactName}
+            onClose={()=>setChoosingIdea(false)}>
+            <div className="idea-list">
+              {ideas.map((idea,i)=>(
+                <button type="button" key={idea} aria-pressed={idea===activeQuestion}
+                  disabled={analyzing} onClick={()=>{
+                    if(idea !== activeQuestion){onCancelCallsAudio?.();onIdea?.(idea)}
+                    setChoosingIdea(false);
+                  }}>
+                  <span aria-hidden="true">{idea===activeQuestion?<Check size={18}/>:i+1}</span>
+                  {idea}
+                </button>
+              ))}
+            </div>
+          </BottomSheet>
         </div>}
         {activeEvidence && !isSuppressed && (
           <p className="apna-muted" style={{ fontSize: "12.5px", margin: 0, maxWidth: "310px" }}>

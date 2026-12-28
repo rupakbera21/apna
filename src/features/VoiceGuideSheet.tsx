@@ -95,6 +95,7 @@ export function VoiceGuideSheet({
   const [lastUserCapturedAt, setLastUserCapturedAt] = useState<number | null>(null);
   const [lastAgentCaption, setLastAgentCaption] = useState("");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [docked, setDocked] = useState(false);
   const [proposal, setProposal] = useState<VoiceActionProposal | null>(null);
 
   const sessionGenRef = useRef(0);
@@ -250,6 +251,7 @@ export function VoiceGuideSheet({
   // Never detaches pagehide / visibilitychange listeners when minimized.
   useEffect(() => {
     if (!open) {
+      setDocked(false);
       return;
     }
     if (isPrivateMode) {
@@ -305,6 +307,7 @@ export function VoiceGuideSheet({
     setLastAgentCaption("");
     setProposal(null);
     setAudioLevel(0);
+    setDocked(true);
     setStatus("connecting");
 
     const h = createVoiceAgentSession({
@@ -388,8 +391,8 @@ export function VoiceGuideSheet({
               hint(hindi ? "कृपया एक पन्ने या बटन का नाम बोलें।" : "Say the name of a page or control.");
               return;
             }
-            const initialDialog = document.querySelector('[role="dialog"]');
-            if (initialDialog && !initialDialog.querySelector("[data-saathi-guide]")) return;
+            const initialDialog = voiceDialogContext();
+            if (initialDialog && initialDialog !== "guide") return;
             const navScope = { members, allowedMemberIds, memberAliases };
             const mentioned = singleContact(trimmed, viewerId, navScope);
             const recent = prior && performance.now() - prior.at < 15000 ? prior.id : undefined;
@@ -410,7 +413,7 @@ export function VoiceGuideSheet({
               if (controller !== modelRef.current || sessionGenRef.current !== gen ||
                   mutedRef.current || activeScreen !== screenRef.current) return;
               modelRef.current = null;
-              if (document.querySelector('[role="dialog"]') !== initialDialog) return;
+              if (voiceDialogContext() !== initialDialog) return;
               const target = controller.signal.aborted ? null : asNavigation(action, trimmed, viewerId, recent, navScope);
               if (!target) {
                 hint(hindi ? "कहाँ चलें? घर, यादें, कॉल्स या परिवार?" : "Where to? Home, memories, Calls or family?");
@@ -428,11 +431,12 @@ export function VoiceGuideSheet({
           }
           // A draft opens review only. Confirmation is a separate explicit turn
           // on that same dialog. Never carry a command across a changed sheet.
-          const initialDialog = document.querySelector('[role="dialog"]');
+          const initialDialog = voiceDialogContext();
+          const initialScreen = screenRef.current;
           pendingNavTimerRef.current = setTimeout(() => {
             pendingNavTimerRef.current = null;
             if (sessionGenRef.current !== gen || mutedRef.current) return;
-            if (document.querySelector('[role="dialog"]') !== initialDialog) return;
+            if (screenRef.current !== initialScreen || voiceDialogContext() !== initialDialog) return;
             dispatchRef.current(resolved);
             onMinimizeForNavigation?.();
           }, 180);
@@ -526,6 +530,32 @@ export function VoiceGuideSheet({
             ? labels.muted
             : getListeningLabel(locale, isSharmaDadi);
 
+  // Keep the live controls on the actual page. Expanding never reacquires the mic.
+  if (open && captureActive && docked) {
+    return <section className="pihu-dock" role="dialog" aria-modal="false" aria-label="Pihu"
+      onKeyDown={e=>{if(e.key==="Escape"){e.stopPropagation();finishSession()}}}>
+      <div data-saathi-guide="">
+        <button type="button" className="pihu-more" onClick={()=>setDocked(false)}
+          aria-label={hindi?"पीहू का पूरा पैनल खोलें":"Expand Pihu controls"}>
+          <Pihu scene={scene} size={46} level={muted?0:audioLevel}
+            mood={muted?"muted":inferring?"thinking":status}/>
+          <span>
+            <strong role="status">{inferring&&!muted?SAATHI_STATUS_LABELS[locale].thinking:statusText}</strong>
+            <small>{errorMsg || (idleSecondsLeft && idleSecondsLeft<=15 ? idleSecondsLeft+"s" :
+              lastUserCaption || (hindi?"विवरण देखें":"Show details"))}</small>
+          </span>
+        </button>
+        <button type="button" className="pihu-toggle" onClick={toggleMute}
+          aria-label={muted?(hindi?"माइक चालू":"Unmute"):(hindi?"म्यूट":"Mute")}>
+          {muted?<MicOff size={19}/>:<Mic size={19}/>}
+        </button>
+        <button type="button" className="pihu-end" onClick={finishSession} aria-label={hindi?"बंद करें":"Stop"}>
+          <Square size={15} fill="currentColor"/>
+        </button>
+      </div>
+    </section>
+  }
+
   return (
     <BottomSheet
       open={open}
@@ -535,6 +565,9 @@ export function VoiceGuideSheet({
         onClose();
       }}
     >
+      {captureActive && <button type="button" className="apna-btn-secondary" onClick={()=>setDocked(true)}>
+        {hindi?"पीहू को छोटा करें":"Minimize Pihu"}
+      </button>}
       <div style={{display:"grid",placeItems:"center"}}>
         <Pihu scene={scene} level={muted?0:audioLevel} mood={muted?"muted":inferring?"thinking":status==="review"?"happy":status} size={readiness==="enabled"?132:98}/>
       </div>
@@ -735,4 +768,12 @@ export function VoiceGuideSheet({
       </div>
     </BottomSheet>
   );
+}
+
+// The full sheet and live dock are two views of one session. Actual review
+// dialogs must keep their own identity, even if the dock is earlier in the DOM.
+function voiceDialogContext() {
+  const dialogs = Array.from(document.querySelectorAll('[role="dialog"],dialog[open]'));
+  return dialogs.reverse().find(el => !el.querySelector("[data-saathi-guide]")) ??
+    (dialogs.length ? "guide" : null);
 }

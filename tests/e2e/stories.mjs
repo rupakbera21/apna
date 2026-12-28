@@ -23,8 +23,26 @@ try {
   const p = await fresh();
   const tap = (name) => p.getByRole("button", { name, exact: true }).click();
   await tap("Skip intro");
+  const voice=p.getByTestId("ghar-saathi");
+  for (const width of [320,360,390,412]) {
+    await p.setViewportSize({width, height:710});
+    const rect=await voice.boundingBox();
+    assert(rect && rect.y>=0 && rect.y+rect.height<355,"Pihu above fold at "+width);
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  assert.match(await voice.innerText(), /Open my memories/);
+  await tap("Family");
+  await p.locator(".display-options").waitFor();
+  for (const width of [320,360,390,412]) {
+    await p.setViewportSize({width, height:710});
+    const gap=await p.locator(".display-options").evaluate(el=>
+      el.getBoundingClientRect().right-el.lastElementChild.getBoundingClientRect().right);
+    assert(Math.abs(gap)<1,"Night mode edge aligned at "+width);
+  }
+  await p.setViewportSize({width:390,height:844});
   await tap("Calls");
-  await p.locator("#call-idea").selectOption({ index: 1 });
+  await p.locator("#call-idea").click();
+  await p.locator(".idea-list button").nth(1).click();
   const prompt = await p.locator(".call-story h2").innerText();
   assert.match(prompt, /pickle/i);
   await p.getByTestId("call-preview").click();

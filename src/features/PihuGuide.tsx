@@ -291,7 +291,7 @@ export function PihuGuide(p: Props) {
           body: JSON.stringify({
             text: phrase,
             languageCode: locale,
-            actorId: "family-radio",
+            actorId: "pihu",
             deliveryTone: senior ? "caring" : caught ? "positive" : "everyday",
             isMixedSource: false,
           }),
@@ -524,7 +524,16 @@ export function PihuGuide(p: Props) {
           />
         </span>
       </button>
-      {!intro && !quiet && !open && <button type="button" className="pi-bubble" onClick={show}><strong>Pihu</strong><span>{hint||p.due?message:fresh&&sender?ui.dadi.listenFamily+" · "+sender:sender?ui.dadi.whatToAsk+" · "+sender:ui.dadi.memories}</span><ChevronRight size={17}/></button>}
+      <button className="pi-voice-entry" type="button" data-testid="ghar-saathi"
+        aria-haspopup="dialog" aria-labelledby="pi-voice-title" aria-describedby="pi-voice-example"
+        onClick={()=>{stop();p.onVoice()}}>
+        <span>
+          <strong id="pi-voice-title">{voiceEntry[locale][0]}</strong>
+          <small id="pi-voice-example">{voiceEntry[locale][1]}</small>
+        </span>
+        <span className="pi-mic"><Mic size={20} aria-hidden="true"/></span>
+      </button>
+      {!intro && !quiet && !open && (hint || p.due) && <button type="button" className="pi-bubble" onClick={show}><strong>Pihu</strong><span>{hint||p.due?message:fresh&&sender?ui.dadi.listenFamily+" · "+sender:sender?ui.dadi.whatToAsk+" · "+sender:ui.dadi.memories}</span><ChevronRight size={17}/></button>}
       {intro && eligible && stops.length>0 && <div className="pi-tip" data-testid="pi-welcome">
         <button onClick={()=>{show();setStep(0)}}>{words[1]} →</button>
         <button aria-label={ui.language.close} onClick={()=>invite(false)}>×</button>
@@ -741,3 +750,17 @@ export function PihuGuide(p: Props) {
     </div>
   );
 }
+
+const voiceEntry: Record<SupportedLocale, [string,string]> = {
+  "en-IN":["Talk to Pihu", 'Say “Open my memories”'],
+  "hi-IN":["पीहू से बोलें", 'कहें “मेरी यादें खोलो”'],
+  "bn-IN":["পিহুর সঙ্গে কথা বলুন", 'বলুন “Open my memories”'],
+  "ta-IN":["பிஹுவுடன் பேசுங்கள்", '“Open my memories” என்று சொல்லுங்கள்'],
+  "te-IN":["పిహుతో మాట్లాడండి", '“Open my memories” అని చెప్పండి'],
+  "kn-IN":["ಪಿಹು ಜೊತೆ ಮಾತನಾಡಿ", '“Open my memories” ಎಂದು ಹೇಳಿ'],
+  "ml-IN":["പിഹുവിനോട് സംസാരിക്കൂ", '“Open my memories” എന്ന് പറയൂ'],
+  "mr-IN":["पिहूशी बोला", '“Open my memories” असे म्हणा'],
+  "gu-IN":["પીહુ સાથે વાત કરો", '“Open my memories” બોલો'],
+  "pa-IN":["ਪਿਹੂ ਨਾਲ ਗੱਲ ਕਰੋ", '“Open my memories” ਕਹੋ'],
+  "or-IN":["ପିହୁ ସହ କଥା ହୁଅନ୍ତୁ", '“Open my memories” କୁହନ୍ତୁ'],
+};

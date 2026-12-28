@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { homeNotes, incomingNotes, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
+import { homeNotes, incomingNotes, openingMessage, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
 import { PihuIdleHelp, guidance } from "./PihuHelp";
 import { PihuGuide, usePihuWindow } from "./PihuGuide";
 import {PrivatePihu} from "./PrivatePihu";
@@ -44,7 +44,7 @@ import {
 import { transcribeClip } from "@/lib/transcription";
 import { base64ToBlobUrl } from "@/lib/audio";
 import { resolveCallStarter } from "@/lib/call-starter";
-import { narrationRate, resolveVoiceProfile, VOICE_PROFILE_VERSION, type DeliveryTone, type VoiceActorId } from "@/lib/voice-profiles";
+import { demoVoiceFamily, narrationRate, resolveVoiceProfile, VOICE_PROFILE_VERSION, type DeliveryTone, type VoiceActorId } from "@/lib/voice-profiles";
 import {
   SANDBOX_FAMILY_ID,
   SHARMA_MEMBERS,
@@ -520,6 +520,8 @@ export function ApnaApp({
     [pauseSharedAudio]
   );
 
+  const voiceFamily = privateFamily.enabled && privateFamily.session && privateFamily.family
+    ? undefined : demoVoiceFamily(activeDemoFamilyId);
   const requestNarration = useCallback(
     async (options: {
       text: string;
@@ -561,6 +563,7 @@ export function ApnaApp({
         languageCode,
         isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
         deliveryTone ?? "everyday",
+        voiceFamily ?? "default",
         VOICE_PROFILE_VERSION,
       ].join("|");
 
@@ -614,6 +617,7 @@ export function ApnaApp({
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             text: activeChunkText,
+            voiceFamily,
             languageCode,
             actorId: isMixedSource ? "family-radio" : (actorId ?? "family-radio"),
             deliveryTone: deliveryTone ?? "everyday",
@@ -667,7 +671,7 @@ export function ApnaApp({
         for (const url of rates.keys()) {
           if (![...narrationCacheRef.current.values()].includes(url)) rates.delete(url);
         }
-        const targetPace = resolveVoiceProfile({actorId,languageCode,deliveryTone,isMixedSource}).pace;
+        const targetPace = resolveVoiceProfile({actorId,languageCode,deliveryTone,isMixedSource,voiceFamily}).pace;
         rates.set(nextUrl, narrationRate(payload.pace, targetPace));
         narrationCacheRef.current.set(cacheKey, nextUrl);
         autoplayRef.current = nextUrl;
@@ -704,7 +708,7 @@ export function ApnaApp({
         }
       }
     },
-    []
+    [voiceFamily]
   );
 
   const isPrivateModeNow = Boolean(
@@ -1123,15 +1127,8 @@ export function ApnaApp({
       setRetryLanguage(null);
       return;
     }
-    // Reserve the 11-locale prepared opening bulletin strictly for the unmodified
-    // opening seed note of the active household when viewed by an authorized member.
-    if (
-      !isPrivateSource &&
-      source.id === activeDemoFamily.openingNoteId &&
-      !source.edited &&
-      (activeDemoFamilyId !== SANDBOX_FAMILY_ID || activeActor === "rohan" || activeActor === "dadi")
-    ) {
-      const localEd = activeDemoFamily.createOpeningEdition(target);
+    const localEd = !isPrivateSource && openingMessage(activeDemoFamily, source, target);
+    if (localEd) {
       setEdition(localEd);
       setPendingLanguage(null);
       setRetryLanguage(null);
@@ -2715,6 +2712,10 @@ export function ApnaApp({
     ? ""
     : (activeQuestion ?? resolvedSource.approvedText).trim();
 
+  const callsNarrator = !activeQuestion && resolvedSource?.sourceKind === "note"
+    ? (resolvedSource.speakerRole === "self" ? activeActor : resolvedSource.contactId ?? "family-radio")
+    : "family-radio";
+
   // The fixed strip sits behind modal sheets. Keep mic control inside
   // the active focus trap, even when a preview was opened hands-free.
   const modalVoiceControls = saathiCompact?.active && !saathiSheetOpen ? (
@@ -2775,13 +2776,12 @@ export function ApnaApp({
         onOpenCallPreview={openDemoCall}
         onPlaySourceText={(text, _label, key) => {
           if (!playableText || playableText !== text || pendingCallsAudioToken !== null) return;
-          const hasDevanagari = /[\u0900-\u097F]/.test(text);
           const token = ++callsAudioTokenRef.current;
           setPendingCallsAudioToken(token);
           void requestNarration({
             text,
             languageCode: resolveNoteSourceLocale(text, activeDisplayLocale),
-            actorId: hasDevanagari ? "family-radio" : (resolvedSource?.contactId ?? "family-radio"),
+            actorId: callsNarrator,
             sourceKey: key,
             assetKey: key,
           }).finally(() => {
@@ -2800,14 +2800,13 @@ export function ApnaApp({
           if (isSuppressed && resolvedSource?.sourceKind === "note" &&
               resolvedSource.sourceId === latestFromAuthor.id) return false;
           const text = latestFromAuthor.transcript.trim();
-          const hasDevanagari = /[\u0900-\u097F]/.test(text);
           const key = `calls:author:${authorId}:${latestFromAuthor.id}:${activeDisplayLocale}`;
           const token = ++callsAudioTokenRef.current;
           setPendingCallsAudioToken(token);
           void requestNarration({
             text,
             languageCode: resolveNoteSourceLocale(text, latestFromAuthor.locale),
-            actorId: hasDevanagari ? "family-radio" : authorId,
+            actorId: authorId,
             sourceKey: key,
             assetKey: key,
           }).finally(() => {
@@ -3844,16 +3843,13 @@ export function ApnaApp({
               if (!playableText || !resolvedSource || pendingCallsAudioToken !== null) {
                 return;
               }
-              const hasDevanagari = /[\u0900-\u097F]/.test(playableText);
               const key = `calls:${resolvedSource.scopeKey}:${activeDisplayLocale}:${playableText.slice(0, 24)}`;
               const token = ++callsAudioTokenRef.current;
               setPendingCallsAudioToken(token);
               void requestNarration({
                 text: playableText,
                 languageCode: resolveNoteSourceLocale(playableText, activeDisplayLocale),
-                actorId: hasDevanagari
-                  ? "family-radio"
-                  : (resolvedSource.contactId ?? "family-radio"),
+                actorId: callsNarrator,
                 sourceKey: key,
                 assetKey: key,
               }).finally(() => {

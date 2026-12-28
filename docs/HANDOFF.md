@@ -1,5 +1,25 @@
 # APNA — Session Handoff
 
+## APNA family narration v4 · local review
+
+The sender is identified by the demo family and the member slot together. The Chatterjee and Iyer homes reuse the two Sharma member slots. Only the demo family alias goes to the APNA narration endpoint. Sarvam receives the resolved speaker, language, text and synthesis settings. The alias and slot stay inside APNA. Private households retain the original selection path.
+
+| Sender | Default demo listening language for this check | Bulbul v4 Flash preset to audition |
+| --- | --- | --- |
+| Dadi | English | aparna_en_companion |
+| Rohan | Hindi | aditya_hi_conversational |
+| Anjali | English | roopa_en_conversational |
+| Papa | English | shubh_en_narration_gentle |
+| Mili | Bengali | roopa_bn_conversational |
+| Ma | Bengali | shalini_hi_companion (cross-language) |
+| Kavin | Tamil | gokul_ta_narration |
+| Paati | Tamil | meenakshi_ta_narration |
+
+Individual opening notes have their own first-person scripts and one source. Mixed editions and suggested call questions use the radio narrator. The demo never clones a real family member's voice. The profile table in src/lib/voice-profiles.ts is authoritative for each target language.
+
+Review the [Sarvam catalog](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices) before changing speaker IDs. Test offline with tests/voice-profiles.test.ts, tests/ghar.test.ts and tests/e2e/day4-1-ghar.mjs. The browser test plays a generated silent WAV and checks the request for every sender. It cannot assess accent, age or warmth. Listen to the eight fictional updates on a matching frontend and server before calling the voices live-verified. Check that Rohan's visit remains tentative and no time is added for Mili's tea or Kavin's rehearsal.
+
+
 ## Day 3.2B · Family-specific contacts, scoped voice fallback & elder navigation · 27 December 2026 IST · feature/day3-2-family-stories
 
 Targeted QA remediation on draft PR #10 (`4e76a99` → current HEAD). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.

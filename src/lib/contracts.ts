@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { DeliveryToneSchema, VoiceActorIdSchema } from "./voice-profiles";
+import { DeliveryToneSchema, VoiceActorIdSchema, VoiceFamilySchema } from "./voice-profiles";
 import {
   ALL_LOCALES,
   INDIAN_LOCALES,
@@ -131,6 +131,7 @@ export const NarrateRequestSchema = z.object({
   text: z.string().min(1).max(1500),
   languageCode: SupportedLocaleSchema.default("en-IN"),
   actorId: VoiceActorIdSchema.optional(),
+  voiceFamily: VoiceFamilySchema.optional(),
   deliveryTone: DeliveryToneSchema.optional(),
   isMixedSource: z.boolean().optional(),
   /** Kept for backwards compatibility only; server resolves speakers via voice-profiles. */

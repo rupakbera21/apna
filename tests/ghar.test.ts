@@ -1,11 +1,22 @@
 import { describe, expect, it } from "vitest";
 import { DEMO_FAMILY_LIST } from "@/lib/demo-families";
 import { ALL_LOCALES } from "@/lib/languages";
-import { homeNotes, incomingNotes, homeEdition } from "@/lib/ghar";
+import { homeNotes, incomingNotes, openingMessage, homeEdition } from "@/lib/ghar";
 
 describe("Ghar received mail", () => {
   const all = DEMO_FAMILY_LIST.flatMap(homeNotes);
   for (const home of DEMO_FAMILY_LIST) {
+    it(home.id+" keeps personal words separate from group radio",()=>{
+      const seed=home.createSeedNotes().find(n=>n.id===home.openingNoteId)!;
+      for(const lang of ALL_LOCALES){
+        const message=openingMessage(home,seed,lang)!;
+        expect(message.sourceIds).toEqual([seed.id]);
+        expect(message.speakerId).toBe(seed.authorId);
+        expect(message.spokenScript).not.toBe(home.createOpeningEdition(lang).spokenScript);
+      }
+      expect(openingMessage(home,{...seed,edited:true},"en-IN")).toBeUndefined();
+      expect(openingMessage(home,{...seed,transcript:"Changed"},"en-IN")).toBeUndefined();
+    });
     for (const viewer of home.memberIds) {
       it(home.id + " / " + home.members[viewer].name, () => {
         const inbox = incomingNotes(home, all, viewer);
@@ -39,8 +50,7 @@ describe("Ghar received mail", () => {
           viewer,
           "en-IN",
         ).sourceIds;
-        // Dadi's Friday bulletin also credits Anjali and Papa.
-        expect(sources[0]).toBe(inbox[0].id);
+        expect(sources).toEqual([inbox[0].id]);
         for (const id of sources)
           expect(inbox.some((note) => note.id === id)).toBe(true);
       });

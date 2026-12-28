@@ -6,6 +6,7 @@ import {
   resolveVoiceProfile,
   type DeliveryTone,
   type VoiceActorId,
+  type VoiceFamily,
 } from "@/lib/voice-profiles";
 import { SARVAM_MODELS, SarvamApiError, sarvamFetch } from "./client";
 import { isValidWavBuffer } from "./security";
@@ -19,6 +20,7 @@ export interface NarrateInput {
   languageCode: SupportedLocale;
   actorId?: ActorId | VoiceActorId;
   deliveryTone?: DeliveryTone;
+  voiceFamily?: VoiceFamily;
   isMixedSource?: boolean;
   /** Ignored for speaker selection unless mapped through voice-profiles; kept for legacy compatibility. */
   speaker?: string;
@@ -39,6 +41,7 @@ export async function narrateWithBulbul(input: NarrateInput) {
   // Never trust an arbitrary client-supplied speaker identifier.
   const voice = resolveVoiceProfile({
     actorId: input.actorId,
+    voiceFamily: input.voiceFamily,
     languageCode: input.languageCode,
     deliveryTone: input.deliveryTone,
     isMixedSource: input.isMixedSource,

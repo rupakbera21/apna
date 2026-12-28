@@ -1,7 +1,6 @@
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/card" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:padding="10dp" android:gravity="center_vertical" android:background="@drawable/paper">
- <ImageView android:id="@+id/bird" android:layout_width="70dp" android:layout_height="match_parent" android:scaleType="fitCenter" android:src="@drawable/sharma" android:contentDescription="Pihu"/>
- <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:paddingStart="6dp" android:orientation="vertical">
-   <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="PIHU   ·   APNA" android:textSize="11sp" android:textStyle="bold" android:textColor="#8E421C"/>
-   <TextView android:id="@+id/label" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="16sp" android:textStyle="bold" android:textColor="#18483B" android:maxLines="3" android:ellipsize="end" android:text="Open APNA  ›"/>
- </LinearLayout>
-</LinearLayout>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/card" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@android:color/transparent">
+  <ImageView android:id="@+id/bird" android:layout_width="match_parent" android:layout_height="match_parent"
+      android:scaleType="fitCenter" android:src="@drawable/sharma" android:contentDescription="Pihu"/>
+</FrameLayout>

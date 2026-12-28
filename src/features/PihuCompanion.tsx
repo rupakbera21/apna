@@ -17,6 +17,7 @@ import { pihuLines, pihuDay } from "@/lib/pihu";
 import {
   emptyPref,
   learnChoice,
+  knockDelay,
   markKnock,
   mayKnock,
   perchText,
@@ -112,7 +113,7 @@ export function PihuCompanion({
   const frame = useRef<HTMLDivElement>(null);
   const [pos, place] = useState<Point | null>(null);
   const [mood, setMood] = useState("idle");
-  const [folded, fold] = useState(!host);
+  const [folded, fold] = useState(true);
   const [catching, caught] = useState(false);
   const [left, flip] = useState(false);
   const drag = useRef<{
@@ -122,31 +123,51 @@ export function PihuCompanion({
     moving: boolean;
   } | null>(null);
   const swallow = useRef(false);
+  const knockingUntil = useRef(0);
   const { pref, quiet, ready, update } = perch;
   const ui = getUiCatalog(locale);
   const copy = pihuLines(locale, senior, sender);
   const [, wake, , , , dismiss, rest] = perchText(locale);
   const win = host ?? window;
-  const message = quiet
-    ? rest
-    : catching
-      ? copy.catchMe
-      : due
-        ? ui.home.planCall
-        : fresh
-          ? host
-            ? ui.home.latestFromHome
-            : copy.note
-          : sender
-            ? host
-              ? ui.home.planCall
-              : copy.call
-            : ui.dadi.memories;
   const choice = quiet
     ? "guide"
     : catching && sender
       ? "call"
       : suggest(pref, fresh, due, !!sender);
+  const message = quiet
+    ? rest
+    : catching
+      ? copy.catchMe
+      : choice === "plan"
+        ? ui.home.planCall
+        : choice === "busy"
+          ? copy.busy
+          : choice === "call"
+            ? host
+              ? ui.home.planCall
+              : copy.call
+            : choice === "listen"
+              ? fresh
+                ? host
+                  ? ui.home.latestFromHome
+                  : copy.note
+                : ui.dadi.listenFamily
+              : ui.dadi.memories;
+  const toggle = () => {
+    if (host) {
+      const dw = host.outerWidth - host.innerWidth,
+        dh = host.outerHeight - host.innerHeight;
+      try {
+        host.resizeTo(
+          (folded ? 364 : 110) + Math.max(dw, 0),
+          (folded ? 268 : 110) + Math.max(dh, 0),
+        );
+      } catch {
+        /* Window sizing is browser controlled. */
+      }
+    }
+    fold(!folded);
+  };
   const move = useCallback(
     (x: number, y: number) => {
       if (!frame.current) return;
@@ -198,22 +219,46 @@ export function PihuCompanion({
     };
   }, []);
   useEffect(() => {
-    if (!ready || quiet || blocked || occupied || (!fresh && !due)) return;
-    const timer = win.setInterval(() => {
-      if (
-        win.document.hidden ||
-        drag.current ||
-        !mayKnock(pref, Date.now()) ||
-        frame.current?.matches(":hover, :has(:focus-visible)")
-      )
-        return;
-      update((p) => markKnock(p, Date.now()));
-      setMood("knock");
-      fold(false);
-      win.clearInterval(timer);
-    }, 18000);
+    if (
+      !ready ||
+      !folded ||
+      quiet ||
+      blocked ||
+      occupied ||
+      (!fresh && !due && !(pref.learn && sender && choice !== "guide"))
+    )
+      return;
+    const timer = win.setInterval(
+      () => {
+        if (
+          win.document.hidden ||
+          drag.current ||
+          !mayKnock(pref, Date.now()) ||
+          frame.current?.matches(":hover, :has(:focus-visible)")
+        )
+          return;
+        update((p) => markKnock(p, Date.now()));
+        knockingUntil.current=Date.now()+3200;
+        setMood("knock");
+        win.clearInterval(timer);
+      },
+      knockDelay(pref, due),
+    );
     return () => win.clearInterval(timer);
-  }, [ready, quiet, blocked, occupied, fresh, due, pref, win, update]);
+  }, [
+    ready,
+    folded,
+    quiet,
+    blocked,
+    occupied,
+    fresh,
+    due,
+    pref,
+    win,
+    update,
+    sender,
+    choice,
+  ]);
   useEffect(() => {
     if (mood === "idle" || mood === "drag") return;
     const timer = win.setTimeout(
@@ -227,6 +272,7 @@ export function PihuCompanion({
   }, [mood, win]);
   useEffect(() => {
     if (
+      !folded ||
       quiet ||
       blocked ||
       occupied ||
@@ -238,6 +284,7 @@ export function PihuCompanion({
         drag.current ||
         win.document.hidden ||
         frame.current?.matches(":hover, :has(:focus-visible)") ||
+        Date.now() < knockingUntil.current ||
         mood !== "idle"
       )
         return;
@@ -318,7 +365,7 @@ export function PihuCompanion({
   const catchMe = () => {
     setMood("happy");
     caught(true);
-    fold(false);
+    if (folded) toggle();
     if (
       !pref.sound ||
       quiet ||
@@ -372,6 +419,7 @@ export function PihuCompanion({
       data-host={!!host}
       data-flight={mood === "fly"}
       data-left={left}
+      data-choice={choice}
       hidden={!host && (blocked || occupied)}
       lang={locale}
       style={
@@ -387,15 +435,14 @@ export function PihuCompanion({
         type="button"
         className="pc-bird"
         data-testid="perch-bird"
-        aria-label="Pihu"
+        aria-label={mood === "knock" ? "Pihu · " + message : "Pihu"}
         aria-expanded={!folded}
         onClick={(e) => {
           if (swallow.current && e.detail) {
             swallow.current = false;
             return;
           }
-          if (host) dispatch("guide");
-          else fold((v) => !v);
+          toggle();
         }}
         onPointerDown={(e) => {
           if (!e.isPrimary || e.button !== 0) return;
@@ -438,7 +485,6 @@ export function PihuCompanion({
             setMood("idle");
           }
         }}
-        onDoubleClick={catchMe}
       >
         <Pihu
           scene={scene}
@@ -454,7 +500,7 @@ export function PihuCompanion({
           }
           prop={choice === "listen" ? "radio" : "phone"}
         />
-        {fresh && !quiet && <i />}
+
         {mood === "knock" && !quiet && <b>✦</b>}
       </button>
       {!folded && (

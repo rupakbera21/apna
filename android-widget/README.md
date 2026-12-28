@@ -4,8 +4,8 @@ The APK contains the static APNA demo and a launcher widget for Android 8+ with 
 
 1. Install the test APK on an Android test device and launch **APNA · Pihu demo** once.
 2. Long press the home screen, choose **Widgets**, then drag **Pihu** onto the launcher.
-3. Switch between the demo households in the app. The launcher reflects the last reported outfit, display language and a generic update indicator. No sender name or note is copied. Android controls how the launcher draws the widget. The animation and reply controls run inside APNA.
-4. Tap the widget to open Pihu. Choose a busy reply and edit it. The note stays in the demo. If an edit, dialog or recording is already in progress, finish or cancel it before asking Pihu again.
+3. Switch between the demo households in the app. The transparent 1×1 widget shows only Pihu in her household outfit. The display language and generic update status are used for the screen reader label. No sender name or note is copied. Android controls how the launcher draws the widget. The animation and reply controls run inside APNA.
+4. Tap the widget to open Pihu’s speech bubble inside the app. Choose a busy reply and edit it. The note stays in the demo. If an edit, dialog or recording is already in progress, finish or cancel it before asking Pihu again.
 5. Quiet mode hides the new-update indicator on the next app refresh. The launcher is a snapshot, with no periodic background work. Remove the widget and uninstall the app to clear this test installation.
 
 ## Rebuild

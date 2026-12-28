@@ -54,6 +54,9 @@ try {
   const popup = page.waitForEvent("popup");
   await id("pi-roam").click();
   const pc = await popup;
+  await pc.getByTestId("perch-bird").waitFor();
+  assert.equal(await pc.getByTestId("perch-guide").count(), 0);
+  await pc.getByTestId("perch-bird").click();
   await pc.setViewportSize({ width: 364, height: 268 });
   await pc.getByTestId("perch-busy").waitFor();
   await pc.waitForTimeout(400);
@@ -88,6 +91,24 @@ try {
   await id("pi-pin").click();
   await page.waitForFunction(() =>
     window.documentPictureInPicture?.window?.document.querySelector(
+      "[data-testid=perch-bird]",
+    ),
+  );
+  assert(
+    await page.evaluate(
+      () =>
+        !window.documentPictureInPicture.window.document.querySelector(
+          "[data-testid=perch-guide]",
+        ),
+    ),
+  );
+  await page.evaluate(() =>
+    window.documentPictureInPicture.window.document
+      .querySelector("[data-testid=perch-bird]")
+      .click(),
+  );
+  await page.waitForFunction(() =>
+    window.documentPictureInPicture.window.document.querySelector(
       "[data-testid=perch-guide]",
     ),
   );

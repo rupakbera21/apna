@@ -17,7 +17,7 @@ public final class Perch extends AppWidgetProvider {
         int art = "apna-scene-iyer".equals(scene) ? R.drawable.iyer :
             "apna-scene-chatterjee".equals(scene) ? R.drawable.chatterjee : R.drawable.sharma;
         view.setImageViewResource(R.id.bird, art);
-        view.setTextViewText(R.id.label, label(p.getString("locale","en-IN"), p.getBoolean("new",false)) + "  ›");
+        view.setContentDescription(R.id.bird, "Pihu · " + label(p.getString("locale","en-IN"), p.getBoolean("new",false)));
         Intent intent = new Intent(c, Home.class).setAction(OPEN);
         view.setOnClickPendingIntent(R.id.card, PendingIntent.getActivity(c, 0, intent, PendingIntent.FLAG_IMMUTABLE));
         AppWidgetManager.getInstance(c).updateAppWidget(new ComponentName(c,Perch.class),view);

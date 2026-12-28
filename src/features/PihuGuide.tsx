@@ -1,7 +1,14 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
 import type { Perch } from "./PihuCompanion";
-import { perchText, type Choice } from "@/lib/pihu-companion";
+import {
+  suggest,
+  knockDelay,
+  mayKnock,
+  markKnock,
+  perchText,
+  type Choice,
+} from "@/lib/pihu-companion";
 import {
   Phone,
   Mic,
@@ -27,6 +34,9 @@ type PiPWindow = Window & {
 };
 type Props = {
   perch: Perch;
+  due: boolean;
+  detached: boolean;
+  blocked: boolean;
   float: () => void;
   scope: string;
   scene: string;
@@ -85,10 +95,10 @@ export function usePihuWindow(scope: string, privateMode: boolean) {
   const pin = async (travel = false) => {
     const before = epoch.current;
     const child = travel
-      ? window.open("about:blank", "_blank", "popup,width=364,height=268")
+      ? window.open("about:blank", "_blank", "popup,width=110,height=110")
       : await (window as PiPWindow).documentPictureInPicture?.requestWindow({
-          width: 364,
-          height: 268,
+          width: 110,
+          height: 110,
         });
     if (!child) throw Error("Window unavailable");
     if (travel) child.document.documentElement.dataset.roam = "true";
@@ -105,7 +115,10 @@ export function usePihuWindow(scope: string, privateMode: boolean) {
     for (const sheet of Array.from(document.styleSheets)) {
       try {
         const style = child.document.createElement("style");
-        style.textContent = Array.from(sheet.cssRules).filter(rule => rule.type !== CSSRule.FONT_FACE_RULE).map(rule => rule.cssText).join("\n");
+        style.textContent = Array.from(sheet.cssRules)
+          .filter((rule) => rule.type !== CSSRule.FONT_FACE_RULE)
+          .map((rule) => rule.cssText)
+          .join("\n");
         child.document.head.append(style);
       } catch {
         if (!sheet.href) continue;
@@ -156,13 +169,21 @@ export function PihuGuide(p: Props) {
   const { scope, scene, locale, senior, sender, fresh, reminder } = p;
   const ui = getUiCatalog(locale),
     copy = pihuLines(locale, senior, sender);
-  const message = reminder
-    ? ui.home.planCall + " · " + reminder
-    : sender
-      ? fresh
-        ? copy.note
-        : copy.call
-      : ui.dadi.memories;
+  const choice = suggest(pref, fresh, p.due, !!sender);
+  const message =
+    choice === "plan" && reminder
+      ? ui.home.planCall + " · " + reminder
+      : choice === "busy"
+        ? copy.busy
+        : choice === "listen"
+          ? fresh
+            ? copy.note
+            : ui.dadi.listenFamily + " · " + sender
+          : choice === "call"
+            ? copy.call
+            : reminder
+              ? ui.home.planCall + " · " + reminder
+              : ui.dadi.memories;
   const stop = () => {
     pending.current?.abort();
     pending.current = null;
@@ -181,24 +202,47 @@ export function PihuGuide(p: Props) {
     }
   };
   useEffect(() => {
-    const day = pihuDay(new Date());
-    try {
-      const pref = localStorage.getItem(scope);
-      if (pref === "quiet:" + day) {
-        return;
-      }
-      if (pref === "helped:" + day) {
-        return;
-      }
-      if (pref === "seen:" + day) return;
-      localStorage.setItem(scope, "seen:" + day);
-    } catch {
+    if (
+      !p.perch.ready ||
+      p.detached ||
+      p.blocked ||
+      open ||
+      quiet ||
+      (!fresh && !p.due && !(pref.learn && sender))
+    )
       return;
-    }
-    setHint(true);
-    const end = setTimeout(() => setHint(false), 12000);
-    return () => clearTimeout(end);
-  }, [scope]);
+    const timer = setInterval(
+      () => {
+        if (
+          document.hidden ||
+          !mayKnock(pref, Date.now()) ||
+          document.querySelector('[role="dialog"],input:focus,textarea:focus')
+        )
+          return;
+        update((x) => markKnock(x, Date.now()));
+        setHint(true);
+        clearInterval(timer);
+      },
+      knockDelay(pref, p.due),
+    );
+    return () => clearInterval(timer);
+  }, [
+    p.perch.ready,
+    p.detached,
+    p.blocked,
+    open,
+    quiet,
+    fresh,
+    p.due,
+    pref,
+    sender,
+    update,
+  ]);
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(false), 3000);
+    return () => clearTimeout(timer);
+  }, [hint]);
   useEffect(() => {
     const hide = () => {
       if (document.hidden) stop();
@@ -362,7 +406,7 @@ export function PihuGuide(p: Props) {
       <button
         className="pi-perch"
         data-testid="pihu"
-        aria-label="Pihu"
+        aria-label={hint && !quiet ? "Pihu · " + message : "Pihu"}
         aria-haspopup="dialog"
         type="button"
         onPointerDown={(e) => {
@@ -411,23 +455,12 @@ export function PihuGuide(p: Props) {
                 ? "fly"
                 : happy
                   ? "happy"
-                  : hint
+                  : hint && !quiet
                     ? "knock"
                     : "idle"
             }
           />
         </span>
-      </button>
-      <button
-        type="button"
-        className="pi-bubble"
-        onClick={show}
-        aria-haspopup="dialog"
-        aria-label={"Pihu · " + ui.dadi.whatToAsk}
-      >
-        <strong>Pihu</strong>
-        <span>{quiet ? ui.dadi.whatToAsk : message}</span>
-        <ChevronRight size={16} />
       </button>
       <BottomSheet open={open} title="Pihu · APNA" onClose={close}>
         {asking ? (
@@ -444,10 +477,10 @@ export function PihuGuide(p: Props) {
             narrate={(line) => void say(line, line)}
             back={() => setAsking(false)}
             actions={{
-              listen: () => act(p.onListen),
-              call: () => act(p.onCall),
+              listen: () => act(p.onListen, "listen"),
+              call: () => act(p.onCall, "call"),
               reply: () => act(p.onReply),
-              busy: () => act(() => p.onDraft(copy.draft)),
+              busy: () => act(() => p.onDraft(copy.draft), "busy"),
               memories: () => act(p.onStory),
               family: () => act(p.onFamily),
               plan: () => act(p.onPlan),
@@ -470,7 +503,7 @@ export function PihuGuide(p: Props) {
                 }
                 prop="phone"
               />
-              <div>
+              <div className="pc-comic">
                 <strong>
                   {caught ? copy.catchMe : copy.hello + ", " + p.viewer + "!"}
                 </strong>
@@ -605,6 +638,8 @@ export function PihuGuide(p: Props) {
                       ...x,
                       learn: !x.learn,
                       scores: [0, 0, 0],
+                      periods: [],
+                      ignored: false,
                     }))
                   }
                 />
@@ -614,7 +649,13 @@ export function PihuGuide(p: Props) {
                 <button
                   type="button"
                   onClick={() =>
-                    update((x) => ({ ...x, learn: false, scores: [0, 0, 0] }))
+                    update((x) => ({
+                      ...x,
+                      learn: false,
+                      scores: [0, 0, 0],
+                      periods: [],
+                      ignored: false,
+                    }))
                   }
                 >
                   {forget}

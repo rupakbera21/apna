@@ -2957,7 +2957,7 @@ export function ApnaApp({
     return ()=>window.removeEventListener("apna-widget",open);
   },[activeDemoFamily.sceneClass,activeDisplayLocale,showSplash,companionBlocked,isPrivateMode,demoFamiliesEnabled,perch.quiet,newMail,home,navigateTo]);
   const guide = !isPrivateMode && !showSplash && !saathiCompact?.active && (
-    <PihuGuide perch={perch} float={()=>{companionWindow.host?.close();setFloating(companionKey)}} key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
+    <PihuGuide perch={perch} due={!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick} detached={!!companionWindow.host || floating===companionKey} blocked={companionBlocked || isPlaying || isGeneratingAudio} float={()=>{companionWindow.host?.close();setFloating(companionKey)}} key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
       locale={activeDisplayLocale} senior={currentMember.simpleView}
       viewer={activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? currentMember.hindiName : currentMember.name}
       memberNames={activeDemoMemberIds.flatMap(id=>[activeDemoMembers[id].name,activeDemoMembers[id].hindiName])}

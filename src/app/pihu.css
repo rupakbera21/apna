@@ -618,8 +618,12 @@ body:has(.apna-sheet-backdrop) .pc {
     }
   }
 }
-.pc[data-host="true"] .pc-top strong {font-family:Georgia,serif;}
-.pc[data-host="true"] .pc-actions button {font-size:13px;}
+.pc[data-host="true"] .pc-top strong {
+  font-family: Georgia, serif;
+}
+.pc[data-host="true"] .pc-actions button {
+  font-size: 13px;
+}
 
 /* Expanded phone cards dock above navigation, independent of the bird's drag origin. */
 @media (max-width: 400px) {
@@ -629,6 +633,102 @@ body:has(.apna-sheet-backdrop) .pc {
     width: auto;
     top: auto !important;
     bottom: calc(82px + env(safe-area-inset-bottom)) !important;
-    max-height: calc(100dvh - 98px - env(safe-area-inset-bottom) - env(safe-area-inset-top));
+    max-height: calc(
+      100dvh - 98px - env(safe-area-inset-bottom) - env(safe-area-inset-top)
+    );
   }
+}
+
+/* A single cutout at rest. Only deliberate interaction reveals a speech panel. */
+.pc[data-compact="true"],
+.pc[data-compact="true"] .pc-bird {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.pc[data-compact="true"] .pc-bird::before {
+  display: none;
+}
+.pc[data-compact="true"] .pc-bird .pihu {
+  filter: drop-shadow(0 4px 3px #4b28131a);
+}
+.pc[data-compact="true"][data-host="true"] {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  grid-template-areas: "bird";
+  grid-template-columns: 100%;
+  grid-template-rows: 100%;
+}
+.pc[data-compact="true"][data-host="true"] .pc-bird {
+  width: min(100vw, 100dvh, 110px);
+  height: min(100vw, 100dvh, 110px);
+}
+.pc[data-compact="true"][data-host="true"] .pihu {
+  width: 95%;
+  height: 95%;
+}
+.pc[data-compact="true"] button:hover:not(:disabled, :active) {
+  box-shadow: none;
+}
+.pc .pc-story,
+.pc-comic {
+  position: relative;
+  isolation: isolate;
+  background: #fffefa;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 32%, transparent);
+  border-radius: 20px;
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--primary) 13%, transparent);
+}
+.pc-comic {
+  flex: 1;
+  padding: 12px 14px;
+  min-width: 0;
+  line-height: 1.36;
+}
+.pc-comic strong {
+  font: 700 17px var(--font-display);
+  color: var(--primary-dark);
+}
+.pc .pc-story::before,
+.pc-comic::before {
+  content: "";
+  position: absolute;
+  top: 52%;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  transform: skewY(-20deg) rotate(30deg);
+  background: inherit;
+  border-left: inherit;
+  border-bottom: inherit;
+  z-index: -1;
+}
+.pc[data-left="true"] .pc-story::before {
+  left: auto;
+  right: -7px;
+  transform: scaleX(-1) skewY(-20deg) rotate(30deg);
+}
+.pc[data-left="true"] .pc-story {
+  border-radius: 20px;
+}
+.pi-guide {
+  justify-content: center;
+}
+@media (max-width: 400px) {
+  .pi-panel .pi-intro:has(.pc-comic) .pihu {
+    width: 76px;
+    height: 76px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc-comic {
+    animation: piinvite 0.25s ease-out both;
+  }
+}
+
+/* Keep one interactive bird in the page while the floating perch is shown. */
+body:has(.pc[data-host="false"]:not([hidden])) .pi-guide {
+  display: none;
 }

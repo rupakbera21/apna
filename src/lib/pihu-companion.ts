@@ -2,6 +2,12 @@ import { pihuDay } from "./pihu";
 import type { SupportedLocale } from "./contracts";
 
 export type Choice = "listen" | "busy" | "call" | "plan" | "guide";
+type Scores = [number, number, number];
+const slot = (now: number) => Math.floor(new Date(now).getHours() / 6);
+const valid = (s: unknown): s is Scores =>
+  Array.isArray(s) &&
+  s.length === 3 &&
+  s.every((n) => typeof n === "number" && n >= 0 && n <= 10);
 export type Preference = {
   quiet: string;
   last: number;
@@ -9,7 +15,9 @@ export type Preference = {
   count: number;
   sound: boolean;
   learn: boolean;
-  scores: [number, number, number];
+  scores: Scores;
+  periods: Scores[];
+  ignored: boolean;
 };
 export const emptyPref = (): Preference => ({
   quiet: "",
@@ -19,6 +27,8 @@ export const emptyPref = (): Preference => ({
   sound: false,
   learn: false,
   scores: [0, 0, 0],
+  periods: [],
+  ignored: false,
 });
 export const prefKey = (scope: string) => scope + ":perch";
 export function readPref(scope: string): Preference {
@@ -36,15 +46,15 @@ export function readPref(scope: string): Preference {
       p.last = item.last;
     p.learn = item.learn === true;
     p.sound = item.sound === true;
+    if (p.learn && valid(item.scores)) p.scores = item.scores;
     if (
       p.learn &&
-      Array.isArray(item.scores) &&
-      item.scores.length === 3 &&
-      item.scores.every(
-        (n: unknown) => typeof n === "number" && n >= 0 && n <= 10,
-      )
+      Array.isArray(item.periods) &&
+      item.periods.length === 4 &&
+      item.periods.every(valid)
     )
-      p.scores = item.scores;
+      p.periods = item.periods;
+    p.ignored = p.learn && item.ignored === true;
   } catch {
     /* In-memory preferences still work. */
   }
@@ -55,36 +65,67 @@ export function mayKnock(p: Preference, now: number) {
   return (
     p.quiet !== day &&
     (p.day !== day || p.count < 2) &&
-    now - p.last >= 3_600_000
+    now - p.last >= (p.learn && p.ignored ? 4 : 1) * 3_600_000
   );
 }
 export function markKnock(p: Preference, now: number): Preference {
   const day = pihuDay(new Date(now));
-  return { ...p, day, count: p.day === day ? p.count + 1 : 1, last: now };
+  return {
+    ...p,
+    day,
+    ignored: p.learn,
+    count: p.day === day ? p.count + 1 : 1,
+    last: now,
+  };
 }
-export function learnChoice(p: Preference, choice: Choice): Preference {
+export function learnChoice(
+  p: Preference,
+  choice: Choice,
+  now = Date.now(),
+): Preference {
   const index = ["listen", "busy", "call"].indexOf(
     choice === "plan" ? "call" : choice,
   );
   if (!p.learn || index < 0) return p;
-  const scores: Preference["scores"] = [0, 0, 0];
-  for (let i = 0; i < 3; i++)
-    scores[i] = Math.min(10, p.scores[i] * 0.75 + (index === i ? 1 : 0));
-  return { ...p, scores };
+  const increment = (current: Scores): Scores => {
+    const next: Scores = [0, 0, 0];
+    for (let i = 0; i < 3; i++)
+      next[i] = Math.min(10, current[i] * 0.75 + (index === i ? 1 : 0));
+    return next;
+  };
+  const periods = Array.from(
+    { length: 4 },
+    (_, i): Scores => p.periods[i] ?? [0, 0, 0],
+  );
+  periods[slot(now)] = increment(periods[slot(now)]);
+  return { ...p, scores: increment(p.scores), periods, ignored: false };
 }
 export function suggest(
   p: Preference,
   fresh: boolean,
   due: boolean,
   sender: boolean,
+  now = Date.now(),
 ): Choice {
   if (due) return "plan";
   if (!sender) return "guide";
-  if (fresh) return "listen";
-  const [listen, busy, call] = p.scores;
-  if (p.learn && Math.max(busy, listen) > Math.max(call, 1.5))
-    return busy > listen ? "busy" : "listen";
-  return "call";
+  const local = p.periods[slot(now)];
+  const scores = local && Math.max(...local) > 1.5 ? local : p.scores;
+  if (p.learn && Math.max(...scores) > 1.5) {
+    const [listen, busy, call] = scores;
+    if (busy > Math.max(listen, call)) return "busy";
+    if (listen > Math.max(busy, call)) return "listen";
+    if (call > Math.max(busy, listen)) return "call";
+  }
+  return fresh ? "listen" : "call";
+}
+
+export function knockDelay(p: Preference, due: boolean, now = Date.now()) {
+  if (due) return 18000;
+  if (!p.learn) return 45000;
+  const local = p.periods[slot(now)] ?? [0, 0, 0];
+  if (local[1] > 1.5 && local[1] > Math.max(local[0], local[2])) return 180000;
+  return Math.max(...local) > 1.5 ? 30000 : 60000;
 }
 type Labels = [
   float: string,

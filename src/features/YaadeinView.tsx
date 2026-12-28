@@ -2,6 +2,9 @@
 import { getUiCatalog } from "@/lib/i18n/messages";
 import { reading } from "@/lib/i18n/reading";
 
+import { stories } from "@/lib/i18n/stories";
+import { albumGroups } from "@/lib/album";
+import { Pihu } from "@/components/Pihu";
 import React, { useMemo, useState } from "react";
 import {
   BookHeart,
@@ -36,9 +39,14 @@ interface YaadeinViewProps {
   /** Optional household-specific art & caption for the featured sample card. */
   storyArt?: React.ReactNode;
   storyCaption?: string;
+  sampleTitle?: string;
+  scene?: string;
   showPickleSamples?: boolean;
   onOpenMemory: (memory: YaadeinMemory) => void;
-  onStartCreate: (kind: MemoryKind, preset?: { imageUrl: string; title?: string; locale?: SupportedLocale }) => void;
+  onStartCreate: (
+    kind: MemoryKind,
+    preset?: { imageUrl: string; title?: string; locale?: SupportedLocale },
+  ) => void;
   onHideForToday: (memoryId: string, todayKey: string) => void;
   onOptOutResurface: (memoryId: string) => void;
 }
@@ -52,12 +60,26 @@ export function YaadeinView({
   showMiniPlayer,
   storyArt,
   storyCaption,
+  sampleTitle,
+  scene,
   showPickleSamples = true,
   onOpenMemory,
   onStartCreate,
   onHideForToday,
   onOptOutResurface,
 }: YaadeinViewProps) {
+  const words = stories[locale];
+  const [oldest, setOldest] = useState(false);
+  const [filter, setFilter] = useState<MemoryKind | null>(null);
+  const dateLabel = (m: YaadeinMemory) =>
+    m.confirmedDate
+      ? new Intl.DateTimeFormat(locale, {
+          dateStyle: "medium",
+          timeZone: "UTC",
+        }).format(new Date(m.confirmedDate + "T00:00:00Z"))
+      : words.undated;
+  const titleOf = (m: YaadeinMemory) =>
+    m.isSample && sampleTitle ? sampleTitle : m.title;
   const hindi = locale === "hi-IN";
   const [addSheetOpen, setAddSheetOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -65,16 +87,87 @@ export function YaadeinView({
   const todayKey = useMemo(() => getLocalDateKey(new Date()), []);
   const onThisDay = useMemo(
     () => getOnThisDayCandidate(memories, viewerId, new Date()),
-    [memories, viewerId]
+    [memories, viewerId],
   );
-  const visible = useMemo(
-    () => filterYaadeinMemories(memories, viewerId, searchQuery),
-    [memories, viewerId, searchQuery]
+  const allowed = useMemo(
+    () => filterYaadeinMemories(memories, viewerId, ""),
+    [memories, viewerId],
   );
-  const showSearch = visible.length > 1 || memories.length > 1 || searchQuery.trim().length > 0;
-  const featuredSample = !isPrivateMode ? visible.find((m) => m.isSample) ?? null : null;
-  const listItems = featuredSample ? visible.filter((m) => m.id !== featuredSample.id) : visible;
-
+  const matches = new Set(
+    filterYaadeinMemories(allowed, viewerId, searchQuery),
+  );
+  const visible = allowed.filter(
+    (m) =>
+      (!filter || filter === m.kind) &&
+      (matches.has(m) ||
+        titleOf(m)
+          .toLocaleLowerCase(locale)
+          .includes(searchQuery.trim().toLocaleLowerCase(locale))),
+  );
+  const showSearch = allowed.length > 1 || !!searchQuery.trim();
+  const featuredSample =
+    !isPrivateMode && allowed.length === 1 && visible[0]?.isSample
+      ? visible[0]
+      : null;
+  const listItems = featuredSample ? [] : visible;
+  const kinds = Array.from(new Set(allowed.map((m) => m.kind)));
+  const sampleActions =
+    showPickleSamples && !isPrivateMode && visible.some((m) => m.isSample) ? (
+      <div
+        style={{
+          display: "flex",
+          flexWrap: "wrap",
+          gap: "8px",
+          padding: "8px 16px 14px",
+        }}
+      >
+        <button
+          type="button"
+          className="apna-btn-secondary"
+          style={{
+            width: "auto",
+            minHeight: "40px",
+            padding: "0 12px",
+            fontSize: "13px",
+          }}
+          onClick={() =>
+            onStartCreate("photo", {
+              imageUrl: "/samples/mango-pickle-jar.jpg",
+              title: getUiCatalog(locale).home.pickleTitle,
+              locale,
+            })
+          }
+        >
+          <Camera size={15} />
+          {words.tryPhoto}
+        </button>
+        <button
+          type="button"
+          className="apna-btn-secondary"
+          style={{
+            width: "auto",
+            minHeight: "40px",
+            padding: "0 12px",
+            fontSize: "13px",
+          }}
+          onClick={() =>
+            onStartCreate("document", {
+              imageUrl: "/samples/handwritten-pickle-recipe.jpg",
+              title: getUiCatalog(locale).home.pickleTitle,
+              locale: "hi-IN",
+            })
+          }
+        >
+          <FileText size={15} />
+          {words.tryRecipe}
+        </button>
+      </div>
+    ) : null;
+  const filtered = !!searchQuery.trim() || !!filter;
+  const clear = () => {
+    setFilter(null);
+    setSearchQuery("");
+  };
   return (
     <div
       className={`apna-content apna-trans-tab ${showMiniPlayer ? "has-mini" : ""}`}
@@ -83,7 +176,9 @@ export function YaadeinView({
       <header className="apna-header">
         <BrandLogo variant="dark" height={28} />
         <span className="apna-sandbox-note">
-          {isPrivateMode ? familyName : `${familyName} · Demo`}
+          {isPrivateMode
+            ? familyName
+            : `${familyName} · ${getUiCatalog(locale).home.demoSuffix}`}
         </span>
       </header>
 
@@ -98,8 +193,11 @@ export function YaadeinView({
         <div>
           <h1 className="apna-heading">{getUiCatalog(locale).nav.yaadein}</h1>
           {!isPrivateMode && (
-            <p className="apna-muted" style={{ fontSize: "12.5px", marginTop: "2px" }}>
-              {hindi ? "डेमो · रीलोड तक सुरक्षित" : "Demo · Saved until refresh"}
+            <p
+              className="apna-muted"
+              style={{ fontSize: "12.5px", marginTop: "2px" }}
+            >
+              {words.reset}
             </p>
           )}
         </div>
@@ -124,7 +222,11 @@ export function YaadeinView({
       </div>
 
       {isPrivateMode && (
-        <div className="apna-callout" role="status" style={{ fontSize: "13.5px", lineHeight: 1.45 }}>
+        <div
+          className="apna-callout"
+          role="status"
+          style={{ fontSize: "13.5px", lineHeight: 1.45 }}
+        >
           {hindi
             ? "निजी परिवार के लिए स्थायी Yaadein संग्रह अभी इस सर्वर पर चालू नहीं है। आप 'घर' से सुरक्षित आवाज़ संदेश भेज सकते हैं।"
             : "Private Yaadein storage isn’t enabled on this server yet. You can continue sending private voice updates from Ghar."}
@@ -134,13 +236,29 @@ export function YaadeinView({
       {onThisDay && (
         <section
           className="apna-callout"
-          aria-label={hindi ? "आज के दिन" : "On this day"}
+          aria-label={words.today}
           style={{ display: "grid", gap: "10px" }}
         >
-          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px" }}>
-            <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontWeight: 700, fontSize: "13px", color: "var(--primary)" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "space-between",
+              gap: "8px",
+            }}
+          >
+            <span
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                fontWeight: 700,
+                fontSize: "13px",
+                color: "var(--primary)",
+              }}
+            >
               <Calendar size={15} />
-              {hindi ? "आज के दिन" : "On this day"} · {onThisDay.confirmedDate?.slice(0, 4)}
+              {words.today} · {onThisDay.confirmedDate?.slice(0, 4)}
             </span>
             <div style={{ display: "flex", gap: "10px" }}>
               <button
@@ -150,14 +268,18 @@ export function YaadeinView({
                 onClick={() => onHideForToday(onThisDay.id, todayKey)}
               >
                 <EyeOff size={13} />
-                {hindi ? "आज छुपाएँ" : "Hide for today"}
+                {words.hide}
               </button>
             </div>
           </div>
           <button
             type="button"
             className="apna-person-row"
-            style={{ padding: "4px 0", minHeight: "52px", background: "transparent" }}
+            style={{
+              padding: "4px 0",
+              minHeight: "52px",
+              background: "transparent",
+            }}
             onClick={() => onOpenMemory(onThisDay)}
           >
             {onThisDay.imageUrl && (
@@ -185,14 +307,62 @@ export function YaadeinView({
           <button
             type="button"
             className="apna-text-link"
-            style={{ fontSize: "12px", color: "var(--ink-muted)", justifySelf: "start", minHeight: "28px" }}
+            style={{
+              fontSize: "12px",
+              color: "var(--ink-muted)",
+              justifySelf: "start",
+              minHeight: "28px",
+            }}
             onClick={() => onOptOutResurface(onThisDay.id)}
           >
-            {hindi ? "इसे फिर से न दिखाएँ" : "Don’t show this again"}
+            {words.never}
           </button>
         </section>
       )}
 
+      {!!allowed.length && (
+        <div className="album-tools">
+          <div className="story-heading">
+            <Pihu
+              scene={scene}
+              size={58}
+              mood={
+                filtered
+                  ? "thinking"
+                  : allowed.some((m) => !m.isSample)
+                    ? "delighted"
+                    : "idle"
+              }
+            />
+            <strong>
+              {words.album} · {visible.length}
+            </strong>
+            {allowed.length > 1 && (
+              <select
+                aria-label={words.album}
+                value={oldest ? "old" : "new"}
+                onChange={(e) => setOldest(e.target.value === "old")}
+              >
+                <option value="new">{words.recent}</option>
+                <option value="old">{words.oldest}</option>
+              </select>
+            )}
+          </div>
+          {kinds.length > 1 && (
+            <div className="story-filters">
+              {kinds.map((k) => (
+                <button
+                  key={k}
+                  aria-pressed={filter === k}
+                  onClick={() => setFilter(filter === k ? null : k)}
+                >
+                  {words[k]} · {allowed.filter((m) => m.kind === k).length}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {showSearch && (
         <div style={{ position: "relative" }}>
           <Search
@@ -210,8 +380,8 @@ export function YaadeinView({
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder={hindi ? "यादें, नाम या तारीख खोजें…" : "Search title, person, or date…"}
-            aria-label={hindi ? "यादें खोजें" : "Search memories"}
+            placeholder={words.search}
+            aria-label={words.search}
             className="apna-textarea"
             style={{
               minHeight: "44px",
@@ -223,7 +393,7 @@ export function YaadeinView({
             <button
               type="button"
               className="apna-icon-btn"
-              aria-label={hindi ? "खोज साफ़ करें" : "Clear search"}
+              aria-label={words.clear}
               onClick={() => setSearchQuery("")}
               style={{
                 position: "absolute",
@@ -260,7 +430,7 @@ export function YaadeinView({
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={featuredSample.imageUrl}
-                alt={featuredSample.title}
+                alt={titleOf(featuredSample)}
                 style={{
                   width: "100%",
                   aspectRatio: "4 / 3",
@@ -283,12 +453,27 @@ export function YaadeinView({
             ) : null}
             <div style={{ padding: "14px 16px 8px" }}>
               <p className="apna-kicker" style={{ marginBottom: "4px" }}>
-                {reading[locale].sample+" · "+getUiCatalog(locale).home.demoSuffix}
+                {reading[locale].sample +
+                  " · " +
+                  getUiCatalog(locale).home.demoSuffix}
               </p>
-              <h2 className="apna-section-title" style={{ margin: 0, fontSize: "20px" }}>
-                {featuredSample.title}
+              <h2
+                className="apna-section-title"
+                style={{ margin: 0, fontSize: "20px" }}
+              >
+                {titleOf(featuredSample)}
               </h2>
-              <p className="apna-muted" style={{ fontSize: "13.5px", marginTop: "4px", lineHeight: 1.45 }}>
+              <span className="story-date">
+                {featuredSample.storytellerName} · {dateLabel(featuredSample)}
+              </span>
+              <p
+                className="apna-muted"
+                style={{
+                  fontSize: "13.5px",
+                  marginTop: "4px",
+                  lineHeight: 1.45,
+                }}
+              >
                 {storyCaption ??
                   (hindi
                     ? "तस्वीर में जार दिखता है। मसाला कब डालना है, ये सिर्फ़ दादी जानती हैं।"
@@ -297,48 +482,17 @@ export function YaadeinView({
             </div>
           </button>
 
-          {!listItems.length && !searchQuery && <button type="button" className="apna-btn-secondary" onClick={()=>onStartCreate("voice")}><Mic size={18}/>{getUiCatalog(locale).nav.recordAria}</button>}
-          {showPickleSamples && (
-          <div
-            style={{
-              display: "flex",
-              flexWrap: "wrap",
-              gap: "8px",
-              padding: "8px 16px 14px",
-            }}
-          >
+          {!listItems.length && !searchQuery && (
             <button
               type="button"
               className="apna-btn-secondary"
-              style={{ width: "auto", minHeight: "40px", padding: "0 12px", fontSize: "13px" }}
-              onClick={() =>
-                onStartCreate("photo", {
-                  imageUrl: "/samples/mango-pickle-jar.jpg",
-                  title: "Mango pickle jar",
-                  locale,
-                })
-              }
+              onClick={() => onStartCreate("voice")}
             >
-              <Camera size={15} />
-              {hindi ? "यह तस्वीर परखें" : "Try this photo"}
+              <Mic size={18} />
+              {getUiCatalog(locale).nav.recordAria}
             </button>
-            <button
-              type="button"
-              className="apna-btn-secondary"
-              style={{ width: "auto", minHeight: "40px", padding: "0 12px", fontSize: "13px" }}
-              onClick={() =>
-                onStartCreate("document", {
-                  imageUrl: "/samples/handwritten-pickle-recipe.jpg",
-                  title: "आम का अचार (recipe)",
-                  locale: "hi-IN",
-                })
-              }
-            >
-              <FileText size={15} />
-              {hindi ? "यह नुस्ख़ा पढ़ें" : "Try this recipe"}
-            </button>
-          </div>
           )}
+          {sampleActions}
         </article>
       )}
 
@@ -348,32 +502,22 @@ export function YaadeinView({
             <BookHeart size={36} strokeWidth={1.65} />
           </div>
           <h2 className="apna-empty-title">
-            {searchQuery.trim()
-              ? hindi
-                ? "कोई मिलती-जुलती याद नहीं मिली।"
-                : "No memories match your search."
-              : hindi
-                ? "कुछ आवाज़ें हमेशा के लिए रहनी चाहिए।"
-                : "Some voices deserve to stay forever."}
+            {filtered ? words.empty : words.album}
           </h2>
           <p className="apna-empty-body">
-            {searchQuery.trim()
-              ? hindi
-                ? "दूसरा शब्द आज़माएँ या खोज साफ़ करें।"
-                : "Try another word or clear the search."
-              : hindi
-                ? "कोई पुरानी तस्वीर, आवाज़ या हाथ से लिखा पन्ना सहेजें।"
-                : "Save a family photo, voice story, or handwritten page to keep it close."}
+            {filtered
+              ? words.search
+              : [words.photo, words.document, words.voice].join(" · ")}
           </p>
           {!isPrivateMode && (
             <button
               type="button"
               className="apna-btn-primary"
               style={{ marginTop: "8px", maxWidth: "240px" }}
-              onClick={() => (searchQuery.trim() ? setSearchQuery("") : setAddSheetOpen(true))}
+              onClick={() => (filtered ? clear() : setAddSheetOpen(true))}
             >
-              {searchQuery.trim() ? (
-                hindi ? "खोज साफ़ करें" : "Clear search"
+              {filtered ? (
+                words.clear
               ) : (
                 <>
                   <Plus size={18} />
@@ -385,79 +529,70 @@ export function YaadeinView({
         </div>
       ) : (
         listItems.length > 0 && (
-          <section aria-label={hindi ? "सहेजी गई यादें" : "Saved memories"}>
-            <div className="album-line">
-              {listItems.map((memory) => (
-                <button
-                  key={memory.id}
-                  type="button"
-                  className="apna-person-row"
-                  data-saathi-memory={memory.id}
-                  onClick={() => onOpenMemory(memory)}
-                >
-                  {memory.imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={memory.imageUrl}
-                      alt={memory.title}
-                      style={{
-                        width: "52px",
-                        height: "52px",
-                        objectFit: "cover",
-                        borderRadius: "12px",
-                        flexShrink: 0,
-                      }}
-                    />
-                  ) : (
-                    <div
-                      aria-hidden="true"
-                      style={{
-                        width: "52px",
-                        height: "52px",
-                        borderRadius: "12px",
-                        background: "var(--accent-soft, #f3e8d2)",
-                        display: "grid",
-                        placeItems: "center",
-                        flexShrink: 0,
-                        color: "var(--primary)",
-                      }}
+          <section className="story-years" aria-label={words.album}>
+            {albumGroups(listItems, oldest).map(([year, group]) => (
+              <section key={year}>
+                <h2>
+                  <Calendar size={17} />
+                  {year || words.undated}
+                </h2>
+                <div className="story-grid">
+                  {group.map((m) => (
+                    <button
+                      key={m.id}
+                      className="story-print"
+                      data-saathi-memory={m.id}
+                      onClick={() => onOpenMemory(m)}
                     >
-                      {memory.kind === "document" ? <FileText size={22} /> : <Mic size={22} />}
-                    </div>
-                  )}
-                  <div className="apna-person-body">
-                    <div className="apna-person-head">
-                      <p className="apna-person-name">{memory.title}</p>
-                      {memory.confirmedDate && (
-                        <span className="apna-person-time">{memory.confirmedDate}</span>
+                      {m.imageUrl ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={m.imageUrl} alt="" loading="lazy" />
+                      ) : (
+                        <span className="story-art">
+                          {m.isSample && storyArt ? (
+                            storyArt
+                          ) : m.kind === "voice" ? (
+                            <Mic size={30} />
+                          ) : m.kind === "photo" ? (
+                            <Camera size={30} />
+                          ) : (
+                            <FileText size={30} />
+                          )}
+                        </span>
                       )}
-                    </div>
-                    <p className="apna-person-text">
-                      {memory.storytellerName}
-                      {memory.kind === "document"
-                        ? hindi ? " · लिखा पन्ना" : " · Virasat page"
-                        : memory.kind === "voice"
-                          ? hindi ? " · आवाज़" : " · Voice story"
-                          : ""}
-                    </p>
-                  </div>
-                  <ChevronRight size={18} className="apna-chevron" />
-                </button>
-              ))}
-            </div>
+                      <small>
+                        {words[m.kind]}
+                        {m.isSample ? " · " + reading[locale].sample : ""}
+                      </small>
+                      <strong>{titleOf(m)}</strong>
+                      <span>{m.storytellerName}</span>
+                      {m.confirmedDate && (
+                        <time dateTime={m.confirmedDate}>{dateLabel(m)}</time>
+                      )}
+                      {(m.confirmedPlace || m.occasion) && (
+                        <span>
+                          {[m.confirmedPlace, m.occasion]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </section>
+            ))}
           </section>
         )
       )}
 
+      {listItems.length > 0 && sampleActions}
       <BottomSheet
         open={addSheetOpen}
         title={getUiCatalog(locale).home.addMemory}
         onClose={() => setAddSheetOpen(false)}
       >
         <p className="apna-muted" style={{ fontSize: "14px", margin: 0 }}>
-          {hindi
-            ? "चुनें कि आप क्या सहेजना चाहते हैं। कुछ भी अपने आप नहीं भेजा जाता।"
-            : "Choose what to keep. Nothing is uploaded or analysed until you tap continue."}
+          {words.consent}
         </p>
         <div className="apna-row-list">
           <button
@@ -470,9 +605,13 @@ export function YaadeinView({
           >
             <Camera size={22} color="var(--primary)" />
             <div className="apna-person-body">
-              <p className="apna-person-name">{hindi ? "तस्वीर" : "Photo"}</p>
+              <p className="apna-person-name">{words.photo}</p>
               <p className="apna-person-text">
-                {hindi ? "तस्वीर के पीछे की कहानी लिखें या बोलें" : "Add a photo and tell the story behind it"}
+                {hindi
+                  ? "तस्वीर के पीछे की कहानी लिखें या बोलें"
+                  : locale === "en-IN"
+                    ? "Add a photo and tell the story behind it"
+                    : getUiCatalog(locale).home.addMemory}
               </p>
             </div>
             <ChevronRight size={18} className="apna-chevron" />
@@ -488,9 +627,13 @@ export function YaadeinView({
           >
             <FileText size={22} color="var(--primary)" />
             <div className="apna-person-body">
-              <p className="apna-person-name">{hindi ? "नुस्ख़ा या चिट्ठी (विरासत)" : "Recipe or letter (Virasat)"}</p>
+              <p className="apna-person-name">{words.document}</p>
               <p className="apna-person-text">
-                {hindi ? "हाथ से लिखे पन्ने को पढ़ें, जाँचें और सहेजें" : "Read a handwritten page, check every word, and keep it"}
+                {hindi
+                  ? "हाथ से लिखे पन्ने को पढ़ें, जाँचें और सहेजें"
+                  : locale === "en-IN"
+                    ? "Read a handwritten page, check every word, and keep it"
+                    : reading[locale].check}
               </p>
             </div>
             <ChevronRight size={18} className="apna-chevron" />
@@ -506,9 +649,13 @@ export function YaadeinView({
           >
             <Sparkles size={22} color="var(--record)" />
             <div className="apna-person-body">
-              <p className="apna-person-name">{hindi ? "आवाज़ की कहानी" : "Voice story"}</p>
+              <p className="apna-person-name">{words.voice}</p>
               <p className="apna-person-text">
-                {hindi ? "असली आवाज़ में कोई किस्सा सहेजें" : "Record or type a family story to keep in Yaadein"}
+                {hindi
+                  ? "असली आवाज़ में कोई किस्सा सहेजें"
+                  : locale === "en-IN"
+                    ? "Record or type a family story to keep in Yaadein"
+                    : getUiCatalog(locale).nav.recordAria}
               </p>
             </div>
             <ChevronRight size={18} className="apna-chevron" />

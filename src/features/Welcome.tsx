@@ -11,6 +11,7 @@ import {
   Check,
 } from "lucide-react";
 import { useDemoVoice } from "./useDemoVoice";
+import { householdName, placeLabel } from "@/lib/i18n/household";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Pihu } from "@/components/Pihu";
 import { Street } from "@/components/Street";
@@ -36,7 +37,7 @@ const guide: Record<SupportedLocale, string> = {
   "pa-IN": "ਪੀਹੂ ਨਾਲ ਸਿੱਖੋ",
   "or-IN": "ପିହୁ ସହ ଶିଖନ୍ତୁ",
 };
-const cards = [
+const addresses = [
   ["Jaipur", "Sharma"],
   ["Kolkata", "Chatterjee"],
   ["Chennai", "Iyer"],
@@ -89,6 +90,7 @@ export function Welcome({
     teaQuestion,
     playQuestion,
   ] = welcomeCopy[lang];
+  const cards = addresses.map((pair) => pair.map((x) => placeLabel(x, lang)));
   const [city, family] = cards[index];
   const home = DEMO_FAMILY_LIST[index],
     locale = home.primaryIndicLocale;
@@ -125,7 +127,7 @@ export function Welcome({
   }, [step]);
   const titles = [
     headline,
-    home.nameByLocale[lang] ?? home.name,
+    householdName(home, lang),
     elder,
     english ? "A memory worth keeping" : ui.dadi.memories,
     english ? "A reason to call " + elder : ui.dadi.whatToAsk,

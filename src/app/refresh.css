@@ -1097,7 +1097,14 @@ html[data-night] .apna-size-btn.active {
   overflow-wrap: anywhere;
 }
 @media (min-width: 1140px) {
-  .wide-nav + main:is([data-screen="family"], [data-screen="calls"], [data-screen="yaadein"]) .apna-header > img[alt="APNA"] {
+  .wide-nav
+    + main:is(
+      [data-screen="family"],
+      [data-screen="calls"],
+      [data-screen="yaadein"]
+    )
+    .apna-header
+    > img[alt="APNA"] {
     display: none !important;
   }
   .wide-nav + main .family-postcard .street {
@@ -1193,5 +1200,239 @@ html[data-night] .apna-size-btn.active {
 @keyframes resting-pihu {
   50% {
     transform: translateY(3px) rotate(-5deg);
+  }
+}
+
+/* Family album and conversation cards */
+.album-tools,
+.story-years,
+.question-picker {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.album-tools {
+  padding: 8px 14px;
+  background: var(--sunlight-soft);
+  border-radius: 20px;
+}
+.story-heading,
+.call-pair,
+.story-filters,
+.story-years h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+.story-heading strong {
+  flex: 1;
+  min-width: 8ch;
+}
+.story-filters {
+  padding-bottom: 6px;
+}
+.story-filters button,
+.story-heading select,
+.question-picker select {
+  border: 1px solid var(--rule-strong);
+  background: var(--paper-elevated);
+  color: var(--ink);
+  padding: 8px 12px;
+  border-radius: 15px;
+  min-height: 44px;
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  max-width: 100%;
+  min-width: 0;
+}
+.story-filters button[aria-pressed="true"] {
+  background: var(--primary);
+  color: #fff9ef;
+}
+.story-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 155px), 1fr));
+  gap: 14px;
+}
+.story-years h2 {
+  font-size: 18px;
+  margin: 4px 0 12px;
+}
+.story-years h2:after {
+  content: "";
+  flex: 1;
+  border-top: 1px dashed var(--rule-strong);
+}
+.story-print {
+  display: flex;
+  flex-direction: column;
+  text-align: start;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  background: var(--paper-elevated);
+  border: 1px solid var(--rule);
+  padding: 9px 9px 16px;
+  border-radius: 18px;
+  box-shadow: 0 6px 14px #4827170a;
+  color: var(--ink);
+}
+.story-print img,
+.story-art {
+  width: 100%;
+  height: 132px;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  background: var(--sunlight-soft);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.story-print strong {
+  font:
+    600 18px/1.3 Fraunces,
+    serif;
+}
+.story-print small,
+.story-print span,
+.story-print time,
+.story-date {
+  font-size: 13px;
+  color: var(--ink-muted);
+  line-height: 1.5;
+}
+.story-print small {
+  margin-top: 5px;
+  font-weight: 700;
+}
+.story-date {
+  display: block;
+  margin: 6px 0;
+}
+.story-print:hover,
+.story-print:focus-visible {
+  border-color: var(--ink-muted);
+}
+.call-pair {
+  justify-content: center;
+  gap: 3px;
+}
+.question-picker {
+  width: 100%;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+}
+.question-picker label {
+  font-size: 14px;
+  font-weight: 650;
+}
+.question-picker select {
+  width: 100%;
+  text-overflow: ellipsis;
+}
+.call-story > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.story-rail .apna-btn-secondary {
+  height: auto;
+  min-height: 46px;
+  padding: 10px 12px;
+  overflow-wrap: anywhere;
+}
+.story-rail {
+  background: linear-gradient(
+    145deg,
+    var(--sunlight-soft),
+    var(--paper-elevated)
+  );
+}
+.pihu[data-mood="curious"] .pi-eye {
+  transform: translate(-2px, -2px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pihu[data-mood="curious"] .pi-head {
+    animation: pi-curious 4s ease-in-out infinite;
+  }
+  .story-print {
+    transition: transform 0.18s ease-out;
+  }
+  .story-print:hover {
+    transform: translateY(-3px);
+  }
+}
+@keyframes pi-curious {
+  0%,
+  85%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  48%,
+  60% {
+    transform: rotate(5deg) translateY(-2px);
+  }
+}
+@media (min-width: 960px) {
+  .apna-desktop-rail:has(.story-rail) {
+    max-height: calc(100dvh - 54px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    padding-bottom: 16px;
+  }
+  .apna-desktop-rail:has(.story-rail) .apna-rail-card {
+    flex-shrink: 0;
+  }
+  main:is(
+      [data-screen="calls"],
+      [data-screen="yaadein"],
+      [data-screen="family"]
+    )
+    .apna-content:not(.has-mini) {
+    padding-bottom: 32px;
+  }
+  .family-album.apna-row-list {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr));
+  }
+  .family-album .apna-person-row {
+    padding: 12px;
+    min-height: 88px;
+  }
+}
+@media (max-width: 420px) {
+  .apna-shell:is([data-screen="yaadein"], [data-screen="calls"])
+    .apna-content
+    > div:has(h1) {
+    flex-wrap: wrap;
+  }
+  .apna-shell:is([data-screen="yaadein"], [data-screen="calls"]) button {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+}
+.pihu[data-mood="delighted"] .pi-eye {
+  display: none;
+}
+.pihu[data-mood="delighted"] .pi-smile {
+  display: block;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pihu[data-mood="delighted"] .pi-hearts {
+    animation: pi-cheer 1.4s ease-out 2;
+  }
+}
+@keyframes pi-cheer {
+  0% {
+    transform: translateY(6px);
+    opacity: 0.3;
+  }
+  60% {
+    transform: translateY(-6px);
+    opacity: 1;
   }
 }

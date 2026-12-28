@@ -1,4 +1,7 @@
 "use client";
+import {householdName,placeLabel} from "@/lib/i18n/household";
+import {stories} from "@/lib/i18n/stories";
+import {Pihu} from "@/components/Pihu";
 import {familyText} from "@/lib/i18n/family";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -973,7 +976,7 @@ export function ApnaApp({
   const activeListeningLocale: SupportedLocale = isPrivateMode
     ? activeDisplayLocale
     : (demoListeningLocale ?? activeDisplayLocale);
-  const displayFamilyName = activeDemoFamily.nameByLocale[activeDisplayLocale] ?? activeDemoFamily.name;
+  const displayFamilyName = householdName(activeDemoFamily,activeDisplayLocale);
   const uiCatalog = getUiCatalog(activeDisplayLocale);
   const activeLangMeta = getLanguageMeta(activeDisplayLocale);
   const activeListeningMeta = getLanguageMeta(activeListeningLocale);
@@ -1699,8 +1702,9 @@ export function ApnaApp({
     setDemoCaptureLocale(nextPrefs.captureLocale);
     setEdition(nextEd);
     setScreen(nextFam.members[nextActor]?.simpleView ? "dadi-home" : "ghar");
-    setAnnouncement(`Switched to ${nextFam.name}.`);
-    setToastMsg(`${nextFam.name} · ${nextFam.cities}`);
+    const switched=householdName(nextFam,nextPrefs.displayLocale)+" · "+placeLabel(nextFam.cities,nextPrefs.displayLocale);
+    setAnnouncement(switched);
+    setToastMsg(switched);
   };
 
   const changeActor = (actor: ActorId) => {
@@ -2127,16 +2131,16 @@ export function ApnaApp({
           if (!featuredMem) return null;
           const title = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
             ? uiCatalog.home.pickleTitle
-            : st.titleByLocale[activeDisplayLocale] ?? st.titleByLocale["en-IN"];
+            : st.titleByLocale[activeDisplayLocale] ?? familyStoryTitle ?? st.titleByLocale["en-IN"];
           const question = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
             ? uiCatalog.home.pickleQuestion
-            : st.questionByLocale[activeDisplayLocale] ?? st.questionByLocale["en-IN"];
+            : st.questionByLocale[activeDisplayLocale] ?? familyQuestion ?? st.questionByLocale["en-IN"];
           const seeLabel = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
             ? uiCatalog.home.seeRecipe
-            : st.sourceActionByLocale[activeDisplayLocale] ?? st.sourceActionByLocale["en-IN"];
+            : st.sourceActionByLocale[activeDisplayLocale] ?? reading[activeDisplayLocale].memory;
           const askLabel = st.objectKind === "pickle" && activeDisplayLocale !== "en-IN" && activeDisplayLocale !== "hi-IN"
             ? uiCatalog.home.askDadi
-            : st.askActionByLocale[activeDisplayLocale] ?? st.askActionByLocale["en-IN"];
+            : st.askActionByLocale[activeDisplayLocale] ?? uiCatalog.dadi.whatToAsk;
           const targetMember = activeDemoMembers[st.targetContactId];
           const isSelfTarget = activeActor === st.targetContactId;
           return (
@@ -2358,7 +2362,7 @@ export function ApnaApp({
           <button type="button" className="apna-home-saathi" data-testid="ghar-saathi"
             aria-haspopup="dialog" onClick={openDesktopVoice}>
             <AudioLines size={21} aria-hidden="true" />
-            <span>{activeDisplayLocale === "hi-IN" ? "पीहू से बात करें" : activeDisplayLocale==="bn-IN"?"পিহুর সাথে কথা বলুন":activeDisplayLocale==="ta-IN"?"பிஹுவுடன் பேசுங்கள்":"Talk to Pihu"}</span>
+            <span>{activeDisplayLocale === "hi-IN" ? "पीहू से बात करें" : activeDisplayLocale==="bn-IN"?"পিহুর সাথে কথা বলুন":activeDisplayLocale==="ta-IN"?"பிஹுவுடன் பேசுங்கள்":activeDisplayLocale==="en-IN"?"Talk to Pihu":words.guide}</span>
             <small><span lang="hi">हिन्दी</span> · English</small>
             <ChevronRight size={18} aria-hidden="true" />
           </button>
@@ -2435,7 +2439,7 @@ export function ApnaApp({
             ? `${incomingDisplayName} को फ़ोन करें`
             : `Call ${incomingDisplayName}`
       : isBn ? "ফোন করুন" : isTa ? "அழைக்கவும்" : isHi ? "फ़ोन करें" : "Call";
-    const elderSaathiLabel = isBn ? "পিহুর সাথে কথা বলুন" : isTa ? "பிஹுவுடன் பேசுங்கள்" : isHi ? "पीहू से बोलें" : "Talk to Pihu";
+    const elderSaathiLabel = isBn ? "পিহুর সাথে কথা বলুন" : isTa ? "பிஹுவுடன் பேசுங்கள்" : isHi ? "पीहू से बोलें" : activeDisplayLocale==="en-IN"?"Talk to Pihu":words.guide;
     const elderEmptyLabel = isBn ? "এখনও কোনো বার্তা নেই।" : isTa ? "இன்னும் செய்திகள் இல்லை." : isHi ? "अभी कोई संदेश नहीं है।" : "No updates yet.";
     const elderGreeting = isBn
       ? `নমস্কার ${elder.hindiName}`
@@ -2597,6 +2601,10 @@ export function ApnaApp({
     );
   };
 
+  const sampleIndex=DEMO_FAMILY_IDS.findIndex(id=>id===activeDemoFamilyId);
+  const words=stories[activeDisplayLocale];
+  const familyStoryTitle=[uiCatalog.home.pickleTitle,welcomeCopy[activeDisplayLocale][11],welcomeCopy[activeDisplayLocale][12]][sampleIndex];
+  const familyQuestion=[uiCatalog.home.pickleQuestion,welcomeCopy[activeDisplayLocale][13],welcomeCopy[activeDisplayLocale][14]][sampleIndex];
   const activeMemories = isPrivateMode ? privateMemories : demoMemories;
   const selectedMemory =
     activeMemories.find((m) => m.id === selectedMemoryId) ?? null;
@@ -2612,6 +2620,8 @@ export function ApnaApp({
       viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
       locale={activeDisplayLocale}
       memories={activeMemories}
+      sampleTitle={isPrivateMode?undefined:familyStoryTitle}
+      scene={isPrivateMode?undefined:activeDemoFamily.sceneClass}
       showMiniPlayer={showMiniPlayer}
       storyArt={
         !isPrivateMode && activeDemoFamily.story.objectKind !== "pickle"
@@ -2626,7 +2636,7 @@ export function ApnaApp({
       }
       storyCaption={
         !isPrivateMode
-          ? (activeDemoFamily.story.questionByLocale[activeDisplayLocale] ?? activeDemoFamily.story.questionByLocale["en-IN"])
+          ? (familyQuestion ?? activeDemoFamily.story.questionByLocale[activeDisplayLocale] ?? activeDemoFamily.story.questionByLocale["en-IN"])
           : undefined
       }
       showPickleSamples={!isPrivateMode && activeDemoFamilyId === SANDBOX_FAMILY_ID}
@@ -2726,13 +2736,23 @@ export function ApnaApp({
   const samplePrompt = !isPrivateMode && !activeDemoFamilyId.startsWith("local-") &&
     resolvedSource?.sourceKind==="note" && resolvedSource.contactId==="dadi" &&
     incoming && incoming.id===resolvedSource.sourceId && greetingEdition(activeDemoFamily,incoming,activeDisplayLocale)
-    ? [uiCatalog.home.pickleQuestion, welcomeCopy[activeDisplayLocale][13], welcomeCopy[activeDisplayLocale][14]][DEMO_FAMILY_IDS.findIndex(id=>id===activeDemoFamilyId)]
-    : undefined;
-  const activeQuestion = isSuppressed
-    ? null
-    : scopedAnalysis
-      ? scopedAnalysis.question
-      : activeHandoff ? activeHandoff.question : callStarter.question ?? samplePrompt ?? null;
+    ? familyQuestion : undefined;
+  // Keep the choice with its viewer, locale and source revision.
+  const [pickedIdea,pickIdea]=useState<{scope:string;question:string}|null>(null);
+  const ideaScope=JSON.stringify([activeDemoFamilyId,activeActor,activeDisplayLocale,callsScope]);
+  const baseQuestion=isSuppressed?null:scopedAnalysis?scopedAnalysis.question:
+    activeHandoff?activeHandoff.question:samplePrompt??callStarter.question??null;
+  const canSuggest=!isPrivateMode && !isSuppressed && !activeHandoff && !scopedAnalysis &&
+    !focusedReminderId && resolvedSource?.contactMember && resolvedSource.contactId!==activeActor;
+  const relative=resolvedSource?.contactMember;
+  const relativeName=relative && (activeDisplayLocale===activeDemoFamily.primaryIndicLocale?relative.hindiName:relative.name);
+  const ideas=canSuggest ? Array.from(new Set([
+    baseQuestion,
+    samplePrompt?[words.pickle,words.tea,words.play][sampleIndex]:null,
+    relativeName+", "+(activeDisplayLocale==="en-IN"?words.smile[0].toLowerCase()+words.smile.slice(1):words.smile),words.together
+  ].filter((q):q is string=>!!q))) : [];
+  const activeQuestion=pickedIdea?.scope===ideaScope && ideas.includes(pickedIdea.question)
+    ?pickedIdea.question:baseQuestion;
   const playableText = isSuppressed || !resolvedSource
     ? ""
     : (activeQuestion ?? resolvedSource.approvedText).trim();
@@ -2790,6 +2810,10 @@ export function ApnaApp({
         onAnalysis={(scopeKey, result) => setCallsDecision({ scopeKey, result })}
         isSuppressed={isSuppressed}
         activeQuestion={activeQuestion}
+        ideas={ideas}
+        relativeName={relativeName}
+        scene={activeDemoFamily.sceneClass}
+        onIdea={question=>pickIdea({scope:ideaScope,question})}
         playableText={playableText}
         defaultHeading={callStarter.heading}
         reminders={isPrivateMode ? [] : reminders}
@@ -3301,7 +3325,7 @@ export function ApnaApp({
           <div className="family-postcard">
             <Street/>
             <div><h1 className="apna-heading">{displayFamilyName}</h1>
-            <span>{activeDemoFamily.cities}</span></div>
+            <span>{placeLabel(activeDemoFamily.cities,activeDisplayLocale)}</span></div>
           </div>
           <DisplayOptions locale={activeDisplayLocale} intro={()=>{clearPlayer();setIntro(true)}}/>
           <button
@@ -3319,7 +3343,7 @@ export function ApnaApp({
                 <FamilyAvatar member={contact} size={48} />
                 <div className="apna-person-body">
                   <h2 className="apna-person-name">{hindiVoice ? contact.hindiName : contact.name}</h2>
-                  <p className="apna-person-text">{contact.role}</p>
+                  <p className="apna-person-text">{placeLabel(contact.role,activeDisplayLocale)}</p>
                 </div>
                 <button className="apna-icon-btn" type="button" onClick={() => setSaathiContact(null)}
                   aria-label={hindiVoice ? "कार्ड बंद करें" : "Close card"}><X size={20} /></button>
@@ -3357,7 +3381,7 @@ export function ApnaApp({
                     <p className="apna-person-name">
                       {activeDisplayLocale===activeDemoFamily.primaryIndicLocale?m.hindiName:m.name} {isCurrent ? "· "+familyText[activeDisplayLocale].active : ""}
                     </p>
-                    <p className="apna-person-text">{m.role}</p>
+                    <p className="apna-person-text">{placeLabel(m.role,activeDisplayLocale)}</p>
                   </div>
                   <ChevronRight size={18} className="apna-chevron" />
                 </button>
@@ -3479,7 +3503,7 @@ export function ApnaApp({
           <BrandLogo height={33}/>
           <BottomNav locale={activeDisplayLocale} active={activeNavTab} onNavigate={handleNav}
             onRecord={()=>{setReplyParentNoteId(null);setReplyTargetPrivate(null);navigateTo("record","forward")}}/>
-          {!isPrivateMode && screen!=="family" && <div className="neighbourhood"><Street/><strong>{displayFamilyName}</strong><span>{activeDemoFamily.cities}</span></div>}
+          {!isPrivateMode && screen!=="family" && <div className="neighbourhood"><Street/><strong>{displayFamilyName}</strong><span>{placeLabel(activeDemoFamily.cities,activeDisplayLocale)}</span></div>}
         </div>}
         <main
           style={!isPrivateMode && activeDemoFamilyId.startsWith("local-") ? activeDemoFamily.themeVars as React.CSSProperties : undefined}
@@ -3703,9 +3727,7 @@ export function ApnaApp({
                 setYaadeinPreset(undefined);
                 setSelectedMemoryId(newMemory.id);
                 setToastMsg(
-                  activeDisplayLocale === "hi-IN"
-                    ? "यादों में सहेजा गया"
-                    : "Saved to Yaadein"
+                  activeDisplayLocale==="en-IN"?"Saved to Yaadein":"✓ "+uiCatalog.nav.yaadein
                 );
                 navigateTo("yaadein-detail", "forward");
               }}
@@ -3715,10 +3737,11 @@ export function ApnaApp({
             <YaadeinDetailView
               key={`${selectedMemory.id}:${yaadeinDetailFromGhar ? "recipe" : "photo"}`}
               memory={selectedMemory}
+              sampleTitle={isPrivateMode?undefined:familyStoryTitle}
               viewerId={isPrivateMode ? (privateFamily.session?.userId ?? "") : activeActor}
               locale={activeDisplayLocale}
               initialShowSecondaryPage={yaadeinDetailFromGhar}
-              backLabel={yaadeinDetailFromGhar ? "Back to Ghar" : undefined}
+              backLabel={activeDisplayLocale!=="en-IN"?uiCatalog.common.back:yaadeinDetailFromGhar ? "Back to Ghar" : undefined}
               isPlaying={isPlaying}
               isCompleted={isCompleted}
               isGeneratingAudio={isGeneratingAudio}
@@ -3966,6 +3989,23 @@ export function ApnaApp({
           }
         >
           {!isPrivateMode && screen==="ghar" && upcoming && <button className="apna-btn-secondary" onClick={()=>{setFocusedReminderId(upcoming.id);navigateTo("calls","tab")}}><Bell size={17}/>{uiCatalog.home.planCall} · {new Date(upcoming.dueAtIso).toLocaleString(activeDisplayLocale,{dateStyle:"medium",timeStyle:"short"})}</button>}
+          {!isPrivateMode && ["family","calls","yaadein"].includes(screen) && (
+            <section className="apna-rail-card story-rail">
+              <div className="story-heading">
+                {screen==="family"?<Pihu scene={activeDemoFamily.sceneClass} size={64} mood={isPlaying?"listening":"happy"} prop="radio"/>:<FamilyAvatar member={currentMember} size={48}/>}
+                <strong>{activeDisplayName}</strong>
+              </div>
+              <button type="button" className="apna-btn-secondary" onClick={()=>{setLanguageSheetMode("ui");setLanguageSheetOpen(true)}}>
+                <Globe size={17}/>{uiCatalog.language.myLanguage} · {activeLangMeta.nativeName}
+              </button>
+              {screen!=="yaadein" && <button type="button" className="apna-btn-secondary" onClick={()=>navigateTo("yaadein","tab")}>
+                {words.album}<ChevronRight size={16}/>
+              </button>}
+              {screen!=="calls" && <button type="button" className="apna-btn-secondary" onClick={()=>navigateTo("calls","tab")}>
+                {labels[activeDisplayLocale][0]}<ChevronRight size={16}/>
+              </button>}
+            </section>
+          )}
           {railNote && (
             <div className="apna-rail-card">
               <div
@@ -3987,16 +4027,16 @@ export function ApnaApp({
                   />
                   <div>
                     <p className="apna-person-name" style={{ fontSize: "14px" }}>
-                      Note from {railNote.authorName}
+                      {activeDisplayLocale==="en-IN"?"Note from ":uiCatalog.home.latestFromHome+" · "}{railNote.authorName}
                     </p>
                     <p className="apna-muted" style={{ fontSize: "12px" }}>
-                      {!showSplash && formatRelativeNoteTime(railNote.createdAt)} ·{" "}
-                      {getLanguageMeta(railNote.locale).englishName}
+                      {!showSplash && (activeDisplayLocale==="en-IN"?formatRelativeNoteTime(railNote.createdAt):new Date(railNote.createdAt).toLocaleDateString(activeDisplayLocale,{day:"numeric",month:"short"}))} ·{" "}
+                      {getLanguageMeta(railNote.locale).nativeName}
                     </p>
                   </div>
                 </div>
               </div>
-              <p className="apna-rail-transcript">“{railNote.transcript}”</p>
+              <p lang={railNote.locale} className="apna-rail-transcript">“{railNote.transcript}”</p>
               <button
                 type="button"
                 className="apna-btn-secondary"
@@ -4065,7 +4105,7 @@ export function ApnaApp({
                           {activeDisplayLocale===activeDemoFamily.primaryIndicLocale?m.hindiName:m.name} {isCurrent ? "· "+familyText[activeDisplayLocale].active : ""}
                         </p>
                         <p className="apna-person-text" style={{ fontSize: "12.5px" }}>
-                          {m.role}
+                          {placeLabel(m.role,activeDisplayLocale)}
                         </p>
                       </div>
                     </button>

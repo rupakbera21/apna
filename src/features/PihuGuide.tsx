@@ -514,7 +514,9 @@ export function PihuGuide(p: Props) {
                 : p.playback === "playing" ? "listening"
                 : p.playback === "loading" ? "thinking"
                 : happy
-                  ? "happy"
+                  ? "delighted"
+                  : !quiet && p.due ? "knock"
+                  : !quiet && fresh ? "curious"
                   : hint && !quiet
                     ? "knock"
                     : "idle"

@@ -4,6 +4,8 @@ import React, { useId } from "react";
 
 export type Mood =
   | "idle"
+  | "curious"
+  | "delighted"
   | "listening"
   | "connecting"
   | "thinking"
@@ -191,6 +193,13 @@ export function Pihu({
                 />
               </g>
             ))}
+            {(mood==="happy" || mood==="delighted") && <g fill="#e95c56" opacity=".5">
+              <ellipse cx="48" cy="79" rx="9" ry="4"/><ellipse cx="112" cy="79" rx="9" ry="4"/>
+            </g>}
+            {mood==="delighted" && <g className="pi-hearts" fill="#ce4543">
+              <path d="M17 39C-2 27 12 17 17 25C24 16 34 29 17 39Z"/>
+              <path d="M142 52C126 42 137 32 142 39C149 30 158 43 142 52Z"/>
+            </g>}
             <path className="pi-beak" d="M70 73q10 20 20 0" fill="#922c23" />
             <path d="M70 73q10-13 20 0L80 78Z" fill={fill("gold")} />
             {south ? (

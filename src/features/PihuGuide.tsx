@@ -20,7 +20,7 @@ import {
   BookHeart,
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
-import { guidance, tourSeen } from "./PihuHelp";
+import { guidance, tourSeen, Spotlight } from "./PihuHelp";
 import { PihuQuestion } from "./PihuQuestion";
 import { turnCopy } from "@/lib/pihu-turn";
 import { Pihu } from "@/components/Pihu";
@@ -35,6 +35,8 @@ type PiPWindow = Window & {
 };
 type Props = {
   startTour?: boolean;
+  startAsk?: boolean;
+  guestTurnMode?: boolean;
   perch: Perch;
   due: boolean;
   detached: boolean;
@@ -218,7 +220,7 @@ export function PihuGuide(p: Props) {
         if (
           document.hidden ||
           !mayKnock(pref, Date.now()) ||
-          document.querySelector('[role="dialog"],input:focus,textarea:focus')
+          document.querySelector('[role="dialog"],dialog[open],input:focus,textarea:focus')
         )
           return;
         update((x) => markKnock(x, Date.now()));
@@ -376,17 +378,20 @@ export function PihuGuide(p: Props) {
   useEffect(()=>{
     if(p.startTour){ invite(false); setOpen(true); setStep(0); }
   },[p.startTour]);
+  useEffect(()=>{
+    if(p.startAsk){invite(false); setOpen(true); setAsking(true)}
+  },[p.startAsk]);
   const words = guidance[locale];
   const stops = [
     ...(sender ? [
-      {label:ui.dadi.listenFamily+" · "+sender, line:words[4], run:p.onListen},
-      {label:copy.call, line:words[5], run:p.onCall},
-      {label:ui.dadi.reply+" · "+sender, line:words[6], run:p.onReply},
+      {label:ui.dadi.listenFamily+" · "+sender, key:"listen", line:words[4], run:p.onListen},
+      {label:copy.call, key:"call", line:words[5], run:p.onCall},
+      {label:ui.dadi.reply+" · "+sender, key:"reply", line:words[6], run:p.onReply},
     ] : []),
-    {label:ui.dadi.memories, line:words[7], run:p.onStory},
-    {label:ui.nav.family, line:words[8], run:p.onFamily},
-  ];
-  const toggle = <button type="button" data-testid="pi-tour-toggle" className="pi-toggle" role="switch"
+    {label:ui.dadi.memories, key:"memory", line:words[7], run:p.onStory},
+    {label:ui.nav.family, key:"family", line:words[8], run:p.onFamily},
+  ].filter(item=>!senior || !["memory","family"].includes(item.key));
+  const toggle = stops.length>0 && <button type="button" data-testid="pi-tour-toggle" className="pi-toggle" role="switch"
     aria-checked={step!==null} onClick={()=>{stop();setStep(step===null?0:null)}}>{words[0]}<i/></button>;
   const close = () => {
     setStep(null);
@@ -398,6 +403,10 @@ export function PihuGuide(p: Props) {
     setHint(false);
     setFailed(false);
   };
+  useEffect(()=>{
+    window.addEventListener("pihu-suspend",close);
+    return ()=>window.removeEventListener("pihu-suspend",close);
+  });
   const remember = (what: string) => {
     try {
       localStorage.setItem(scope, what + ":" + pihuDay(new Date()));
@@ -494,24 +503,15 @@ export function PihuGuide(p: Props) {
           />
         </span>
       </button>
-      {intro && eligible && <div className="pi-tip" data-testid="pi-welcome">
+      {intro && eligible && stops.length>0 && <div className="pi-tip" data-testid="pi-welcome">
         <button onClick={()=>{show();setStep(0)}}>{words[1]} →</button>
         <button aria-label={ui.language.close} onClick={()=>invite(false)}>×</button>
       </div>}
-      <BottomSheet open={open} title="Pihu · APNA" onClose={close}>
-        {step!==null && stops[step] ? <div className="pi-panel pi-tour">
-          {toggle}
-          <progress value={step+1} max={stops.length} aria-label={words[0]}/>
-          <div className="pi-intro" aria-live="polite">
-            <Pihu scene={scene} size={86} mood={step===stops.length-1?"happy":"knock"} prop={step===0?"radio":"phone"}/>
-            <div className="pc-comic"><strong>Pihu · {step+1} / {stops.length}</strong><p>{stops[step].line}</p></div>
-          </div>
-          <button className="pi-ask" data-testid="pi-tour-action" onClick={()=>act(stops[step].run)}>{stops[step].label} →</button>
-          <div className="pi-paging">
-            <button disabled={!step} onClick={()=>setStep(step-1)}>← {ui.common.back}</button>
-            <button data-testid="pi-next" onClick={()=>step===stops.length-1?close():setStep(step+1)}>{step===stops.length-1?ui.common.done:words[3]+" →"}</button>
-          </div>
-        </div> : asking ? (
+      {open && step!==null && stops[step] && <Spotlight
+        scene={scene} locale={locale} step={step} count={stops.length} item={stops[step]}
+        change={setStep} close={close} run={()=>act(stops[step].run)} toggle={toggle}/>}
+      <BottomSheet open={open && (step===null || !stops[step])} title="Pihu · APNA" onClose={close}>
+        {asking ? (
           <PihuQuestion
             memberNames={p.memberNames}
             scene={scene}
@@ -615,7 +615,7 @@ export function PihuGuide(p: Props) {
               {sender &&
                 action("busy", <Mic />, copy.busy, () => p.onDraft(copy.draft))}
               {action("memory", <BookHeart />, ui.dadi.memories, p.onStory)}
-              {action("voice", <Mic />, "Pihu · हिन्दी / English", p.onVoice)}
+              {!p.guestTurnMode && action("voice", <Mic />, "Pihu · हिन्दी / English", p.onVoice)}
             </div>
             <div className="pi-options">
               <button

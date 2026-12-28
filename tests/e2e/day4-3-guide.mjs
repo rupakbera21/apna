@@ -25,7 +25,15 @@ try{
   await page.waitForTimeout(450);
   if(process.env.APNA_E2E_OUT)await page.screenshot({path:process.env.APNA_E2E_OUT+"/tour.png"});
   for(let i=0;i<5;i++){
-    console.log(await id("pi-tour-action").innerText());
+    await page.waitForTimeout(160);
+    const key=["listen","call","reply","memory","family"][i];
+    const target=await page.locator('[data-tour="'+key+'"]').boundingBox();
+    const rect=await page.locator(".pi-ring").boundingBox();
+    const card=await page.locator(".pi-tour").boundingBox();
+    console.log(key,target,rect,card);
+    assert.ok(target && rect && Math.abs(target.x-rect.x-4)<2 && Math.abs(target.y-rect.y-4)<2 && rect.y>=0 && rect.y+rect.height<=650);
+    assert.ok(card.y>=0 && card.y+card.height<=650 && (card.y>=rect.y+rect.height || card.y+card.height<=rect.y));
+    if(process.env.APNA_E2E_OUT)await page.screenshot({path:process.env.APNA_E2E_OUT+"/"+key+".png"});
     await id("pi-next").click();
   }
   await page.reload();
@@ -40,20 +48,21 @@ try{
   await page.reload();
   await id("pihu").waitFor();
   await browse();
-  assert.equal(await id("pi-scroll-help").count(),0);
+  assert.equal(await id("pi-idle-help").count(),0);
   await page.clock.fastForward(26000);
   await browse();
-  await id("pi-scroll-help").waitFor();
-  await id("pi-scroll-help").locator("button").last().click();
-  await page.clock.fastForward(27000);
-  await browse();
-  assert.equal(await id("pi-scroll-help").count(),0);
-  await page.evaluate(()=>sessionStorage.removeItem("apna.pihu.scroll.v1"));
+  await page.clock.fastForward(24000);
+  assert.equal(await id("pi-idle-help").count(),0);
+  await page.clock.fastForward(22000);
+  await id("pi-idle-help").waitFor();
+  await id("pi-idle-help").locator("button").last().click();
+  await page.clock.fastForward(47000);
+  assert.equal(await id("pi-idle-help").count(),0);
+  await page.evaluate(()=>sessionStorage.removeItem("apna.pihu.idle.v1"));
   await page.reload();
   await id("pihu").waitFor();
-  await page.clock.fastForward(27000);
-  await browse();
-  await id("pi-scroll-help").locator("button").first().click();
+  await page.clock.fastForward(47000);
+  await id("pi-idle-help").locator("button").first().click();
   await id("pi-tour-action").waitFor();
   assert.equal(await id("pi-tour-toggle").getAttribute("aria-checked"),"true");
   assert.deepEqual(errors,[]);

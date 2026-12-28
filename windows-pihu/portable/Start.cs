@@ -34,7 +34,7 @@ sealed class Launch:Form {
         Controls.Add(l);return l;
     }
     Button Choice(string text,int y,string mode){
-        var b=new Button{Text=text,Font=new Font("Segoe UI",11,FontStyle.Bold),Size=new Size(406,48),Location=new Point(28,y),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,BackColor=mode=="voice"?ForeColor:Color.FromArgb(244,231,208),ForeColor=mode=="voice"?Color.White:ForeColor};
+        var b=new Button{Text=text,Font=new Font("Segoe UI",11,FontStyle.Bold),Size=new Size(406,48),Location=new Point(28,y),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,BackColor=mode=="guest"?ForeColor:Color.FromArgb(244,231,208),ForeColor=mode=="guest"?Color.White:ForeColor};
         b.FlatAppearance.BorderSize=0;b.Click+=async(s,e)=>await Run(mode);
         Controls.Add(b);return b;
     }
@@ -45,19 +45,22 @@ sealed class Launch:Form {
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Color.FromArgb(255,250,238);ForeColor=Color.FromArgb(22,72,62);
         Line("Meet Pihu",22,24,52);Line("A little nudge to call home.",78,12);
-        voice=Choice("Voice Agent   ·   Demo families",128,"voice");
-        privateMode=Choice("My family   ·   Sign in",186,"family");
+        voice=Choice("Try Pihu   ·   Demo families",128,"guest");
+        privateMode=Choice("My family   ·   Sign in",186,"sync");
         offline=Choice("Explore offline",244,"offline");
-        hint=Line("",310,10,47);
-        pick=new Button{Text="Choose .env.local…",Location=new Point(28,361),Size=new Size(180,36),FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",10),Cursor=Cursors.Hand};
+        hint=Line("No setup needed. Online voice uses Sarvam. Family updates require sign-in.",309,10,50);
+        pick=new Button{Text="Developer options",Location=new Point(28,363),Size=new Size(178,34),FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",10),Cursor=Cursors.Hand};
         Controls.Add(pick);
-        pick.Click+=(s,e)=>Browse();
-        info=Line("Click Pihu to talk. Right-click to exit.",418,10,62);
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("Local voice agent",null,async(s,e)=>await Run("voice"));
+        menu.Items.Add("Local family service",null,async(s,e)=>await Run("family"));
+        menu.Items.Add("Choose .env.local…",null,(s,e)=>Browse());
+        pick.Click+=(s,e)=>menu.Show(pick,new Point(0,pick.Height));
+        info=Line("Click Pihu to open APNA. Right-click to exit.",408,10,70);
         file=Paths.Candidates(AppDomain.CurrentDomain.BaseDirectory,Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)).FirstOrDefault(File.Exists);
-        DisplayPath();
         FormClosing+=(s,e)=>{if(starting && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
     }
-    void DisplayPath(){hint.Text=file==null?"No configuration selected. Explore offline or choose your APNA file to connect.":"Using "+file;}
+    void DisplayPath(){hint.Text="Developer configuration selected.";}
     void Browse(){
         using(var d=new OpenFileDialog{FileName=".env.local",Filter="APNA settings (.env.local)|.env.local|All files|*.*",CheckFileExists=true}){
             if(d.ShowDialog(this)==DialogResult.OK && Path.GetFileName(d.FileName).Equals(".env.local",StringComparison.OrdinalIgnoreCase)){
@@ -89,7 +92,8 @@ sealed class Launch:Form {
     }
     async Task Run(string mode){
         if(starting)return;
-        if(mode!="offline" && !File.Exists(file)){Browse();if(!File.Exists(file))return;}
+        bool local=mode=="voice"||mode=="family";
+        if(local && !File.Exists(file)){Browse();if(!File.Exists(file))return;}
         starting=true;voice.Enabled=privateMode.Enabled=offline.Enabled=pick.Enabled=false;
         Process server=null;
         try{
@@ -107,7 +111,7 @@ sealed class Launch:Form {
                 var ticket=Guid.NewGuid().ToString("N");
                 var node=Child("node.exe");
                 node.RedirectStandardOutput=node.RedirectStandardInput=true;
-                node.Arguments="server.mjs "+mode+" \""+file+"\"";
+                node.Arguments="--use-system-ca --use-env-proxy server.mjs "+mode+(local?" \""+file+"\"":"");
                 node.EnvironmentVariables["PIHU_TICKET"]=ticket;
                 server=Process.Start(node);
                 var line=server.StandardOutput.ReadLineAsync();

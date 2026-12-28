@@ -380,7 +380,7 @@ export function usePrivateFamily(options?: {
   useEffect(() => {
     if (!enabled || !session) return;
     const onFocus = () => void refreshInbox(session);
-    const timer=location.origin==="http://127.0.0.1:43171"
+    const timer=["http://127.0.0.1:43171","http://127.0.0.1:43173"].includes(location.origin)
       ? window.setInterval(onFocus,realtimeStatus==="connected"?180000:45000) : undefined;
     window.addEventListener("focus", onFocus);
     window.addEventListener("online", onFocus);

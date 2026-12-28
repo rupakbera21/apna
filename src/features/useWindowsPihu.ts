@@ -17,7 +17,7 @@ type Context = {
 export function useWindowsPihu(p:Context){
   const last=useRef(""), generation=useRef(""), key=useRef(""), since=useRef(0);
   useLayoutEffect(()=>{
-    const live=["http://127.0.0.1:43170","http://127.0.0.1:43171"].includes(location.origin);
+    const live=["http://127.0.0.1:43170","http://127.0.0.1:43171","http://127.0.0.1:43172","http://127.0.0.1:43173"].includes(location.origin);
     if(!live && location.origin!=="https://pihu.example")return;
     const host=(window as Window & {chrome?:{webview?:Host}}).chrome?.webview;
     if(!host)return;
@@ -28,7 +28,7 @@ export function useWindowsPihu(p:Context){
     if(!locked){
       if(live){
         const [,wake,,learn,forget]=perchText(locale);
-        actions.voice="Pihu · हिन्दी / English";
+        actions.voice=location.port==="43172"?"Pihu · "+locale:"Pihu · हिन्दी / English";
         actions.quiet=perch.quiet?wake:copy.quiet;
         actions.learning=(perch.pref.learn?"✓ ":"")+learn;
         if(perch.pref.learn)actions.forget=forget;

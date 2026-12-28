@@ -7,10 +7,20 @@ import {fileURLToPath} from "node:url";
 
 const require=createRequire(import.meta.url);
 const root=path.dirname(fileURLToPath(import.meta.url));
-const mode=process.argv[2], family=mode==="family";
+const mode=process.argv[2], family=mode==="family"||mode==="sync";
+const cloud=mode==="guest"||mode==="sync";
+const backend="https://apna-home-radio.vercel.app";
 const ticket=process.env.PIHU_TICKET;
 function stop(message){console.log(message);process.exit(1)}
-if(!["voice","family"].includes(mode)||!ticket)stop("Please start Pihu from the launcher.");
+if(!["voice","family","guest","sync"].includes(mode)||!ticket)stop("Please start Pihu from the launcher.");
+if(mode==="sync"){
+ try{
+   const probe=await fetch(backend+"/api/family",{redirect:"error",signal:AbortSignal.timeout(8000)});
+   if(probe.status!==401)stop("Family sign-in is unavailable right now. Try the demo families instead.");
+ }catch{stop("Cannot reach family sign-in. Check your connection and retry.")}
+}
+let url,publicKey;
+if(!cloud){
 let data;
 try{data=parseEnv(fs.readFileSync(process.argv[3],"utf8").replace(/^\uFEFF/,""))}
 catch{stop("Could not open .env.local. Choose the file again.")}
@@ -22,14 +32,15 @@ for(const k of allowed){
  process.env[k]=value;
 }
 if(!family && data.SARVAM_VOICE_AGENT_VERSION)process.env.SARVAM_VOICE_AGENT_VERSION=data.SARVAM_VOICE_AGENT_VERSION.trim();
-const url=data.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/,"");
-const publicKey=data.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
+url=data.NEXT_PUBLIC_SUPABASE_URL?.trim().replace(/\/+$/,"");
+publicKey=data.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
 if(family && (!/^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(url)||!/^sb_publishable_[A-Za-z0-9_-]+$/.test(publicKey)))stop("Check the Supabase project URL and sb_publishable_ key.");
 Object.assign(process.env,{NODE_ENV:"production",NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED:String(family),APNA_DEMO_FAMILIES_ENABLED:String(!family),APNA_PRIVATE_YAADEIN_ENABLED:"false",APNA_VOICE_AGENT_ENABLED:String(!family)});
+}
 const routes=require("./api.cjs");
-const port=family?43171:43170,host="127.0.0.1:"+port,origin="http://"+host;
+const port=({guest:43172,sync:43173,voice:43170,family:43171})[mode],host="127.0.0.1:"+port,origin="http://"+host;
 const files=new Map();
-for(const dir of ["common",mode]){
+for(const dir of ["common",family?"family":"voice"]){
  for(const f of fs.readdirSync(path.join(root,dir),{recursive:true,withFileTypes:true})){
    if(!f.isFile())continue;
    const file=path.join(f.parentPath,f.name);
@@ -52,7 +63,7 @@ const server=createServer(async(req,res)=>{
    if(!file)return fail(404);
    const ext=path.extname(file);
    res.setHeader("Content-Type",mime[ext]||"application/octet-stream");
-   if(family && ext===".js")return res.end(fs.readFileSync(file,"utf8").replaceAll("https://desktop-config.invalid",url).replaceAll("sb_publishable_APNA_DESKTOP_REPLACE",publicKey));
+   if(!cloud && family && ext===".js")return res.end(fs.readFileSync(file,"utf8").replaceAll("https://desktop-config.invalid",url).replaceAll("sb_publishable_APNA_DESKTOP_REPLACE",publicKey));
    return res.end(fs.readFileSync(file));
   }
   if(req.headers["x-apna-desktop"]!==ticket)return fail(403);
@@ -67,6 +78,25 @@ const server=createServer(async(req,res)=>{
   headers.set("host",host);
   const chunks=[];let size=0;
   for await(const chunk of req){size+=chunk.length;if(size>14*1024*1024)return fail(413);chunks.push(chunk)}
+  if(cloud){
+    if(!family && key.startsWith("/api/family"))return fail(404);
+    if(family && key.startsWith("/api/assistant/voice-"))return fail(404);
+    const upstream=new Headers();
+    for(const k of ["content-type","accept","x-apna-voice-request"])if(headers.has(k))upstream.set(k,headers.get(k));
+    if(family && key.startsWith("/api/family") && headers.has("authorization"))upstream.set("authorization",headers.get("authorization"));
+    if(key.startsWith("/api/yaadein/") && headers.has("cookie"))upstream.set("cookie",headers.get("cookie"));
+    upstream.set("origin",backend);
+    const cancel=new AbortController();
+    res.on("close",()=>cancel.abort());
+    try{
+      const result=await fetch(backend+u.pathname+u.search,{redirect:"error",method:req.method,headers:upstream,body:size?Buffer.concat(chunks):undefined,signal:AbortSignal.any([cancel.signal,AbortSignal.timeout(55000)])});
+      for(const k of ["content-type","retry-after","content-disposition"])if(result.headers.has(k))res.setHeader(k,result.headers.get(k));
+      const cookies=result.headers.getSetCookie();
+      if(cookies.length)res.setHeader("set-cookie",cookies);
+      res.statusCode=result.status;
+      return res.end(Buffer.from(await result.arrayBuffer()));
+    }catch{return fail(502)}
+  }
   const request=new Request(u,{method:req.method,headers,body:size?Buffer.concat(chunks):undefined});
   const out=await route[req.method](request,{params:Promise.resolve({id:match?.[1]})});
   out.headers.forEach((v,k)=>res.setHeader(k,v));

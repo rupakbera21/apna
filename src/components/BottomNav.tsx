@@ -45,7 +45,7 @@ export function BottomNav({ active, onNavigate, onRecord }: BottomNavProps) {
         type="button"
         className={`apna-nav-item ${active === "yaadein" ? "active" : ""}`}
         aria-current={active === "yaadein" ? "page" : undefined}
-        onClick={() => onNavigate("yaadein")}
+        data-tour="memory" onClick={() => onNavigate("yaadein")}
       >
         <BookHeart size={20} strokeWidth={active === "yaadein" ? 2.2 : 1.85} />
         <span>Yaadein</span>

@@ -1,4 +1,4 @@
-import {useEffect,useState} from "react";
+import {useEffect,useLayoutEffect,useRef,useState} from "react";
 import type {SupportedLocale} from "@/lib/contracts";
 import {Pihu} from "@/components/Pihu";
 import {getUiCatalog} from "@/lib/i18n/messages";
@@ -18,37 +18,99 @@ export const guidance:Record<SupportedLocale,[string,string,string,string,string
 };
 
 export const tourSeen="apna.pihu.intro.v1";
-const hintSeen="apna.pihu.scroll.v1";
+const hintSeen="apna.pihu.idle.v1";
 let prompted=false;
-export function PihuScrollHelp({scene,locale,help,label}:{scene:React.ComponentProps<typeof Pihu>["scene"];locale:SupportedLocale;help:()=>void;label:string}){
+export function PihuIdleHelp({scene,locale,help,label}:{scene:React.ComponentProps<typeof Pihu>["scene"];locale:SupportedLocale;help:()=>void;label:string}){
  const [visible,show]=useState(false);
  useEffect(()=>{
    if(prompted)return;
    try{if(sessionStorage.getItem(hintSeen))return}catch{}
-   let began=performance.now(),last=0,y=0,dir=0,turns=0,area:Element|null=null;
-   let timeout=0;
-   function reset(){began=performance.now();area=null;turns=dir=0;show(false)}
-   function scroll(e:Event){
-     if(prompted||document.hidden||document.querySelector('[role="dialog"],input:focus,textarea:focus,[contenteditable]:focus'))return;
-     const el=e.target===document?document.scrollingElement:e.target;
-     if(!(el instanceof Element)|| (el!==document.scrollingElement&&!el.closest("main.apna-shell")))return;
-     const now=performance.now(),pos=Math.max(0,el.scrollTop);
-     if(area!==el||now-last>45000){area=el;y=pos;last=now;dir=turns=0;return}
-     if(Math.abs(pos-y)<40)return;
-     const sign=Math.sign(pos-y);
-     if(dir&&dir!==sign)turns++;
-     dir=sign;y=pos;last=now;
-     if(turns<3||now-began<25000)return;
-     prompted=true;
-     try{sessionStorage.setItem(hintSeen,"1")}catch{}
-     show(true);
-     timeout=window.setTimeout(()=>show(false),15000);
+   let timer=0,hide=0;
+   const events=["scroll","wheel","pointerdown","pointermove","touchstart","keydown","input","click","focusin","visibilitychange","focus","blur"];
+   function reset(e?:Event){
+     if(e?.target instanceof Element && e.target.closest(".pi-help"))return;
+     if(prompted && e?.type==="pointermove")return;
+     clearTimeout(timer);
+     show(false);
+     if(prompted || document.hidden || !document.hasFocus())return;
+     timer=window.setTimeout(()=>{
+       if(document.hidden || !document.hasFocus() || prompted)return;
+       if(document.querySelector('[role="dialog"],dialog[open],input:focus,textarea:focus,[contenteditable]:focus,select:focus')){
+         reset();return;
+       }
+       prompted=true;
+       try{sessionStorage.setItem(hintSeen,"1")}catch{}
+       show(true);
+       hide=window.setTimeout(()=>show(false),18000);
+     },45000);
    }
-   document.addEventListener("scroll",scroll,true);
-   document.addEventListener("visibilitychange",reset);
-   document.addEventListener("click",reset);
-   return ()=>{clearTimeout(timeout);document.removeEventListener("scroll",scroll,true);document.removeEventListener("visibilitychange",reset);document.removeEventListener("click",reset)};
+   reset();
+   for(const event of events)window.addEventListener(event,reset,{capture:true,passive:true});
+   return ()=>{clearTimeout(timer);clearTimeout(hide);for(const event of events)window.removeEventListener(event,reset,true)};
  },[]);
  if(!visible)return null;
- return <div className="pi-tip pi-help" data-testid="pi-scroll-help"><Pihu scene={scene} size={56} mood="knock" prop="phone"/><button onClick={help}>{guidance[locale][2]}<br/>{label} →</button><button aria-label={getUiCatalog(locale).language.close} onClick={()=>show(false)}>×</button></div>
+ return <div className="pi-tip pi-help" data-testid="pi-idle-help"><Pihu scene={scene} size={56} mood="knock" prop="phone"/><button onClick={help}>{guidance[locale][2]}<br/>{label} →</button><button aria-label={getUiCatalog(locale).language.close} onClick={()=>show(false)}>×</button></div>
+}
+
+type TourProps={
+ scene:React.ComponentProps<typeof Pihu>["scene"];locale:SupportedLocale;
+ step:number;count:number;item:{label:string;line:string;key:string};
+ close:()=>void;change:(i:number)=>void;run:()=>void;toggle:React.ReactNode;
+};
+export function Spotlight({scene,locale,step,count,item,close,change,run,toggle}:TourProps){
+ const modal=useRef<HTMLDialogElement>(null),panel=useRef<HTMLDivElement>(null);
+ const ui=getUiCatalog(locale);
+ useLayoutEffect(()=>{
+   const dialog=modal.current!;
+   const before=window.scrollY;
+   dialog.showModal();
+   return ()=>{dialog.close();window.scrollTo({top:before,behavior:"instant"})};
+ },[]);
+ useLayoutEffect(()=>{
+   const card=panel.current!,dialog=modal.current!;
+   const target=document.querySelector<HTMLElement>('[data-tour="'+item.key+'"]');
+   const ring=dialog.querySelector<HTMLElement>(".pi-ring")!;
+   const position=()=>{
+     const r=target?.getBoundingClientRect();
+     const h=window.innerHeight;
+     if(!r||!r.width||!r.height){ring.hidden=true;card.style.top="12px";return}
+     ring.hidden=false;
+     Object.assign(ring.style,{top:r.top-4+"px",left:r.left-4+"px",width:r.width+8+"px",height:r.height+8+"px",
+       borderRadius:Math.min(36,parseFloat(getComputedStyle(target!).borderRadius)||14)+4+"px"});
+     const below=h-r.bottom-23,above=r.top-23;
+     const down=below>=above;
+     card.style.maxHeight=Math.max(90,down?below:above)+"px";
+     card.style.top=(down?r.bottom+14:Math.max(8,r.top-card.offsetHeight-14))+"px";
+     card.dataset.side=down?"below":"above";
+   };
+   if(target && getComputedStyle(target).position!=="fixed"){
+     const r=target.getBoundingClientRect();
+     if(r.top<12||r.bottom>innerHeight-104||Math.max(innerHeight-r.bottom,r.top)<310)
+       target.scrollIntoView({block:"start",behavior:"instant"});
+   }
+   card.scrollTop=0;
+   position();
+   const observer=new ResizeObserver(position);
+   if(target)observer.observe(target);
+   observer.observe(card);
+   window.addEventListener("resize",position);
+   window.addEventListener("scroll",position,true);
+   return ()=>{observer.disconnect();window.removeEventListener("resize",position);window.removeEventListener("scroll",position,true)};
+ },[item.key]);
+ return <dialog className="pi-spot" ref={modal} aria-label={guidance[locale][0]} onCancel={e=>{e.preventDefault();close()}}>
+   <button type="button" aria-label={item.label} onClick={run} className="pi-ring" data-anchor={item.key}/>
+   <div className="pi-panel pi-tour" ref={panel}>
+     <div className="pi-paging">{toggle}<button className="pi-exit" onClick={close} aria-label={ui.language.close}>×</button></div>
+     <progress value={step+1} max={count} aria-label={guidance[locale][0]}/>
+     <div className="pi-intro" aria-live="polite">
+       <Pihu scene={scene} size={68} mood={step===count-1?"happy":"knock"} prop={item.key==="listen"?"radio":"phone"}/>
+       <div className="pc-comic"><strong>Pihu · {step+1} / {count}</strong><p>{item.line}</p></div>
+     </div>
+     <button className="pi-ask" data-testid="pi-tour-action" onClick={run}>{item.label} →</button>
+     <div className="pi-paging">
+       <button disabled={!step} onClick={()=>change(step-1)}>← {ui.common.back}</button>
+       <button data-testid="pi-next" onClick={()=>step===count-1?close():change(step+1)}>{step===count-1?ui.common.done:guidance[locale][3]+" →"}</button>
+     </div>
+   </div>
+ </dialog>
 }

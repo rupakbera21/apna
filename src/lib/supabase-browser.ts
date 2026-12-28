@@ -14,7 +14,7 @@ export function getSupabaseBrowserClient(): SupabaseClient | null {
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL?.trim();
   const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim();
-  if (!url || !key) return null;
+  if (url?.endsWith(".invalid") || !url || !key) return null;
 
   if (!cachedClient) {
     cachedClient = createClient(url, key, {

@@ -26,9 +26,9 @@ class Home:Window {
     public Action<Snapshot> Update;
     public Home(){
         string mode=Environment.GetEnvironmentVariable("PIHU_APNA_MODE");
-        live=mode=="voice"||mode=="family";
-        page=live?(mode=="voice"?"http://127.0.0.1:43170/":"http://127.0.0.1:43171/"):"https://pihu.example/index.html";
-        Title="APNA   ·   Living Pihu   /   "+(live?(mode=="voice"?"Sarvam Voice":"Private Family"):"Offline demo");
+        live=mode=="voice"||mode=="family"||mode=="guest"||mode=="sync";
+        page=live?"http://127.0.0.1:"+(mode=="voice"?43170:mode=="family"?43171:mode=="guest"?43172:43173)+"/":"https://pihu.example/index.html";
+        Title="APNA   ·   Living Pihu   /   "+(live?(mode=="guest"?"Guest":mode=="voice"?"Sarvam Voice":"Private Family"):"Offline demo");
         StateChanged+=(s,e)=>{if(WindowState==WindowState.Minimized)Suspend();};
         Activated+=(s,e)=>{if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;};
         Width=460;Height=Math.Min(850,SystemParameters.WorkArea.Height);

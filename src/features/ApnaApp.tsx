@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { homeNotes, incomingNotes, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
 import { PihuGuide, usePihuWindow } from "./PihuGuide";
+import {useWindowsPihu} from "./useWindowsPihu";
 import {PihuCompanion,usePerch} from "./PihuCompanion";
 import {prefKey,type Choice} from "@/lib/pihu-companion";
 import {pihuLines} from "@/lib/pihu";
@@ -2943,6 +2944,7 @@ export function ApnaApp({
     requestWidget(null);
     if(readyForAction())document.querySelector<HTMLButtonElement>('[data-testid="pihu"]')?.click();
   },[widgetRequest,showSplash,screen,home,readyForAction]);
+  useWindowsPihu({identity:JSON.stringify([companionKey,pihuNote?.id,upcoming?.id]),scene:activeDemoFamily.sceneClass,locale:activeDisplayLocale,senior:currentMember.simpleView,available:!!pihuNote,fresh:newMail,due:!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick,blocked:companionBlocked || isPlaying || isGeneratingAudio,perch,ready:readyForAction,run:runWidget});
   // The offline Android shell accepts only a scene, locale and non-sensitive state.
   useEffect(()=>{
     const bridge=(window as Window & {ApnaWidget?:{show:(scene:string,locale:string,state:string)=>void}}).ApnaWidget;

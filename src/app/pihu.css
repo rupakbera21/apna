@@ -382,3 +382,393 @@
   color: var(--ink-muted);
   line-height: 1.5;
 }
+
+/* Pihu's perch. The landscape follows the house, even outside the app portal. */
+.pc-settings {
+  border-top: 1px solid var(--rule);
+  padding-top: 8px;
+}
+.pc-settings label,
+.pc-settings button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: 14px;
+}
+.pc-settings input {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+.pc-settings button {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.pc[hidden],
+body:has(.apna-sheet-backdrop) .pc {
+  display: none;
+}
+.pc {
+  --edge: color-mix(in srgb, var(--primary) 15%, transparent);
+  isolation: isolate;
+  position: fixed;
+  right: 16px;
+  bottom: 104px;
+  z-index: 53;
+  display: grid;
+  grid-template-areas: "top top" "bird story" "controls controls";
+  grid-template-columns: 94px minmax(0, 1fr);
+  grid-template-rows: auto minmax(94px, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: min(354px, calc(100vw - 16px));
+  min-height: 0;
+  max-height: calc(100dvh - 94px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  cursor: default;
+  padding: 6px 12px 13px;
+  background:
+    radial-gradient(
+      ellipse 65% 77% at 15% 72%,
+      var(--sunlight-soft) 8%,
+      transparent 90%
+    ),
+    var(--paper);
+  color: var(--primary-dark);
+  border: 1px solid var(--edge);
+  border-radius: 26px;
+  box-shadow:
+    0 20px 42px -12px #1c322737,
+    0 3px 8px #38291c11;
+  font-size: 15px;
+}
+.pc[data-host="true"] {
+  inset: 0;
+  width: 100%;
+  min-height: 100dvh;
+  max-height: 100dvh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.pc[data-left="true"] {
+  grid-template-areas: "top top" "story bird" "controls controls";
+  grid-template-columns: minmax(0, 1fr) 94px;
+}
+.pc[data-compact="true"] {
+  width: 90px;
+  height: 90px;
+  display: block;
+  padding: 0;
+  overflow: visible;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.pc button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0;
+  color: inherit;
+  border: none;
+  background: transparent;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.pc button:disabled {
+  opacity: 0.62;
+  cursor: default;
+}
+.pc button:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: -3px;
+}
+.pc button svg:not(.pihu) {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.pc-top {
+  grid-area: top;
+  display: flex;
+  align-items: center;
+}
+.pc-top strong {
+  margin-right: auto;
+  font-size: 20px;
+  padding-left: 6px;
+  font-family: Fraunces, Georgia, serif;
+}
+.pc-top strong span {
+  font: 700 11px var(--font-sans, sans-serif);
+  letter-spacing: 1.4px;
+}
+.pc-top button {
+  width: 44px;
+  border-radius: 50%;
+}
+.pc .pc-bird {
+  grid-area: bird;
+  position: relative;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  border-radius: 50%;
+  width: 90px;
+  height: 90px;
+}
+.pc-bird:active {
+  cursor: grabbing;
+}
+.pc-bird:before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: 50%;
+  z-index: -1;
+  background: linear-gradient(155deg, var(--sunlight), transparent);
+}
+.pc-bird i {
+  position: absolute;
+  right: 5px;
+  top: 6px;
+  border-radius: 50%;
+  width: 14px;
+  height: 14px;
+  background: #cc4a27;
+  border: 2px solid var(--paper);
+}
+.pc-bird b {
+  position: absolute;
+  top: 8px;
+  left: 0;
+  color: var(--primary);
+}
+.pc .pc-story {
+  grid-area: story;
+  background: white;
+  position: relative;
+  justify-content: space-between;
+  text-align: left;
+  border-radius: 18px 18px 18px 4px;
+  border: 1px solid var(--edge);
+  padding: 13px 11px;
+  font-size: 16px;
+  font-weight: 650;
+  line-height: 1.35;
+  box-shadow: 0 4px 12px #59330b08;
+}
+.pc[data-left="true"] .pc-story {
+  border-radius: 18px 18px 4px;
+}
+.pc-actions {
+  grid-area: controls;
+  display: flex;
+  gap: 6px;
+}
+.pc-actions button {
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  line-height: 1.25;
+  font-weight: 650;
+  font-size: 13px;
+  padding: 8px 5px;
+  min-height: 58px;
+  background: #ffffffba;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+}
+.pc-actions button.pc-accent {
+  background: var(--primary);
+  color: white;
+}
+.pc button:hover:not(:disabled, :active) {
+  box-shadow: inset 0 0 0 2px var(--edge);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc[data-flight="true"] {
+    transition:
+      left 1.1s ease-in-out,
+      top 1.1s ease-in-out;
+  }
+  .pc[data-flight="true"] .pc-bird {
+    animation: pc-swoop 1.1s ease-in-out;
+  }
+  .pc-bird b {
+    animation: pc-rap 0.36s ease 3;
+  }
+  .pc-story {
+    animation: piinvite 0.24s ease-out both;
+  }
+  @keyframes pc-swoop {
+    50% {
+      transform: translateY(-16px) rotate(-6deg);
+    }
+  }
+  @keyframes pc-rap {
+    50% {
+      transform: scale(1.55) rotate(18deg);
+    }
+  }
+}
+.pc[data-host="true"] .pc-top strong {
+  font-family: Georgia, serif;
+}
+.pc[data-host="true"] .pc-actions button {
+  font-size: 13px;
+}
+
+/* Expanded phone cards dock above navigation, independent of the bird's drag origin. */
+@media (max-width: 400px) {
+  .pc[data-host="false"][data-compact="false"] {
+    left: 8px !important;
+    right: 8px !important;
+    width: auto;
+    top: auto !important;
+    bottom: calc(82px + env(safe-area-inset-bottom)) !important;
+    max-height: calc(
+      100dvh - 98px - env(safe-area-inset-bottom) - env(safe-area-inset-top)
+    );
+  }
+}
+
+/* A single cutout at rest. Only deliberate interaction reveals a speech panel. */
+.pc[data-compact="true"],
+.pc[data-compact="true"] .pc-bird {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.pc[data-compact="true"] .pc-bird::before {
+  display: none;
+}
+.pc[data-compact="true"] .pc-bird .pihu {
+  filter: drop-shadow(0 4px 3px #4b28131a);
+}
+.pc[data-compact="true"][data-host="true"] {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-items: center;
+  grid-template-areas: "bird";
+  grid-template-columns: 100%;
+  grid-template-rows: 100%;
+}
+.pc[data-compact="true"][data-host="true"] .pc-bird {
+  width: min(100vw, 100dvh, 110px);
+  height: min(100vw, 100dvh, 110px);
+}
+.pc[data-compact="true"][data-host="true"] .pihu {
+  width: 95%;
+  height: 95%;
+}
+.pc[data-compact="true"] button:hover:not(:disabled, :active) {
+  box-shadow: none;
+}
+.pc .pc-story,
+.pc-comic {
+  position: relative;
+  isolation: isolate;
+  background: #fffefa;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 32%, transparent);
+  border-radius: 20px;
+  box-shadow: 0 3px 0 color-mix(in srgb, var(--primary) 13%, transparent);
+}
+.pc-comic {
+  flex: 1;
+  padding: 12px 14px;
+  min-width: 0;
+  line-height: 1.36;
+}
+.pc-comic strong {
+  font: 700 17px var(--font-display);
+  color: var(--primary-dark);
+}
+.pc .pc-story::before,
+.pc-comic::before {
+  content: "";
+  position: absolute;
+  top: 52%;
+  left: -7px;
+  width: 12px;
+  height: 12px;
+  transform: skewY(-20deg) rotate(30deg);
+  background: inherit;
+  border-left: inherit;
+  border-bottom: inherit;
+  z-index: -1;
+}
+.pc[data-left="true"] .pc-story::before {
+  left: auto;
+  right: -7px;
+  transform: scaleX(-1) skewY(-20deg) rotate(30deg);
+}
+.pc[data-left="true"] .pc-story {
+  border-radius: 20px;
+}
+.pi-guide {
+  justify-content: center;
+}
+@media (max-width: 400px) {
+  .pi-panel .pi-intro:has(.pc-comic) .pihu {
+    width: 76px;
+    height: 76px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pc-comic {
+    animation: piinvite 0.25s ease-out both;
+  }
+}
+
+/* Keep one interactive bird in the page while the floating perch is shown. */
+body:has(.pc[data-host="false"]:not([hidden])) .pi-guide {
+  display: none;
+}
+
+.pi-tip {
+  display:flex; align-items:center; background:var(--paper); color:var(--primary-dark);
+  border-radius:20px 20px 20px 5px; border:1px solid color-mix(in srgb,var(--primary) 24%,transparent);
+  box-shadow:0 4px 15px #49331710; padding:3px 5px 3px 12px;
+}
+.pi-tip button,.pi-paging button,.pi-panel .pi-toggle {
+  font:inherit; font-weight:650; line-height:1.4; min-height:44px; min-width:44px;
+  cursor:pointer; background:transparent; border:0; color:var(--primary-dark);
+}
+.pi-tip button:first-of-type {text-align:left}
+.pi-tip button:last-child {font-size:23px}
+.pi-help {position:fixed; bottom:calc(94px + var(--safe-bottom,0px)); left:50%; transform:translateX(-50%); z-index:80;
+  width:min(344px,92vw); gap:8px; box-shadow:0 6px 30px #32221930}
+.pi-help button:first-of-type {flex:1}
+.pi-panel .pi-toggle,.pi-paging {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.pi-toggle i {display:block;flex:none;width:46px;height:27px;padding:4px;border-radius:22px;background:#857f77}
+.pi-toggle i:before {content:"";display:block;background:white;border-radius:50%;width:19px;height:19px}
+.pi-toggle[aria-checked=true] i {background:var(--primary-dark)}
+.pi-toggle[aria-checked=true] i:before {transform:translateX(19px)}
+.pi-tour progress {width:100%;height:6px;accent-color:var(--primary)}
+.pi-paging button:disabled {opacity:.4}
+.pi-paging button:last-child {text-decoration:underline;text-underline-offset:4px}
+.pi-tour button.pi-ask {background:var(--primary-dark);color:white;padding:12px;font-weight:650}
+.apna-sheet:has(.pi-tour) {background:var(--paper)}
+.pi-tour .pi-intro {display:flex;align-items:center;gap:10px}
+.pi-tour .pc-comic {flex:1;min-width:0}
+body:has(.pi-spot[open]) {overflow:hidden}
+dialog.pi-spot {position:fixed;inset:0;max-width:none;max-height:none;width:100%;height:100%;padding:0;margin:0;border:0;background:transparent;overflow:hidden;color:var(--ink);font:inherit}
+.pi-spot::backdrop {background:transparent}
+.pi-spot .pi-ring {position:absolute;display:block;background:transparent;border:3px solid #ffe48c;box-shadow:0 0 0 2px #62361366,0 0 0 200vmax #102521b5;cursor:pointer}
+.pi-spot .pi-ring[hidden] {display:none}
+.pi-spot .pi-tour {position:absolute;left:50%;transform:translateX(-50%);width:min(360px,94vw);border-radius:22px;background:var(--paper);padding:6px 16px 8px;box-shadow:0 10px 36px #10252138;gap:5px;overflow:auto;overscroll-behavior:contain;}
+.pi-spot .pi-exit:last-child {font-size:24px;text-decoration:none}
+.pi-spot .pi-intro {margin:5px 0}
+.pi-spot .pc-comic {padding:9px 11px;font-size:16px;line-height:1.35}
+.pi-spot button.pi-ask {min-height:44px;padding:8px}
+.pi-spot .pi-paging button {font-size:16px}
+.pi-spot .pi-paging .pi-toggle {text-decoration:none}
+body:has(.pi-spot[open]) [data-tour] {scroll-margin-top:72px}

@@ -1,3 +1,4 @@
+import { banglaGreeting } from "./bengali-speech";
 import { z } from "zod";
 
 /**
@@ -344,6 +345,7 @@ export function resolveNoteSourceLocale(
   text: string,
   fallbackLocale: SupportedLocale
 ): SupportedLocale {
+  if (banglaGreeting(text)) return "bn-IN";
   const hint = detectScriptFamilyHint(text);
   if (hint === "unknown") return fallbackLocale;
   const fallbackMeta = getLanguageMeta(fallbackLocale);

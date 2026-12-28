@@ -35,6 +35,7 @@ export async function POST(request: Request) {
       text: parsed.data.text,
       languageCode: parsed.data.languageCode,
       actorId: parsed.data.actorId,
+      voiceFamily: parsed.data.voiceFamily,
       deliveryTone: parsed.data.deliveryTone,
       isMixedSource: parsed.data.isMixedSource,
       speaker: parsed.data.speaker,

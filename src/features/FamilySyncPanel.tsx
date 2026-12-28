@@ -12,7 +12,7 @@ interface FamilySyncPanelProps {
   onSessionChange: (next: PrivateSession | null) => void;
   onRefresh: (overrideSession?: PrivateSession) => Promise<void>;
   onSignOut: () => Promise<{ signedOut: true; remoteRevoked: boolean }>;
-  onContinueDemo: () => void;
+  onContinueDemo?: () => void;
 }
 
 /**
@@ -294,9 +294,9 @@ export function FamilySyncPanel({
           <button type="button" className="apna-btn-primary" style={{ minHeight: "44px" }} onClick={() => setView("auth")}>
             Sign in with email
           </button>
-          <button type="button" className="apna-text-link" onClick={onContinueDemo}>
+          {onContinueDemo && <button type="button" className="apna-text-link" onClick={onContinueDemo}>
             Try Demo (Sharma family)
-          </button>
+          </button>}
         </div>
       )}
 

@@ -1,3 +1,4 @@
+import { banglaNarration } from "@/lib/bengali-speech";
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "@/lib/contracts";
 import { toSarvamTtsLocale } from "@/lib/languages";
@@ -6,6 +7,7 @@ import {
   resolveVoiceProfile,
   type DeliveryTone,
   type VoiceActorId,
+  type VoiceFamily,
 } from "@/lib/voice-profiles";
 import { SARVAM_MODELS, SarvamApiError, sarvamFetch } from "./client";
 import { isValidWavBuffer } from "./security";
@@ -19,13 +21,14 @@ export interface NarrateInput {
   languageCode: SupportedLocale;
   actorId?: ActorId | VoiceActorId;
   deliveryTone?: DeliveryTone;
+  voiceFamily?: VoiceFamily;
   isMixedSource?: boolean;
   /** Ignored for speaker selection unless mapped through voice-profiles; kept for legacy compatibility. */
   speaker?: string;
 }
 
 export async function narrateWithBulbul(input: NarrateInput) {
-  const preparedText = prepareSpeechText(input.text);
+  const preparedText = prepareSpeechText(input.languageCode === "bn-IN" ? banglaNarration(input.text) : input.text);
   if (!preparedText) {
     throw new SarvamApiError({
       message: "Nothing to narrate after preparing speech text.",
@@ -39,6 +42,7 @@ export async function narrateWithBulbul(input: NarrateInput) {
   // Never trust an arbitrary client-supplied speaker identifier.
   const voice = resolveVoiceProfile({
     actorId: input.actorId,
+    voiceFamily: input.voiceFamily,
     languageCode: input.languageCode,
     deliveryTone: input.deliveryTone,
     isMixedSource: input.isMixedSource,

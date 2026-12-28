@@ -14,7 +14,7 @@ const lines: Record<SupportedLocale, Lines> = {
   "en-IN": [
     "Hi",
     "Hello",
-    "A note from @. Want a hand?",
+    "Want to hear the new note from @?",
     "Shall we call @?",
     "Busy? Draft a reply",
     "I’m tied up right now. Can I call you a little later?",

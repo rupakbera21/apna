@@ -181,3 +181,14 @@ it("reserves Hindi Dadi terms for the Sharma grandmother", () => {
   expect(getSaathiGoodbye("hi-IN", false)).not.toContain("दादी");
   expect(getListeningLabel("en-IN", false)).toBe(getListeningLabel("en-IN", true));
 });
+
+import { resolveCallStarter } from "@/lib/call-starter";
+it.each(DEMO_FAMILY_LIST)("resolves each elder’s caller in $id", home => {
+  const note = home.createSeedNotes().find(n => n.authorId === "rohan")!;
+  const edition = {...home.createOpeningEdition("en-IN"), sourceIds:[note.id],
+    suggestedQuestion: home.members.dadi.name + ", how are you?"};
+  const opts = {note, edition, viewerId:"dadi" as const, targetLanguage:"en-IN" as const,
+    members:home.members, allowedIds:home.memberIds};
+  expect(resolveCallStarter(opts)).toMatchObject({contactName:home.members.rohan.name,question:null});
+  expect(resolveCallStarter({...opts,allowedIds:["dadi"]}).contactId).toBeNull();
+});

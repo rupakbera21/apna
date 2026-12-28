@@ -1,4 +1,8 @@
 "use client";
+import { familyText } from "@/lib/i18n/family";
+import { getUiCatalog } from "@/lib/i18n/messages";
+import { Look, Embroidery } from "@/components/HomeLook";
+import { Pihu } from "@/components/Pihu";
 import { useState } from "react";
 import { FamilyAvatar, portraits } from "@/components/FamilyAvatar";
 import { LANGUAGE_LIST, type SupportedLocale } from "@/lib/languages";
@@ -6,26 +10,31 @@ import { SHARMA_MEMBERS } from "@/lib/sample-data";
 import { themes, makeHome, type Home, type HomeInput } from "@/lib/home-setup";
 
 export function HomeSetup({
+  initialLanguage = "hi-IN",
   onCreate,
   onBack,
 }: {
+  initialLanguage?: SupportedLocale;
   onCreate: (home: Home) => void;
   onBack: () => void;
 }) {
+  const words = familyText[initialLanguage],
+    ui = getUiCatalog(initialLanguage),
+    en = initialLanguage === "en-IN";
   const [v, set] = useState<HomeInput>({
     name: "",
     me: "",
     other: "",
-    language: "hi-IN",
+    language: initialLanguage,
     receiver: "hi-IN",
     selfPortrait: "rohan",
     otherPortrait: "dadi",
     simple: true,
-    palette: "hi-IN",
+    palette: initialLanguage,
   });
   const [step, go] = useState(0);
   const [picked, pick] = useState(false);
-  const [theme, color, sun, paper] = themes[v.palette];
+  const [theme, color, sun, paper, scene] = themes[v.palette];
   const first = step === 0,
     person = first ? "me" : "other",
     face = first ? "selfPortrait" : "otherPortrait";
@@ -44,6 +53,32 @@ export function HomeSetup({
         else onCreate(makeHome(v, crypto.randomUUID()));
       }}
     >
+      <Look.Provider value={v.palette}>
+        <div
+          className="look-preview"
+          style={
+            {
+              "--primary": color,
+              background: paper,
+              color,
+            } as React.CSSProperties
+          }
+        >
+          <Pihu scene={scene} size={64} mood="happy" />
+          <div>
+            <strong>{theme}</strong>
+            <br />
+            <small>
+              {!en
+                ? words.theme
+                : picked
+                  ? "Your chosen theme"
+                  : "Suggested from your language · Change in step 3"}
+            </small>
+          </div>
+          <Embroidery />
+        </div>
+      </Look.Provider>
       <div className="setup-steps">
         {[0, 1, 2].map((i) => (
           <i key={i} style={{ opacity: i <= step ? 1 : 0.15 }} />
@@ -51,42 +86,50 @@ export function HomeSetup({
       </div>
       <strong>
         {
-          [
-            "1/3   ·   Your profile",
-            "2/3   ·   Who would you call?",
-            "3/3   ·   Choose a home theme",
-          ][step]
+          ["1/3 · " + words.me, "2/3 · " + words.other, "3/3 · " + words.theme][
+            step
+          ]
         }
       </strong>
       {step < 2 ? (
         <div className="setup-grid" key={person}>
           {first && (
             <label>
-              Family name
+              {words.family}
               <input
                 required
                 maxLength={30}
-                placeholder="e.g. Sen family"
+                placeholder={en ? "e.g. Sen family" : words.family}
                 value={v.name}
                 onChange={(e) => set({ ...v, name: e.target.value })}
               />
             </label>
           )}
           <label>
-            {first ? "Your name" : "Their name or nickname"}
+            {first ? words.me : words.other}
             <input
               required
               maxLength={24}
               value={v[person]}
               onChange={(e) => set({ ...v, [person]: e.target.value })}
-              placeholder={first ? "e.g. Tara" : "e.g. Nani"}
+              placeholder={
+                !en
+                  ? first
+                    ? words.me
+                    : words.other
+                  : first
+                    ? "e.g. Tara"
+                    : "e.g. Nani"
+              }
             />
           </label>
-          {!first && same && (
-            <small>Choose a different nickname for each person.</small>
-          )}
+          {!first && same && <small>{words.duplicate}</small>}
           <label>
-            {first ? "Your language" : "Their language"}
+            {!en
+              ? ui.language.chooseLanguage
+              : first
+                ? "Your language"
+                : "Their language"}
             <select
               value={v[lang]}
               onChange={(e) => {
@@ -138,7 +181,7 @@ export function HomeSetup({
                 checked={v.simple}
                 onChange={(e) => set({ ...v, simple: e.target.checked })}
               />
-              Simple view with larger controls
+              {words.simple}
             </label>
           )}
         </div>
@@ -185,16 +228,13 @@ export function HomeSetup({
           </div>
         </>
       )}
-      <small>
-        Use fictional names. This demo resets on reload. No invites are sent.
-        Playing or processing content may send it to Sarvam.
-      </small>
+      <small>{words.notice}</small>
       <div className="setup-nav">
         <button type="button" onClick={() => (step ? go(step - 1) : onBack())}>
-          Back
+          {ui.common.back}
         </button>
         <button className="apna-btn-primary" disabled={!ready}>
-          {step === 2 ? "Open family demo" : "Continue"}
+          {step === 2 ? words.open : words.next}
         </button>
       </div>
     </form>

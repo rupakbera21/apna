@@ -2443,3 +2443,16 @@ main,
   color: var(--ink);
   font-weight: 500;
 }
+
+.call-next {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--primary) 7%, var(--paper));
+  overflow-wrap: anywhere;
+}
+.call-next > div { display: flex; align-items: center; gap: 14px; }
+.call-next > div > :first-child { flex-shrink: 0; }
+.call-next strong { font-size: 1.12rem; line-height: 1.45; }
+.call-next button { white-space: normal; min-height: 48px; height: auto; }

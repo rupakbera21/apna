@@ -1,5 +1,25 @@
 # APNA — Session Handoff
 
+## APNA family narration v4 · local review
+
+The sender is identified by the demo family and the member slot together. The Chatterjee and Iyer homes reuse the two Sharma member slots. Only the demo family alias goes to the APNA narration endpoint. Sarvam receives the resolved speaker, language, text and synthesis settings. The alias and slot stay inside APNA. Private households retain the original selection path.
+
+| Sender | Default demo listening language for this check | Bulbul v4 Flash preset to audition |
+| --- | --- | --- |
+| Dadi | English | aparna_en_companion |
+| Rohan | Hindi | aditya_hi_conversational |
+| Anjali | English | roopa_en_conversational |
+| Papa | English | shubh_en_narration_gentle |
+| Mili | Bengali | roopa_bn_conversational |
+| Ma | Bengali | shalini_hi_companion (cross-language) |
+| Kavin | Tamil | gokul_ta_narration |
+| Paati | Tamil | meenakshi_ta_narration |
+
+Individual opening notes have their own first-person scripts and one source. Mixed editions and suggested call questions use the radio narrator. The demo never clones a real family member's voice. The profile table in src/lib/voice-profiles.ts is authoritative for each target language.
+
+Review the [Sarvam catalog](https://docs.sarvam.ai/api/api-guides-tutorials/text-to-speech/voices) before changing speaker IDs. Test offline with tests/voice-profiles.test.ts, tests/ghar.test.ts and tests/e2e/day4-1-ghar.mjs. The browser test plays a generated silent WAV and checks the request for every sender. It cannot assess accent, age or warmth. Listen to the eight fictional updates on a matching frontend and server before calling the voices live-verified. Check that Rohan's visit remains tentative and no time is added for Mili's tea or Kavin's rehearsal.
+
+
 ## Day 3.2B · Family-specific contacts, scoped voice fallback & elder navigation · 27 December 2026 IST · feature/day3-2-family-stories
 
 Targeted QA remediation on draft PR #10 (`4e76a99` → current HEAD). Zero paid calls, zero real mic use, zero changes to `.env.local`, Supabase, Vercel settings, or production. Private flags and Voice Agents remain OFF for public builds.
@@ -1043,3 +1063,25 @@ This section supersedes older status claims below. Keep the V4 visuals frozen.
   - `POST /api/notes/transcribe` (`saaras:v4`) → `200 OK`, `3161 ms`, Hindi round-trip transcript matched
 - **Security note for public traffic:** Routes enforce same-origin checks, `Cache-Control: private, no-store`, payload/speaker limits, and soft per-IP rate limiting. For multi-instance public spend caps, add a project-scoped Vercel Firewall rate-limit rule in the Vercel dashboard.
 - **30-second manual phone check (pending physical device):** Open `https://apna-home-radio.vercel.app` on phone → tap mic → record 5s English note → review → share → switch to **हिन्दी** → tap Play → tap **Listen to original voice**.
+
+## Day 4.4 · Family clips in Yaadein
+
+Branch `feature/day4-4-content-studio` starts at Day 4.3 commit d71a49c. Keep PR #16 separate. No database changes.
+
+- Open a demo family's Yaadein → Dub a family clip. Choose a short, authorised WAV, MP3 or MP4 up to 4 MB. Compare the original and AI export before deciding whether to share outside APNA. APNA does not send these clips to family or save them to the archive. Closing the sheet clears its local preview.
+- Hosted/manual path opens [Sarvam Content Studio](https://indus.sarvam.ai/creator-studio) in another tab. No file, settings or credentials pass through the link. Repeat the language and voice settings there, disable cloning for a preset, export, then select the export back in APNA. The external editor controls its own consent and billing. APNA cannot verify the identity of imported clips or speakers.
+- For a trusted local test only, provide a server-side SARVAM_API_KEY with Dubbing access and APNA_STUDIO_ENABLED=true in .env.local, restart with `npm run dev -- --hostname 127.0.0.1`. Never expose this local service through a tunnel. The server blocks Vercel deployments. Only a deliberate upload starts a paid job. Use a short recording of your own voice. Preset Ishita is the default. Voice preservation requires explicit permission from every speaker in addition to upload consent. These confirmations are self-attestations.
+- [API contract](https://docs.sarvam.ai/creative/api/dubbing/overview) uses one target and one export per job. APNA checks file signatures, not duration or content. Signed Azure upload never receives API credentials. A one-hour HttpOnly ticket scopes polling. Status retries only check the existing job. Closing does not cancel billing or erase files held by Sarvam. Keep temporary export links private. For a hosted automatic flow first add authentication, durable spend limits and a retention/withdrawal policy.
+- Offline QA with `npm run test` and `node tests/e2e/day4-4-studio.mjs` against 127.0.0.1:3444. Live provider, audio quality and export playback require an authorised real clip. Language selectors cover APNA's 11 locales. Sheet instructions currently use Hindi or English.
+
+### Day 5 voice refinement
+- Preserve familiar Bengali address in Mili's message. Expected “মিলি বলছে, মা কেমন আছো তুমি?” Avoid mixing “আছেন” with “তুমি”. Compare approved input, translation, narration and playback separately.
+- Review Pihu tap narration cadence and warmth separately from household character voices. Keep Day 4.3 voice profiles unchanged during the audition.
+
+## Day 4.5 · Your week at home
+
+Local branch feature/day4-5-family-briefing builds on f4d5b45. In the public demo, tap Pihu’s weekly row on Ghar or the elder home. It uses seven IST calendar dates including today through now. Review incoming notes, event mentions, tentative plans, linked replies and call reminders. Active plans are shown independently of the seven-day note window. The selected contact opens the existing call preview, note composer or editable reminder. No automatic dial, send or calendar write. Demo state is session-only.
+
+The summary is a local rules-based view. Question and event keywords are hints, not a complete language classifier. Only explicit parent-linked responses to the author mark an item answered. The current Calls suppression and household/member visibility checks apply. Excluded private mode. Titles cover all APNA locales. Detailed labels use English, Hindi, Bengali or Tamil. The optional Cowork panel is English.
+
+Cowork is an optional manual handoff. Inspect a task containing only numbered category, age and reminder-state rows (up to 12), copy it deliberately, sign in to Indus Cowork separately, then paste there. Enter a suggested N-number back in the same sheet to locate the local contact for review. These references are temporary. No remote API, login, content transfer, background schedule or provider execution is implied. Never paste transcripts, credentials or phone numbers. Test offline with tests/weekly.test.ts and tests/e2e/day4-5-weekly.mjs on 127.0.0.1:3445.

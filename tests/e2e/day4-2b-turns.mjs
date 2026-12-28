@@ -17,6 +17,9 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
 const id = (x) => page.getByTestId(x);
+const guest=new URL(root).origin==="http://127.0.0.1:43172";
+const spoken=[];
+let probes=0;
 const errors = [],
   model = [],
   uploads = [];
@@ -33,6 +36,15 @@ await page.addInitScript(() => {
 });
 await page.route("**/api/**", (r) => {
   const path = new URL(r.request().url()).pathname;
+  if(guest && path==="/api/assistant/voice-session" && r.request().method()==="POST" && !r.request().postData()){
+    probes++;
+    return r.fulfill({status:503,json:{enabled:false}});
+  }
+  if(guest && path==="/api/narrate" && uploads.length===1){
+    const data=r.request().postDataJSON();
+    spoken.push([data.languageCode,data.actorId,data.text]);
+    return r.fulfill({json:{audioBase64:"UklGRiYAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQIAAAAAAA=="}});
+  }
   if (path === "/api/health")
     return r.fulfill({ json: { sarvamConfigured: true } });
   if (path === "/api/assistant/pihu") {
@@ -164,6 +176,8 @@ try {
   assert.match(await page.innerText("body"), /Paati|பாட்டி/);
   console.log("PASS Tamil contextual AI → editable Paati draft");
   await page.reload({ waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.locator('main[data-demo-family="iyer-sandbox"]').waitFor();
+  await switchTo("sharma");
   await open();
   await page.evaluate(() => (window.delay = true));
   await id("turn-mic").click();
@@ -197,6 +211,10 @@ try {
   assert.match(await id("turn-next").innerText(),/Rohan|रोहन/);
   await page.screenshot({path:out+"/Senior.png"});
   console.log("PASS elder view → Rohan");
+  if(guest){
+    assert.equal(probes,2);
+    assert.deepEqual(spoken,[["bn-IN","family-radio","প্রিভিউ"]]);
+  }
   assert.deepEqual(errors, []);
   console.log(
     "PASS late permission release, no sends, no private routes, no page errors",

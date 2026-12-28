@@ -67,6 +67,12 @@ async function testLongNarration(browser, targetLen, label) {
   const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const page = await context.newPage();
 
+  await page.addInitScript(() => {
+    window.finishedParts = [];
+    document.addEventListener("ended", event => {
+      if (event.target instanceof HTMLAudioElement) window.finishedParts.push(event.target.currentSrc);
+    }, true);
+  });
   const narrateCalls = [];
   await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
   await page.route("**/api/narrate", async (r) => {
@@ -84,6 +90,7 @@ async function testLongNarration(browser, targetLen, label) {
   assert(fullText.length === targetLen, `${label}: fixture length is exact (${fullText.length})`);
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button",{name:"Skip intro",exact:true}).click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
   await page.getByRole("button", { name: "Yaadein" }).click();
   await page.getByRole("button", { name: "Add a memory" }).click();
@@ -94,6 +101,7 @@ async function testLongNarration(browser, targetLen, label) {
   await page.getByRole("heading", { name: `Recipe ${label}` }).waitFor({ state: "visible" });
 
   await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.getByTestId("approve-passage").click();
 
   const deadline = Date.now() + 12000;
   while (Date.now() < deadline) {
@@ -109,6 +117,13 @@ async function testLongNarration(browser, targetLen, label) {
     narrateCalls.some((t) => t.includes(ending)),
     `${label}: final sentence "${ending}" reached /api/narrate`
   );
+  await page.waitForFunction(n => window.finishedParts.length === n, narrateCalls.length);
+  const firstRun = await page.evaluate(() => window.finishedParts);
+  await page.locator('[data-saathi-control="memory-play"]').click();
+  await page.waitForFunction(n => window.finishedParts.length === n * 2, firstRun.length);
+  const replay = await page.evaluate(n => window.finishedParts.slice(n), firstRun.length);
+  assert(narrateCalls.length === firstRun.length && replay.every((src,i) => src === firstRun[i]),
+    label + ": replayed every cached part in order with zero extra requests");
   await context.close();
 }
 
@@ -140,6 +155,7 @@ async function testSinglePartReplay(browser) {
   });
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button",{name:"Skip intro",exact:true}).click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
   await page.getByRole("button", { name: "Yaadein" }).click();
   await page.getByRole("button", { name: "Add a memory" }).click();
@@ -151,6 +167,7 @@ async function testSinglePartReplay(browser) {
 
   // First playback
   await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.getByTestId("approve-passage").click();
   await page.waitForFunction(() => (window.__apnaAudioEvents || []).filter((e) => e.type === "ended").length >= 1, { timeout: 6000 });
   assert(narrateCalls === 1, "single-part-replay: first listen called /api/narrate once");
 
@@ -202,6 +219,7 @@ async function testMidStoryRetry(browser) {
   const fullText = `${filler}FINAL-PART of the recipe.`;
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button",{name:"Skip intro",exact:true}).click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
   await page.getByRole("button", { name: "Yaadein" }).click();
   await page.getByRole("button", { name: "Add a memory" }).click();
@@ -212,6 +230,7 @@ async function testMidStoryRetry(browser) {
   await page.getByRole("heading", { name: "Mid retry test" }).waitFor({ state: "visible" });
 
   await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.getByTestId("approve-passage").click();
   await page.getByText(/couldn't prepare the audio/i).waitFor({ state: "visible", timeout: 8000 });
   const eventsBeforeRetry = await page.evaluate(() => window.__apnaAudioEvents.length);
   const beforeRetryCount = narrateCalls.length;
@@ -263,6 +282,7 @@ async function testRetryAfter503(browser) {
   });
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button",{name:"Skip intro",exact:true}).click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
   await page.getByRole("button", { name: "Yaadein" }).click();
   await page.getByRole("button", { name: "Add a memory" }).click();
@@ -273,6 +293,7 @@ async function testRetryAfter503(browser) {
   await page.getByRole("heading", { name: "Yellow envelope" }).waitFor({ state: "visible" });
 
   await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.getByTestId("approve-passage").click();
   await page.getByText(/couldn't prepare the audio/i).waitFor({ state: "visible", timeout: 5000 });
 
   const retryResp = page.waitForResponse((res) => res.url().includes("/api/narrate"));
@@ -295,6 +316,7 @@ async function testReplaceAndClear(browser) {
   await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, sarvamConfigured: true } }));
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button",{name:"Skip intro",exact:true}).click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
   await page.getByRole("button", { name: "Yaadein" }).click();
   await page.getByRole("button", { name: "Try this photo" }).click();
@@ -353,6 +375,7 @@ async function testResetAndHindiDetection(browser) {
   });
 
   await page.goto(BASE_URL, { waitUntil: "networkidle" });
+  await page.getByRole("button",{name:"Skip intro",exact:true}).click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
   await page.getByRole("button", { name: "Yaadein" }).click();
   await page.getByRole("button", { name: "Add a memory" }).click();
@@ -366,6 +389,7 @@ async function testResetAndHindiDetection(browser) {
   const trPromise = page.waitForResponse((r) => r.url().includes("/api/yaadein/translate"));
   const narPromise = page.waitForResponse((r) => r.url().includes("/api/narrate"));
   await page.getByRole("button", { name: /Listen in English/i }).click();
+  await page.getByTestId("approve-passage").click();
   await trPromise;
   await narPromise;
 
@@ -381,7 +405,7 @@ async function testResetAndHindiDetection(browser) {
   // Now test Family → Reset sample data clears saved Demo memory!
   await page.getByRole("button", { name: /Back to Yaadein|वापस जाएँ/i }).click();
   await page.getByText("Bike test").waitFor({ state: "visible" });
-  await page.getByRole("button", { name: "Family" }).click();
+  await page.getByRole("button", { name: "Family", exact: true }).click();
   await page.getByRole("button", { name: /Reset this demo|Reset sample data/i }).click();
   await page.getByRole("button", { name: /Reset this demo|Reset sample data/i }).last().click();
   await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible" });

@@ -1,4 +1,7 @@
 "use client";
+import { householdName, placeLabel } from "@/lib/i18n/household";
+import { welcomeCopy } from "@/lib/i18n/welcome";
+import { familyText } from "@/lib/i18n/family";
 
 import type { Home, HomeId } from "@/lib/home-setup";
 import { HomeSetup } from "./HomeSetup";
@@ -9,6 +12,8 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { StoryObjectArt } from "@/components/HomeScene";
 
 interface DemoFamilySheetProps {
+  initialLanguage?: import("@/lib/languages").SupportedLocale;
+  startCreating?: boolean;
   open: boolean;
   homes: Home[];
   allowSetup: boolean;
@@ -24,6 +29,8 @@ interface DemoFamilySheetProps {
  * One tap selects & switches. Zero login, zero tour overlays.
  */
 export function DemoFamilySheet({
+  initialLanguage,
+  startCreating = false,
   open,
   homes,
   allowSetup,
@@ -32,19 +39,25 @@ export function DemoFamilySheet({
   onSelect,
   onClose,
 }: DemoFamilySheetProps) {
-  const [adding, show] = React.useState(false);
+  const lang = initialLanguage ?? "en-IN",
+    words = familyText[lang];
+  const [adding, show] = React.useState(startCreating);
   if (open && allowSetup && adding)
     return (
-      <BottomSheet open title="Create a demo family" onClose={onClose}>
-        <HomeSetup onCreate={onCreate} onBack={() => show(false)} />
+      <BottomSheet open title={words.family} onClose={onClose}>
+        <HomeSetup
+          initialLanguage={initialLanguage}
+          onCreate={onCreate}
+          onBack={() => show(false)}
+        />
       </BottomSheet>
     );
   return (
-    <BottomSheet open={open} title="Choose a demo family" onClose={onClose}>
+    <BottomSheet open={open} title={words.choose} onClose={onClose}>
       <div
         style={{ display: "grid", gap: "10px" }}
         role="listbox"
-        aria-label="Choose a demo family"
+        aria-label={words.choose}
       >
         {[...DEMO_FAMILY_LIST, ...homes].map((fam) => {
           const selected = fam.id === activeFamilyId;
@@ -83,7 +96,7 @@ export function DemoFamilySheet({
             >
               <StoryObjectArt
                 kind={fam.story.objectKind}
-                alt={fam.name}
+                alt={householdName(fam, lang)}
                 size={56}
               />
               <div style={{ display: "grid", gap: "2px", minWidth: 0 }}>
@@ -94,10 +107,10 @@ export function DemoFamilySheet({
                     lineHeight: 1.25,
                   }}
                 >
-                  {fam.name}
+                  {householdName(fam, lang)}
                 </span>
                 <span className="apna-muted" style={{ fontSize: "12.5px" }}>
-                  {fam.cities} · {fam.nativeLanguagesLabel}
+                  {placeLabel(fam.cities, lang)} · {fam.nativeLanguagesLabel}
                 </span>
                 <span
                   style={{
@@ -106,7 +119,7 @@ export function DemoFamilySheet({
                     fontWeight: 600,
                   }}
                 >
-                  {fam.story.hook}
+                  {fam.story.questionByLocale[lang] ?? fam.story.hook}
                 </span>
               </div>
               {selected && (
@@ -123,12 +136,14 @@ export function DemoFamilySheet({
           className="apna-muted"
           style={{ fontSize: "12px", margin: "4px 2px 0" }}
         >
-          Fictional demo families · changes stay inside this browser tab only.
+          {lang === "en-IN"
+            ? "Fictional demo families · changes stay inside this browser tab only."
+            : welcomeCopy[lang][7]}
         </p>
       </div>
       {allowSetup && (
         <button className="create-home" onClick={() => show(true)}>
-          ＋ Create a demo family
+          ＋ {lang === "en-IN" ? "Create a demo family" : welcomeCopy[lang][9]}
         </button>
       )}
     </BottomSheet>

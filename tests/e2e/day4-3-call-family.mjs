@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { mkdirSync } from "node:fs";
+const { chromium } = createRequire(import.meta.url)(process.env.PW_CORE_PATH || "playwright-core");
+const root = process.env.APNA_BASE_URL || "http://127.0.0.1:46963";
+assert(["127.0.0.1", "localhost"].includes(new URL(root).hostname));
+const out = process.env.APNA_E2E_OUT || "../qa43";
+mkdirSync(out, {recursive:true});
+const browser = await chromium.launch({executablePath: process.env.CHROME_PATH || undefined});
+const errors = [];
+let page;
+const id = key => page.getByTestId(key);
+const dialog = () => page.getByRole("dialog");
+const ready = async family => {
+  await page.locator('main[data-demo-family="'+family+'-sandbox"]').waitFor();
+  await page.locator(".apna-splash").waitFor({state:"hidden"});
+};
+async function start(storageState) {
+  page = await browser.newPage({viewport:{width:360,height:740},storageState});
+  page.setDefaultTimeout(6000);
+  page.on("pageerror", e => errors.push(e.message));
+  await page.route("**/api/**", r => {
+    if(r.request().method()!=="GET" || r.request().url().includes("/api/family")) errors.push(r.request().url());
+    return r.fulfill({json:{enabled:false}});
+  });
+  await page.goto(root);
+}
+const switchTo = async family => {
+  await id("ghar-family-switch").click();
+  await page.locator('[data-family-option="'+family+'-sandbox"]').click();
+  await ready(family);
+};
+const familyTab = () => page.locator("nav.apna-bottom-nav button").last().click();
+try {
+  await start();
+  await ready("sharma");
+  await id("ghar-ask-dadi").click();
+  await id("call-preview").click();
+  await id("call-note").waitFor();
+  await page.screenshot({path:out+"/recipe.png",animations:"disabled"});
+  await id("call-note").click();
+  assert.match(await page.locator("textarea").inputValue(),/मसाला|masala|spice/i);
+  assert.match(await page.innerText("body"),/For Dadi|दादी के लिए/);
+  await page.locator("textarea").fill("Dadi, when do I add the spices?");
+  console.log("Recipe → editable Dadi draft");
+  await page.reload();
+  await ready("sharma");
+  await switchTo("iyer");
+  await id("ghar-lang-btn").click();
+  await page.locator('[data-lang-option="bn-IN"]').click();
+  await page.reload();
+  await ready("iyer");
+  assert.equal(await page.locator("html").getAttribute("lang"),"bn-IN");
+  await id("ghar-call").click();
+  await id("call-later").click();
+  await dialog().getByText("Tomorrow · 7 pm").click();
+  assert.match(await dialog().innerText(), /Paati|பாட்டி/);
+  assert.equal(await page.locator("[data-reminder-id]").count(),0);
+  assert.equal(await dialog().locator("select").count(),0);
+  await dialog().getByText("Confirm reminder", { exact:true }).click();
+  await page.locator("[data-reminder-id]").waitFor();
+  assert.match(await page.locator("[data-reminder-id]").innerText(),/Paati|பாட்டி/);
+  await familyTab();
+  await page.locator("button.apna-person-row").filter({hasText:/^Paati/}).first().click();
+  await id("elder-letter").waitFor();
+  const state = await page.context().storageState();
+  await page.close();
+  await start(state);
+  await ready("iyer");
+  await id("elder-letter").locator('[data-portrait="kavin"]').waitFor();
+  console.log("Iyer + Bangla reload, Paati reminder review, elder browser reopen");
+  await id("elder-family-switch").click();
+  await page.locator('[data-family-option="chatterjee-sandbox"]').click();
+  await ready("chatterjee");
+  await id("ghar-call").click();
+  await id("call-note").click();
+  assert.match(await page.innerText("body"),/For Ma\b|মা/);
+  assert.equal(await page.locator("select").count(),0);
+  await page.reload();
+  await ready("chatterjee");
+  await familyTab();
+  await page.getByText("Reset this demo",{exact:true}).click();
+  await page.getByText("Reset sample data",{exact:true}).click();
+  await ready("sharma");
+  await page.reload();
+  await ready("sharma");
+  assert.deepEqual(errors,[]);
+  console.log("Ma draft, explicit reset, no writes or page errors");
+} catch(e) {
+  console.error((await page.innerText("body")).slice(-630),errors);
+  throw e;
+} finally { await browser.close(); }

@@ -12,6 +12,7 @@ import "@fontsource/noto-sans-devanagari/devanagari-700.css";
 import "./globals.css";
 import "./living.css";
 import "./pihu.css";
+import "./refresh.css";
 
 export const metadata: Metadata = {
   title: "APNA — Ghar ki awaaz, jahaan bhi ho",

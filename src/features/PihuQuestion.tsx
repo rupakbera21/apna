@@ -50,6 +50,7 @@ export function PihuQuestion(p: Props) {
   const [choice, setChoice] = useState<Suggestion | null>(null);
   const [failure, setFailure] = useState(false);
   const [remote, setRemote] = useState(false);
+  const readTurn = useRef(false);
   const owner = useRef<AbortController | null>(null);
   const finish = useRef<(() => void) | null>(null);
   const labels: Record<Suggestion, string> = {
@@ -96,6 +97,7 @@ export function PihuQuestion(p: Props) {
       (needsName ? " · " + sender : "")
     : "";
   function clear() {
+    readTurn.current=false;
     owner.current?.abort();
     owner.current = null;
     finish.current = null;
@@ -274,7 +276,10 @@ export function PihuQuestion(p: Props) {
           owner.current = null;
           const local = interpret(transcript);
           if (local === "help") setRemote(true);
-          else resolve(local);
+          else {
+            readTurn.current=location.origin==="http://127.0.0.1:43172";
+            resolve(local);
+          }
         } catch {
           fail(signal);
         } finally {
@@ -295,6 +300,11 @@ export function PihuQuestion(p: Props) {
     }
   }
   const ready = step === "ready";
+  useEffect(()=>{
+    if(!readTurn.current || !ready)return;
+    readTurn.current=false;
+    if(!document.hidden && choice)p.narrate(choice==="call"?copy.preview:choice==="busy"?words.busy:labels[choice]);
+  });
   const listening = step === "recording";
   const speaking = p.talking || p.thinking;
   return (

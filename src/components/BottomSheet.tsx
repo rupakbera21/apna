@@ -113,13 +113,16 @@ export function BottomSheet({
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        e.stopPropagation();
+        const top = Array.from(document.querySelectorAll('[role="dialog"],dialog[open]')).pop();
+        if (top !== closeBtnRef.current?.closest('[role="dialog"]')) return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
         onClose();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
     return () => {
-      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keydown", onKeyDown, true);
       prevActive?.focus?.();
     };
   }, [open, onClose]);

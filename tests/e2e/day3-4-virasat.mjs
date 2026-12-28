@@ -95,6 +95,7 @@ try {
   };
   const url = process.env.APNA_BASE_URL || "http://127.0.0.1:45840";
   await page.goto(url);
+  await btn("Skip intro").click();
   await page.getByTestId("ghar-see-recipe").click();
   await btn("Read line by line").click();
   assert.equal(
@@ -102,16 +103,20 @@ try {
     11,
   );
   assert.equal(translations.length, 0);
+  async function approvePlayback() {
+    await playing.click();
+    await page.getByTestId("approve-passage").click();
+  }
   const playing = page.locator('[data-saathi-control="memory-play"]');
   await Promise.all([
     page.waitForRequest("**/api/yaadein/translate"),
-    playing.click(),
+    approvePlayback(),
   ]);
   await btn("Next").click();
   release();
   await page.waitForTimeout(300);
   assert.equal(spoken.length, 0);
-  await Promise.all([page.waitForResponse("**/api/narrate"), playing.click()]);
+  await Promise.all([page.waitForResponse("**/api/narrate"), approvePlayback()]);
   assert.equal(translations[1].text, "कच्चे आम — २ किलो");
   assert.equal(spoken[0].text, "Raw mangoes — 2 kg");
   await page.waitForTimeout(600);

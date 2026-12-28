@@ -1,4 +1,5 @@
 "use client";
+import { pihuPlaybackTone } from "./pihu-tone";
 
 
 import type { SaathiLocale } from "@/lib/voice-saathi-constants";
@@ -317,6 +318,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     const internal = audioInterface as unknown as {
       mediaStream?: MediaStream;
       playbackContext?: AudioContext;
+      decodeInt16PCM?: (packet: Uint8Array) => Float32Array;
       nextPlayTime?: number;
       getMicStreamWithFallback: () => Promise<MediaStream>;
       start: (cb: (data: Uint8Array) => void) => Promise<void>;
@@ -333,6 +335,12 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
     // SDK 0.0.42 schedules PCM immediately. Place only the first packet
     // slightly ahead on the same Web Audio timeline to absorb startup jitter.
     // Its interrupt() still cancels all scheduled sources, including this one.
+    // SDK 0.0.42 decodes only the incoming playback stream here.
+    const decode = internal.decodeInt16PCM?.bind(audioInterface);
+    if (decode) {
+      const tone = pihuPlaybackTone();
+      internal.decodeInt16PCM = packet => tone(decode(packet));
+    }
     const output = audioInterface.output.bind(audioInterface);
     let firstOutput = true;
     audioInterface.output = async (audio, sampleRate) => {

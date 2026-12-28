@@ -1,11 +1,14 @@
 "use client";
 
+import { getUiCatalog } from "@/lib/i18n/messages";
+import type { SupportedLocale } from "@/lib/contracts";
 import React from "react";
 import { BookHeart, Home, Mic, Phone, Users } from "lucide-react";
 
 export type NavTab = "ghar" | "yaadein" | "calls" | "family";
 
 interface BottomNavProps {
+  locale?: SupportedLocale;
   active: NavTab;
   onNavigate: (tab: NavTab) => void;
   onRecord: () => void;
@@ -18,7 +21,13 @@ const TAB_SLOTS: Record<NavTab, number> = {
   family: 4,
 };
 
-export function BottomNav({ active, onNavigate, onRecord }: BottomNavProps) {
+export function BottomNav({
+  locale = "en-IN",
+  active,
+  onNavigate,
+  onRecord,
+}: BottomNavProps) {
+  const { nav } = getUiCatalog(locale);
   const activeSlot = TAB_SLOTS[active];
 
   return (
@@ -38,23 +47,24 @@ export function BottomNav({ active, onNavigate, onRecord }: BottomNavProps) {
         onClick={() => onNavigate("ghar")}
       >
         <Home size={20} strokeWidth={active === "ghar" ? 2.2 : 1.85} />
-        <span>Ghar</span>
+        <span>{locale === "en-IN" ? "Ghar" : nav.ghar}</span>
       </button>
 
       <button
         type="button"
         className={`apna-nav-item ${active === "yaadein" ? "active" : ""}`}
         aria-current={active === "yaadein" ? "page" : undefined}
+        data-tour="memory"
         onClick={() => onNavigate("yaadein")}
       >
         <BookHeart size={20} strokeWidth={active === "yaadein" ? 2.2 : 1.85} />
-        <span>Yaadein</span>
+        <span>{nav.yaadein}</span>
       </button>
 
       <button
         type="button"
         className="apna-nav-mic"
-        aria-label="Record a voice note"
+        aria-label={nav.recordAria}
         onClick={onRecord}
       >
         <Mic size={22} strokeWidth={2.1} />
@@ -67,7 +77,7 @@ export function BottomNav({ active, onNavigate, onRecord }: BottomNavProps) {
         onClick={() => onNavigate("calls")}
       >
         <Phone size={20} strokeWidth={active === "calls" ? 2.2 : 1.85} />
-        <span>Calls</span>
+        <span>{nav.calls}</span>
       </button>
 
       <button
@@ -77,7 +87,7 @@ export function BottomNav({ active, onNavigate, onRecord }: BottomNavProps) {
         onClick={() => onNavigate("family")}
       >
         <Users size={20} strokeWidth={active === "family" ? 2.2 : 1.85} />
-        <span>Family</span>
+        <span>{nav.family}</span>
       </button>
     </nav>
   );

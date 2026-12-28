@@ -1,0 +1,102 @@
+.entry,
+.plan,
+.buttons button,
+.buttons a {
+  cursor: pointer;
+  color: var(--primary-dark);
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  font: inherit;
+  font-weight: 700;
+  border-radius: 16px;
+  padding: 10px 14px;
+  min-height: 46px;
+}
+.entry {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  background: var(--sunlight-soft);
+  padding: 10px 12px;
+}
+.entry span {
+  flex: 1;
+}
+.entry small,
+.body small {
+  display: block;
+  font-weight: 500;
+  margin-top: 3px;
+  color: var(--ink-muted);
+  font-size: 14px;
+}
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  padding: 0 1px 22px;
+}
+.summary,
+.body article,
+.body details {
+  border-radius: 20px;
+  border: 1px solid var(--rule);
+  padding: 16px;
+}
+.summary {
+  background: var(--sunlight-soft);
+  font-size: 15px;
+}
+.body p {
+  margin: 12px 0;
+  white-space: pre-wrap;
+}
+.summary p {
+  margin-bottom: 0;
+}
+.person,
+.buttons {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.person > div {
+  flex: 1;
+}
+.buttons button,
+.buttons a {
+  flex: auto;
+  font-size: 14px;
+  text-align: center;
+  padding: 10px;
+}
+.buttons button:first-child {
+  background: var(--primary);
+  color: white;
+}
+.body summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+.body textarea,
+.body input {
+  width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+  background: var(--paper);
+  font-size: 16px;
+  margin: 8px 0;
+  box-sizing: border-box;
+}
+.body label {
+  display: block;
+  margin-top: 15px;
+}

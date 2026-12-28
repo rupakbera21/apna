@@ -1,6 +1,15 @@
 "use client";
 import React, { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import type { Perch } from "./PihuCompanion";
+import {
+  suggest,
+  learningHint,
+  knockDelay,
+  mayKnock,
+  markKnock,
+  perchText,
+  type Choice,
+} from "@/lib/pihu-companion";
 import {
   Phone,
   Mic,
@@ -12,6 +21,7 @@ import {
   BookHeart,
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
+import { guidance, tourSeen, Spotlight } from "./PihuHelp";
 import { PihuQuestion } from "./PihuQuestion";
 import { turnCopy } from "@/lib/pihu-turn";
 import { Pihu } from "@/components/Pihu";
@@ -25,6 +35,15 @@ type PiPWindow = Window & {
   };
 };
 type Props = {
+  playback?: "loading" | "playing";
+  startTour?: boolean;
+  startAsk?: boolean;
+  guestTurnMode?: boolean;
+  perch: Perch;
+  due: boolean;
+  detached: boolean;
+  blocked: boolean;
+  float: () => void;
   scope: string;
   scene: string;
   locale: SupportedLocale;
@@ -42,7 +61,8 @@ type Props = {
   onReply: () => void;
   onStory: () => void;
   onPlan: () => void;
-  pin: () => void;
+  pin: (travel?: boolean) => void;
+  canTravel: boolean;
   onSpeak: () => void;
   useBulbul: boolean;
   canPin: boolean;
@@ -71,20 +91,49 @@ export function usePihuWindow(scope: string, privateMode: boolean) {
     },
     [host, scope, privateMode],
   );
-  const pin = async () => {
+  const [canTravel, allowTravel] = useState(false);
+  useEffect(() => {
+    allowTravel(
+      !privateMode &&
+        window.matchMedia("(pointer:fine) and (min-width: 800px)").matches,
+    );
+  }, [privateMode]);
+  const pin = async (travel = false) => {
     const before = epoch.current;
-    const child = await (
-      window as PiPWindow
-    ).documentPictureInPicture?.requestWindow({ width: 320, height: 178 });
-    if (!child) return;
+    const child = travel
+      ? window.open("about:blank", "_blank", "popup,width=110,height=110")
+      : await (window as PiPWindow).documentPictureInPicture?.requestWindow({
+          width: 110,
+          height: 110,
+        });
+    if (!child) throw Error("Window unavailable");
+    if (travel) child.document.documentElement.dataset.roam = "true";
+    host?.close();
     if (before !== epoch.current) {
       child.close();
       return;
     }
     child.document.title = "Pihu · APNA";
     child.document.body.style.cssText = "margin:0;background:#fff9ef";
-    for (const el of document.querySelectorAll('link[rel="stylesheet"],style'))
-      child.document.head.append(el.cloneNode(true));
+    // Popup and PiP documents do not inherit loaded Next.js stylesheets.
+    // Keep SVG fragment references local and avoid refetching fonts in about:blank.
+    child.document.body.style.fontFamily = "system-ui, sans-serif";
+    for (const sheet of Array.from(document.styleSheets)) {
+      try {
+        const style = child.document.createElement("style");
+        style.textContent = Array.from(sheet.cssRules)
+          .filter((rule) => rule.type !== CSSRule.FONT_FACE_RULE)
+          .map((rule) => rule.cssText)
+          .join("\n");
+        child.document.head.append(style);
+      } catch {
+        if (!sheet.href) continue;
+        const link = child.document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = sheet.href;
+        child.document.head.append(link);
+      }
+    }
     child.addEventListener(
       "pagehide",
       () => setHost((old) => (old?.child === child ? null : old)),
@@ -103,47 +152,8 @@ export function usePihuWindow(scope: string, privateMode: boolean) {
     host: privateMode || scope !== pinned?.scope || host?.closed ? null : host,
     pin,
     canPin: enabled,
+    canTravel,
   };
-}
-
-export function PihuWidget({
-  host,
-  scene,
-  locale,
-  fresh,
-  onReturn,
-}: {
-  host: Window;
-  scene: string;
-  locale: SupportedLocale;
-  fresh: boolean;
-  onReturn: () => void;
-}) {
-  const ui = getUiCatalog(locale);
-  return createPortal(
-    <button
-      className="pi-widget"
-      type="button"
-      onClick={() => {
-        window.focus();
-        onReturn();
-        host.close();
-      }}
-    >
-      <Pihu
-        scene={scene}
-        mood={fresh ? "knock" : "idle"}
-        prop={fresh ? "radio" : "phone"}
-        size={96}
-      />
-      <span>
-        <strong>Pihu · APNA</strong>
-        <br />
-        {fresh ? ui.home.latestFromHome : ui.home.planCall} →
-      </span>
-    </button>,
-    host.document.body,
-  );
 }
 
 export function PihuGuide(p: Props) {
@@ -151,7 +161,8 @@ export function PihuGuide(p: Props) {
   const pending = useRef<AbortController | null>(null);
   const [thinking, setThinking] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [quiet, setQuiet] = useState(false);
+  const { quiet, pref, update, mute } = p.perch;
+  const [float, wake, sound, learn, forget, , , fly] = perchText(p.locale);
   const [open, setOpen] = useState(false),
     [hint, setHint] = useState(false),
     [caught, setCaught] = useState(false),
@@ -164,13 +175,21 @@ export function PihuGuide(p: Props) {
   const { scope, scene, locale, senior, sender, fresh, reminder } = p;
   const ui = getUiCatalog(locale),
     copy = pihuLines(locale, senior, sender);
-  const message = reminder
-    ? ui.home.planCall + " · " + reminder
-    : sender
-      ? fresh
-        ? copy.note
-        : copy.call
-      : ui.dadi.memories;
+  const choice = suggest(pref, fresh, p.due, !!sender);
+  const message =
+    choice === "plan" && reminder
+      ? ui.home.planCall + " · " + reminder
+      : choice === "busy"
+        ? copy.busy
+        : choice === "listen"
+          ? fresh
+            ? copy.note
+            : ui.dadi.listenFamily + " · " + sender
+          : choice === "call"
+            ? copy.call
+            : reminder
+              ? ui.home.planCall + " · " + reminder
+              : ui.dadi.memories;
   const stop = () => {
     pending.current?.abort();
     pending.current = null;
@@ -189,26 +208,47 @@ export function PihuGuide(p: Props) {
     }
   };
   useEffect(() => {
-    const day = pihuDay(new Date());
-    try {
-      const pref = localStorage.getItem(scope);
-      if (pref === "quiet:" + day) {
-        setQuiet(true);
-        return;
-      }
-      if (pref === "helped:" + day) {
-        setHappy(true);
-        return;
-      }
-      if (pref === "seen:" + day) return;
-      localStorage.setItem(scope, "seen:" + day);
-    } catch {
+    if (
+      !p.perch.ready ||
+      p.detached ||
+      p.blocked ||
+      open ||
+      quiet ||
+      (!fresh && !p.due && !(pref.learn && sender))
+    )
       return;
-    }
-    setHint(true);
-    const end = setTimeout(() => setHint(false), 12000);
-    return () => clearTimeout(end);
-  }, [scope]);
+    const timer = setInterval(
+      () => {
+        if (
+          document.hidden ||
+          !mayKnock(pref, Date.now()) ||
+          document.querySelector('[role="dialog"],dialog[open],input:focus,textarea:focus')
+        )
+          return;
+        update((x) => markKnock(x, Date.now()));
+        setHint(true);
+        clearInterval(timer);
+      },
+      knockDelay(pref, p.due),
+    );
+    return () => clearInterval(timer);
+  }, [
+    p.perch.ready,
+    p.detached,
+    p.blocked,
+    open,
+    quiet,
+    fresh,
+    p.due,
+    pref,
+    sender,
+    update,
+  ]);
+  useEffect(() => {
+    if (!hint) return;
+    const timer = setTimeout(() => setHint(false), 3000);
+    return () => clearTimeout(timer);
+  }, [hint]);
   useEffect(() => {
     const hide = () => {
       if (document.hidden) stop();
@@ -224,13 +264,13 @@ export function PihuGuide(p: Props) {
     const end = setTimeout(() => setHappy(false), 2000);
     return () => clearTimeout(end);
   }, [happy]);
-  const say = async (text: string, staticHint?: string) => {
+  const say = async (text: string, staticHint?: string, localOnly = false) => {
     stop();
     p.onSpeak();
     setFailed(false);
     // Only static UI copy goes to Bulbul. Personal names, drafts, reminders
     // and family notes never leave the page through this helper.
-    if (p.useBulbul) {
+    if (p.useBulbul && !localOnly) {
       const req = new AbortController();
       pending.current = req;
       setThinking(true);
@@ -242,7 +282,7 @@ export function PihuGuide(p: Props) {
           ui.dadi.listenFamily,
           ui.dadi.reply,
           ui.home.planCall,
-        ].join(". ");
+        ].map(line => /[.!?।]$/.test(line.trim()) ? line.trim() : line.trim() + (["bn-IN","hi-IN","mr-IN"].includes(locale) ? "।" : ".")).join(" ");
       try {
         const response = await fetch("/api/narrate", {
           method: "POST",
@@ -251,8 +291,8 @@ export function PihuGuide(p: Props) {
           body: JSON.stringify({
             text: phrase,
             languageCode: locale,
-            actorId: "family-radio",
-            deliveryTone: "everyday",
+            actorId: "pihu",
+            deliveryTone: senior ? "caring" : caught ? "positive" : "everyday",
             isMixedSource: false,
           }),
         });
@@ -325,7 +365,53 @@ export function PihuGuide(p: Props) {
     };
     window.speechSynthesis.speak(u);
   };
+  const [intro, invite] = useState(false);
+  const [step, setStep] = useState<number|null>(null);
+  const eligible = p.perch.ready && !p.blocked && !p.detached && !quiet && !open;
+  useEffect(() => {
+    if (!eligible) return;
+    try {
+      if (document.documentElement.hasAttribute("data-pihu-desktop")) {
+        const start = () => {
+          if (!document.documentElement.hasAttribute("data-pihu-open") ||
+              localStorage.getItem("apna.pihu.desktop-tour.v1") ||
+              (senior && !sender) || document.querySelector("dialog[open],[role=dialog]")) return;
+          localStorage.setItem("apna.pihu.desktop-tour.v1", "1");
+          invite(false);
+          setOpen(true);
+          setStep(0);
+        };
+        window.addEventListener("pihu-open",start);
+        start();
+        return () => window.removeEventListener("pihu-open",start);
+      }
+      if (!localStorage.getItem(tourSeen)) {
+        localStorage.setItem(tourSeen, "1");
+        invite(true);
+      }
+    } catch {}
+  }, [eligible, senior, sender]);
+  useEffect(()=>{
+    if(p.startTour){ invite(false); setOpen(true); setStep(0); }
+  },[p.startTour]);
+  useEffect(()=>{
+    if(p.startAsk){invite(false); setOpen(true); setAsking(true)}
+  },[p.startAsk]);
+  const words = guidance[locale];
+  const stops = [
+    ...(sender ? [
+      {label:ui.dadi.listenFamily+" · "+sender, key:"listen", line:words[4], run:p.onListen},
+      {label:copy.call, key:"call", line:words[5], run:p.onCall},
+      {label:ui.dadi.reply+" · "+sender, key:"reply", line:words[6], run:p.onReply},
+    ] : []),
+    {label:ui.dadi.memories, key:"memory", line:words[7], run:p.onStory},
+    {label:ui.nav.family, key:"family", line:words[8], run:p.onFamily},
+  ].filter(item=>!senior || !["memory","family"].includes(item.key));
+  const toggle = stops.length>0 && <button type="button" data-testid="pi-tour-toggle" className="pi-toggle" role="switch"
+    aria-checked={step!==null} onClick={()=>{stop();setStep(step===null?0:null)}}>{words[0]}<i/></button>;
   const close = () => {
+    setStep(null);
+    invite(false);
     stop();
     setCaught(false);
     setAsking(false);
@@ -333,18 +419,25 @@ export function PihuGuide(p: Props) {
     setHint(false);
     setFailed(false);
   };
+  useEffect(()=>{
+    window.addEventListener("pihu-suspend",close);
+    return ()=>window.removeEventListener("pihu-suspend",close);
+  });
   const remember = (what: string) => {
     try {
       localStorage.setItem(scope, what + ":" + pihuDay(new Date()));
     } catch {}
   };
-  const act = (fn: () => void) => {
+  const act = (fn: () => void, id?: string) => {
+    if (id === "call" || id === "busy" || id === "plan" || id === "listen")
+      p.perch.choose(id as Choice);
     if (!quiet) remember("helped");
     close();
     setHappy(true);
     fn();
   };
   const show = () => {
+    invite(false);
     setOpen(true);
     setHint(false);
   };
@@ -358,7 +451,7 @@ export function PihuGuide(p: Props) {
       type="button"
       key={id}
       data-testid={"pi-" + id}
-      onClick={() => act(fn)}
+      onClick={() => act(fn, id)}
     >
       {icon}
       <span>{label}</span>
@@ -370,7 +463,7 @@ export function PihuGuide(p: Props) {
       <button
         className="pi-perch"
         data-testid="pihu"
-        aria-label="Pihu"
+        aria-label={hint && !quiet ? "Pihu · " + message : "Pihu"}
         aria-haspopup="dialog"
         type="button"
         onPointerDown={(e) => {
@@ -396,6 +489,8 @@ export function PihuGuide(p: Props) {
         onPointerUp={() => {
           if (drag.current?.flight) {
             setCaught(true);
+            if (pref.sound && !quiet)
+              void say(copy.catchMe, copy.catchMe, true);
             show();
           }
           drag.current = null;
@@ -411,31 +506,42 @@ export function PihuGuide(p: Props) {
           <Pihu
             size={78}
             scene={scene}
-            prop={fresh && !reminder ? "radio" : "phone"}
+            prop={p.playback || (fresh && !reminder) ? "radio" : "phone"}
+            level={p.playback==="playing" ? 0.3 : 0}
             mood={
               offset.x || offset.y
                 ? "fly"
+                : p.playback === "playing" ? "listening"
+                : p.playback === "loading" ? "thinking"
                 : happy
-                  ? "happy"
-                  : hint
+                  ? "delighted"
+                  : !quiet && p.due ? "knock"
+                  : !quiet && fresh ? "curious"
+                  : hint && !quiet
                     ? "knock"
                     : "idle"
             }
           />
         </span>
       </button>
-      <button
-        type="button"
-        className="pi-bubble"
-        onClick={show}
-        aria-haspopup="dialog"
-        aria-label={"Pihu · " + ui.dadi.whatToAsk}
-      >
-        <strong>Pihu</strong>
-        <span>{quiet ? ui.dadi.whatToAsk : message}</span>
-        <ChevronRight size={16} />
+      <button className="pi-voice-entry" type="button" data-testid="ghar-saathi"
+        aria-haspopup="dialog" aria-labelledby="pi-voice-title" aria-describedby="pi-voice-example"
+        onClick={()=>{stop();p.onVoice()}}>
+        <span>
+          <strong id="pi-voice-title">{voiceEntry[locale][0]}</strong>
+          <small id="pi-voice-example">{voiceEntry[locale][1]}</small>
+        </span>
+        <span className="pi-mic"><Mic size={20} aria-hidden="true"/></span>
       </button>
-      <BottomSheet open={open} title="Pihu · APNA" onClose={close}>
+      {!intro && !quiet && !open && (hint || p.due) && <button type="button" className="pi-bubble" onClick={show}><strong>Pihu</strong><span>{hint||p.due?message:fresh&&sender?ui.dadi.listenFamily+" · "+sender:sender?ui.dadi.whatToAsk+" · "+sender:ui.dadi.memories}</span><ChevronRight size={17}/></button>}
+      {intro && eligible && stops.length>0 && <div className="pi-tip" data-testid="pi-welcome">
+        <button onClick={()=>{show();setStep(0)}}>{words[1]} →</button>
+        <button aria-label={ui.language.close} onClick={()=>invite(false)}>×</button>
+      </div>}
+      {open && step!==null && stops[step] && <Spotlight
+        scene={scene} locale={locale} step={step} count={stops.length} item={stops[step]}
+        change={setStep} close={close} run={()=>act(stops[step].run)} toggle={toggle}/>}
+      <BottomSheet open={open && (step===null || !stops[step])} title="Pihu · APNA" onClose={close}>
         {asking ? (
           <PihuQuestion
             memberNames={p.memberNames}
@@ -450,10 +556,10 @@ export function PihuGuide(p: Props) {
             narrate={(line) => void say(line, line)}
             back={() => setAsking(false)}
             actions={{
-              listen: () => act(p.onListen),
-              call: () => act(p.onCall),
+              listen: () => act(p.onListen, "listen"),
+              call: () => act(p.onCall, "call"),
               reply: () => act(p.onReply),
-              busy: () => act(() => p.onDraft(copy.draft)),
+              busy: () => act(() => p.onDraft(copy.draft), "busy"),
               memories: () => act(p.onStory),
               family: () => act(p.onFamily),
               plan: () => act(p.onPlan),
@@ -476,7 +582,7 @@ export function PihuGuide(p: Props) {
                 }
                 prop="phone"
               />
-              <div>
+              <div className="pc-comic">
                 <strong>
                   {caught ? copy.catchMe : copy.hello + ", " + p.viewer + "!"}
                 </strong>
@@ -501,6 +607,7 @@ export function PihuGuide(p: Props) {
                 <Volume2 size={21} />
               </button>
             </div>
+            {toggle}
             {failed && (
               <p role="status">
                 {locale === "hi-IN"
@@ -539,9 +646,33 @@ export function PihuGuide(p: Props) {
               {sender &&
                 action("busy", <Mic />, copy.busy, () => p.onDraft(copy.draft))}
               {action("memory", <BookHeart />, ui.dadi.memories, p.onStory)}
-              {action("voice", <Mic />, "Pihu · हिन्दी / English", p.onVoice)}
+              {!p.guestTurnMode && action("voice", <Mic />, "Pihu · हिन्दी / English", p.onVoice)}
             </div>
             <div className="pi-options">
+              <button
+                type="button"
+                data-testid="pi-float"
+                onClick={() => {
+                  close();
+                  p.float();
+                }}
+              >
+                <Pihu size={32} scene={scene} />
+                {float}
+              </button>
+              {p.canTravel && (
+                <button
+                  type="button"
+                  data-testid="pi-roam"
+                  onClick={() => {
+                    p.pin(true);
+                    close();
+                  }}
+                >
+                  <Pihu scene={scene} mood="fly" size={31} />
+                  {fly}
+                </button>
+              )}
               {p.canPin && (
                 <button
                   type="button"
@@ -559,14 +690,59 @@ export function PihuGuide(p: Props) {
                 type="button"
                 data-testid="pi-quiet"
                 onClick={() => {
-                  remember("quiet");
-                  setQuiet(true);
+                  mute();
+
                   close();
                 }}
               >
                 <Moon size={16} />
-                {copy.quiet}
+                {quiet ? wake : copy.quiet}
               </button>
+            </div>
+            <div className="pc-settings">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={pref.sound}
+                  onChange={() => update((x) => ({ ...x, sound: !x.sound }))}
+                />
+                {sound}
+              </label>
+              <label>
+                <input
+                  data-testid="perch-learn"
+                  aria-describedby="pi-learn-info"
+                  type="checkbox"
+                  checked={pref.learn}
+                  onChange={() =>
+                    update((x) => ({
+                      ...x,
+                      learn: !x.learn,
+                      scores: [0, 0, 0],
+                      periods: [],
+                      ignored: false,
+                    }))
+                  }
+                />
+                {learn}
+              </label>
+              <small id="pi-learn-info" style={{gridColumn:"1 / -1",lineHeight:1.5,whiteSpace:"normal"}}>{learningHint(locale)}</small>
+              {pref.learn && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    update((x) => ({
+                      ...x,
+                      learn: false,
+                      scores: [0, 0, 0],
+                      periods: [],
+                      ignored: false,
+                    }))
+                  }
+                >
+                  {forget}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -574,3 +750,17 @@ export function PihuGuide(p: Props) {
     </div>
   );
 }
+
+const voiceEntry: Record<SupportedLocale, [string,string]> = {
+  "en-IN":["Talk to Pihu", 'Say “Open my memories”'],
+  "hi-IN":["पीहू से बोलें", 'कहें “मेरी यादें खोलो”'],
+  "bn-IN":["পিহুর সঙ্গে কথা বলুন", 'বলুন “Open my memories”'],
+  "ta-IN":["பிஹுவுடன் பேசுங்கள்", '“Open my memories” என்று சொல்லுங்கள்'],
+  "te-IN":["పిహుతో మాట్లాడండి", '“Open my memories” అని చెప్పండి'],
+  "kn-IN":["ಪಿಹು ಜೊತೆ ಮಾತನಾಡಿ", '“Open my memories” ಎಂದು ಹೇಳಿ'],
+  "ml-IN":["പിഹുവിനോട് സംസാരിക്കൂ", '“Open my memories” എന്ന് പറയൂ'],
+  "mr-IN":["पिहूशी बोला", '“Open my memories” असे म्हणा'],
+  "gu-IN":["પીહુ સાથે વાત કરો", '“Open my memories” બોલો'],
+  "pa-IN":["ਪਿਹੂ ਨਾਲ ਗੱਲ ਕਰੋ", '“Open my memories” ਕਹੋ'],
+  "or-IN":["ପିହୁ ସହ କଥା ହୁଅନ୍ତୁ", '“Open my memories” କୁହନ୍ତୁ'],
+};

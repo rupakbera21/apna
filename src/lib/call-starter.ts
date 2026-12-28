@@ -38,11 +38,15 @@ const TENTATIVE_CONFIRMED_ARRIVAL_HI_RE =
  */
 export function isQuestionAddressingWrongMember(
   question: string,
-  sourceAuthorId: ActorId | undefined
+  sourceAuthorId: ActorId | undefined,
+  members = SHARMA_MEMBERS
 ): boolean {
   const match = question.trim().match(/^([\p{L}\p{M}]+)\s*[,:-]/u);
   if (!match) return false;
-  const addressedId = KNOWN_MEMBER_BY_ALIAS.get(match[1].toLowerCase());
+  const alias = match[1].toLowerCase();
+  const addressedId = Object.values(members).find(m =>
+    m.name.toLowerCase() === alias || m.hindiName.toLowerCase() === alias)?.id;
+  if (!addressedId && KNOWN_MEMBER_BY_ALIAS.has(alias)) return true;
   if (!addressedId) return false;
   if (!sourceAuthorId) return true;
   return addressedId !== sourceAuthorId;
@@ -131,6 +135,9 @@ export function resolveCallStarter(options: {
   edition: StoredEdition;
   viewerId: ActorId;
   targetLanguage: SupportedLocale;
+  members?: typeof SHARMA_MEMBERS;
+  allowedIds?: readonly ActorId[];
+  nativeLocale?: SupportedLocale;
 }): CallStarterResult {
   const { note, edition, viewerId, targetLanguage } = options;
   const heading = getCallStarterHeading(targetLanguage);
@@ -146,16 +153,17 @@ export function resolveCallStarter(options: {
     };
   }
 
+  const members = options.members ?? SHARMA_MEMBERS;
   const candidateContactId = otherPerson(note, viewerId);
   const safeContactId =
-    candidateContactId && candidateContactId !== viewerId
+    candidateContactId && candidateContactId !== viewerId && (!options.allowedIds || options.allowedIds.includes(candidateContactId))
       ? candidateContactId
       : null;
 
   const contactName = safeContactId
-    ? targetLanguage === "hi-IN"
-      ? SHARMA_MEMBERS[safeContactId].hindiName
-      : SHARMA_MEMBERS[safeContactId].name
+    ? targetLanguage === (options.nativeLocale ?? "hi-IN")
+      ? members[safeContactId].hindiName
+      : members[safeContactId].name
     : null;
 
   const matchesNote = edition.sourceIds[0] === note.id;
@@ -177,7 +185,7 @@ export function resolveCallStarter(options: {
   const safeQuestion =
     rawQuestion &&
     rawQuestion.length > 0 &&
-    !isQuestionAddressingWrongMember(rawQuestion, note.authorId) &&
+    !isQuestionAddressingWrongMember(rawQuestion, safeContactId, members) &&
     !hasImpliedConfirmedArrival(rawQuestion, edition.certainty)
       ? rawQuestion
       : null;

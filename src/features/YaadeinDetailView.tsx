@@ -40,7 +40,7 @@ interface YaadeinDetailViewProps {
   onPlayOriginal: (originalUrl: string, assetKey: string) => void;
   onStopAudio: () => void;
   onTogglePause: () => void;
-  onOpenCallPreview: (personName: string, question?: string) => void;
+  onOpenCallPreview: (personName: string, question?: string, chosenId?: string) => void;
   onTakeToCalls?: (personName: string, question: string, contactId?: string, line?: string) => void;
   /** Non-self demo contact options for personal call prompts when memory has no recipient. */
   contactOptions?: Array<{ id: string; name: string; hindiName: string }>;
@@ -48,6 +48,7 @@ interface YaadeinDetailViewProps {
   initialShowSecondaryPage?: boolean;
   /** Accessible label for the Back button matching the entry point. */
   backLabel?: string;
+  sampleTitle?:string;
   onRemoveMemory: (memoryId: string) => void;
 }
 
@@ -70,7 +71,7 @@ export function YaadeinDetailView({
   onTakeToCalls,
   contactOptions,
   initialShowSecondaryPage = false,
-  backLabel,
+  backLabel,sampleTitle,
   onRemoveMemory,
 }: YaadeinDetailViewProps) {
   const [viewLang, setViewLang] = useState<SupportedLocale>(locale);
@@ -156,6 +157,9 @@ export function YaadeinDetailView({
   const callQuestion = line
     ? customQuestion.trim() || (copy.prompt)
     : pickle && locale !== "en-IN" && !hindi ? ui.home.pickleQuestion : memory.groundedQuestion;
+  const passage = JSON.stringify([memory.id, position, source, memory.locale, viewLang]);
+  const [review, setReview] = useState<string | null>(null);
+  const [approved, setApproved] = useState<string | null>(null);
   const ensureTranslatedAndPlay = async () => {
     if (isThisNarrationActive && !isCompleted) {
       onTogglePause();
@@ -339,7 +343,7 @@ export function YaadeinDetailView({
           <span className="apna-source-dot" aria-hidden="true" />
           <span>{provenanceLabel}</span>
         </span>
-        <h2 className="apna-heading" style={{ fontSize: "26px" }}>{pickle && locale !== "en-IN" ? ui.home.pickleTitle : memory.title}</h2>
+        <h2 className="apna-heading" style={{ fontSize: "26px" }}>{memory.isSample && sampleTitle ? sampleTitle : pickle && locale !== "en-IN" ? ui.home.pickleTitle : memory.title}</h2>
         <div style={{ display: "flex", flexWrap: "wrap", gap: "12px", fontSize: "13px", color: "var(--ink-muted)" }}>
           <span>{memory.storytellerName}</span>
           {memory.confirmedDate && (
@@ -398,7 +402,10 @@ export function YaadeinDetailView({
           disabled={isGeneratingAudio || translating}
           data-saathi-control="memory-play"
           aria-pressed={isPlaying && isThisNarrationActive}
-          onClick={() => void ensureTranslatedAndPlay()}
+          onClick={() => {
+            if (approved === passage || (isThisNarrationActive && !isCompleted)) void ensureTranslatedAndPlay();
+            else setReview(passage);
+          }}
         >
           {isPlaying && isThisNarrationActive ? (
             <>
@@ -509,7 +516,7 @@ export function YaadeinDetailView({
               className="apna-btn-secondary"
               disabled={!effectiveTargetName}
               style={{ width: "auto", minHeight: "42px", padding: "0 14px", fontSize: "14px" }}
-              onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, callQuestion)}
+              onClick={() => effectiveTargetName && onOpenCallPreview(effectiveTargetName, callQuestion, effectiveTargetId)}
             >
               <Phone size={16} />
               {copy.preview}
@@ -545,6 +552,23 @@ export function YaadeinDetailView({
         </button>
       )}
 
+      <BottomSheet open={review === passage} onClose={() => setReview(null)}
+        title={hindi ? "सुनने से पहले जाँचें" : "Review before listening"}>
+        <strong>{line ? (hindi ? "सिर्फ़ यह पंक्ति" : "Only this line") : (hindi ? "पूरी याद" : "Entire memory")}
+          {" · "}{getLanguageMeta(memory.locale).nativeName} → {getLanguageMeta(viewLang).nativeName}</strong>
+        <p data-testid="ai-passage" lang={memory.locale}
+          style={{whiteSpace:"pre-wrap",maxHeight:"32dvh",overflow:"auto",overflowWrap:"anywhere"}}>{source}</p>
+        <p>{hindi
+          ? "इस पाठ को " + (needsTranslation ? "अनुवाद और " : "") + "AI आवाज़ के लिए Sarvam को भेजने की अनुमति दें?"
+          : "Allow Sarvam to process this text for " + (needsTranslation ? "translation and " : "") + "AI narration?"}</p>
+        <button className="apna-btn-primary" data-testid="approve-passage" onClick={()=>{
+          if (review !== passage) return;
+          setReview(null);
+          setApproved(passage);
+          void ensureTranslatedAndPlay();
+        }}>{hindi ? "अनुमति दें और सुनें" : "Allow and listen"}</button>
+        <button className="apna-btn-secondary" onClick={()=>setReview(null)}>{hindi?"रहने दें":"Cancel"}</button>
+      </BottomSheet>
       <BottomSheet
         open={removeOpen}
         title={hindi ? "क्या यह याद हटा दें?" : "Remove this memory?"}

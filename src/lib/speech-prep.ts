@@ -23,5 +23,8 @@ export function prepareSpeechText(raw: string): string {
     // times, or domains such as "example.com".
     .replace(/([।?!])(?=[\p{L}\p{N}])/gu, "$1 ")
     .replace(/([\p{Ll}\p{N}\u0904-\u0963])\.(?=[\p{Lu}\u0904-\u0963])/gu, "$1. ")
+    // Indic vowels may end with a combining sign. Preserve decimal points.
+    .replace(/([\u0980-\u0D7F])\.(?=[\u0980-\u0D7F])/gu, (match, end) =>
+      /\p{N}/u.test(end) ? match : end + ". ")
     .trim();
 }

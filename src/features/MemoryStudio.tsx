@@ -1,4 +1,5 @@
 "use client";
+import {toolLabels} from "@/lib/i18n/tools";
 import { useEffect, useRef, useState } from "react";
 import { Languages, ChevronRight } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -30,8 +31,17 @@ function Player({ src, video }: { src: string; video: boolean }) {
   return video ? <video playsInline {...props} /> : <audio {...props} />;
 }
 function Editor({ locale }: { locale: SupportedLocale }) {
+  const labels = toolLabels(locale);
   const hi = locale === "hi-IN";
-  const t = (en: string, hindi: string) => (hi ? hindi : en);
+  const t = (en: string, hindi: string) => {
+    if (locale === "bn-IN") {
+      if (en.startsWith("Everyone featured")) return "ক্লিপে থাকা সবাই এটি Sarvam-এ আপলোড ও অনুবাদ করতে সম্মতি দিয়েছেন।";
+      if (en.startsWith("Every speaker")) return "প্রত্যেক বক্তা এই ডাবের জন্য নিজের কণ্ঠ এআই দিয়ে ক্লোন করতে স্পষ্ট সম্মতি দিয়েছেন।";
+      if (en.startsWith("Preserve voices")) return "মূল কণ্ঠ রাখুন · এআই ক্লোনিং";
+      if (en.startsWith("Choose a different")) return "অন্য ভাষা বাছুন।";
+    }
+    return hi ? hindi : en;
+  };
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [file, setFile] = useState<File>();
   const [original, setOriginal] = useState("");
@@ -179,10 +189,7 @@ function Editor({ locale }: { locale: SupportedLocale }) {
       </p>
       {phase === "edit" && (
         <label>
-          {t(
-            "1 · Choose a short clip on this device",
-            "१ · इस डिवाइस से छोटी क्लिप चुनें",
-          )}
+          1 · {labels.clip}
           <input
             type="file"
             accept={clipTypes.join(",")}
@@ -212,7 +219,7 @@ function Editor({ locale }: { locale: SupportedLocale }) {
         <>
           <div className={styles.pair}>
             <label>
-              {t("From", "मूल भाषा")}
+              {labels.from}
               <select
                 value={source}
                 onChange={(e) => {
@@ -225,7 +232,7 @@ function Editor({ locale }: { locale: SupportedLocale }) {
               </select>
             </label>
             <label>
-              {t("To", "नई भाषा")}
+              {labels.to}
               <select
                 value={target}
                 onChange={(e) => {
@@ -244,7 +251,7 @@ function Editor({ locale }: { locale: SupportedLocale }) {
             </p>
           )}
           <label>
-            {t("2 · Voice", "२ · आवाज़")}
+            2 · {labels.voice}
             <select
               value={clone ? "original" : "preset"}
               onChange={(e) => {
@@ -293,10 +300,7 @@ function Editor({ locale }: { locale: SupportedLocale }) {
               disabled={!allowed}
               onClick={submit}
             >
-              {t(
-                "Upload & dub · Uses credits",
-                "अपलोड और डब करें · क्रेडिट लगेंगे",
-              )}
+              {labels.submit}
             </button>
           ) : (
             enabled === false && (
@@ -315,13 +319,10 @@ function Editor({ locale }: { locale: SupportedLocale }) {
                       target="_blank"
                       rel="noreferrer"
                     >
-                      {t("Open Content Studio ↗", "Content Studio खोलें ↗")}
+                      {labels.launch("Content Studio")}
                     </a>
                     <label>
-                      {t(
-                        "3 · Bring back the exported clip",
-                        "३ · डब की हुई क्लिप चुनें",
-                      )}
+                      3 · {labels.attach}
                       <input
                         type="file"
                         accept={clipTypes.join(",")}
@@ -385,7 +386,7 @@ function Editor({ locale }: { locale: SupportedLocale }) {
 export function MemoryStudio({ locale }: { locale: SupportedLocale }) {
   const [open, setOpen] = useState(false);
   const title =
-    locale === "hi-IN" ? "क्लिप दूसरी भाषा में सुनें" : "Dub a family clip";
+    toolLabels(locale).dub;
   return (
     <>
       <button className={styles.entry} onClick={() => setOpen(true)}>

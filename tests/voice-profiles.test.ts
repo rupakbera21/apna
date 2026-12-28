@@ -1,3 +1,4 @@
+import {toSarvamTtsLocale} from "@/lib/languages";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALL_LOCALES, NarrateRequestSchema } from "@/lib/contracts";
 import { prepareSpeechText } from "@/lib/speech-prep";
@@ -50,16 +51,16 @@ describe("Centralized Voice Profiles", () => {
       deliveryTone: "caring",
     });
     expect(hi.actorId).toBe("dadi");
-    expect(hi.speakerId).toBe("kavya_hi_conversational");
+    expect(hi.speakerId).toBe("suman_hi_companion");
     expect(hi.deliveryStyle).toBe("gentle");
-    expect(hi.pace).toBe(0.93); // 0.96 - 0.03 caring
+    expect(hi.pace).toBe(0.88); // 0.91 - 0.03 caring
 
     const en = resolveVoiceProfile({
       actorId: "dadi",
       languageCode: "en-IN",
     });
     expect(en.speakerId).toBe("aparna_en_companion");
-    expect(en.pace).toBe(0.95);
+    expect(en.pace).toBe(0.92);
   });
 
   it("resolves Papa author to measured reassuring voice", () => {
@@ -227,7 +228,7 @@ describe("NarrateRequestSchema & Server Resolution", () => {
   it.each([
     ["rohan", "dev_en_conversational", 0.92],
     ["papa", "shubh_en_narration_gentle", 0.88],
-    ["dadi", "aparna_en_companion", 0.92],
+    ["dadi", "aparna_en_companion", 0.89],
     ["anjali", "roopa_en_conversational", 0.94],
   ] as const)("sends %s's English voice with tentative pacing", async (actorId, speaker, pace) => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
@@ -236,7 +237,7 @@ describe("NarrateRequestSchema & Server Resolution", () => {
     const result = await narrateWithBulbul({
       actorId, text: "It might rain.", languageCode: "en-IN", deliveryTone: "tentative",
     });
-    expect(result.profileVersion).toBe("v4");
+    expect(result.profileVersion).toBe("v5");
     expect(JSON.parse(String(spy.mock.calls[0][1]?.body))).toMatchObject({ speaker, pace });
   });
 
@@ -300,8 +301,8 @@ it("sends the resolved voice and excludes family metadata from Sarvam requests",
   const spy=vi.spyOn(globalThis,"fetch").mockImplementation(async()=>Response.json({audios:[makeValidWavBase64()]}));
   try {
     for (const [voiceFamily,actorId,character] of cast) {
-      const languageCode=voiceFamily==="iyer"?"ta-IN":voiceFamily==="chatterjee"?"bn-IN":"hi-IN";
-      const input=NarrateRequestSchema.parse({voiceFamily,actorId,languageCode,text:"Test",speaker:"untrusted"});
+      for (const languageCode of ALL_LOCALES) {
+      const input=NarrateRequestSchema.parse({voiceFamily,actorId,languageCode,text:languageCode==="bn-IN"?"মিলি বলছে, মা কেমন আছেন তুমি?":"Test",speaker:"untrusted"});
       const result=await narrateWithBulbul(input);
       expect(result.profileId).toBe(character);
       const sent=JSON.parse(String(spy.mock.calls.at(-1)?.[1]?.body));
@@ -309,6 +310,10 @@ it("sends the resolved voice and excludes family metadata from Sarvam requests",
       expect(sent.speaker).not.toBe("untrusted");
       expect(sent).not.toHaveProperty("voiceFamily");
       expect(sent).not.toHaveProperty("actorId");
+      expect(sent.language_code).toBe(toSarvamTtsLocale(languageCode));
+      expect(sent.pace).toBe(result.pace);
+      if(languageCode==="bn-IN")expect(sent.text).toBe("মিলি বলছে, মা কেমন আছো তুমি?");
+      }
     }
   } finally { spy.mockRestore();vi.unstubAllEnvs(); }
 });

@@ -282,7 +282,7 @@ export function PihuGuide(p: Props) {
           ui.dadi.listenFamily,
           ui.dadi.reply,
           ui.home.planCall,
-        ].join(". ");
+        ].map(line => /[.!?।]$/.test(line.trim()) ? line.trim() : line.trim() + (["bn-IN","hi-IN","mr-IN"].includes(locale) ? "।" : ".")).join(" ");
       try {
         const response = await fetch("/api/narrate", {
           method: "POST",
@@ -292,7 +292,7 @@ export function PihuGuide(p: Props) {
             text: phrase,
             languageCode: locale,
             actorId: "family-radio",
-            deliveryTone: "everyday",
+            deliveryTone: senior ? "caring" : caught ? "positive" : "everyday",
             isMixedSource: false,
           }),
         });

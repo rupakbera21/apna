@@ -1,4 +1,6 @@
 "use client";
+import {getUiCatalog} from "@/lib/i18n/messages";
+import {toolLabels} from "@/lib/i18n/tools";
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
@@ -57,6 +59,7 @@ export function WeeklyBrief({
   const pending = items.filter((i) => i.pending);
   const due = plans.find((r) => Date.parse(r.dueAtIso) <= now);
   const title = titles[locale];
+  const tools = toolLabels(locale);
   const tr = (en: string, hi: string, bn: string, ta: string) =>
     locale === "hi-IN"
       ? hi
@@ -216,25 +219,15 @@ export function WeeklyBrief({
                   <p lang={note.locale}>{note.transcript}</p>
                   <div className={styles.buttons}>
                     <button onClick={() => act(() => onCall(id))}>
-                      {tr(
-                        "Call preview",
-                        "कॉल देखें",
-                        "কল প্রিভিউ",
-                        "அழைப்பு முன்னோட்டம்",
-                      )}
+                      {tools.preview}
                     </button>
                     <button onClick={() => act(() => onReply(note))}>
-                      {tr("Reply", "जवाब दें", "উত্তর দিন", "பதில்")}
+                      {getUiCatalog(locale).dadi.reply}
                     </button>
                     <button onClick={() => act(() => onPlan(id, plan?.id))}>
                       {plan
                         ? planLabel
-                        : tr(
-                            "Remind me",
-                            "याद दिलाएँ",
-                            "মনে করিয়ে দিন",
-                            "நினைவூட்டு",
-                          )}
+                        : tools.remind}
                     </button>
                   </div>
                 </article>
@@ -268,20 +261,20 @@ export function WeeklyBrief({
                     onClick={async () => {
                       try {
                         await navigator.clipboard.writeText(draft.text);
-                        setCopied("Copied");
+                        setCopied(tools.copied);
                       } catch {
                         setCopied("Select the text above to copy manually.");
                       }
                     }}
                   >
-                    Copy task
+                    {tools.copy}
                   </button>
                   <a
                     href="https://indus.sarvam.ai/cowork"
                     rel="noreferrer"
                     target="_blank"
                   >
-                    Open Cowork ↗
+                    {tools.launch("Cowork")}
                   </a>
                 </div>
                 <small role="status">{copied}</small>
@@ -309,7 +302,7 @@ export function WeeklyBrief({
                           ?.scrollIntoView({ block: "center" })
                       }
                     >
-                      Review N{refIndex + 1} ·{" "}
+                      {tools.review} N{refIndex + 1} ·{" "}
                       {name(pending[refIndex].note.authorId)}
                     </button>
                   ))}

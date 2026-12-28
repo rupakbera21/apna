@@ -1,4 +1,5 @@
 "use client";
+import { playbackLabels } from "@/lib/i18n/playback";
 
 import {labels} from "@/components/Interface";
 import { getUiCatalog } from "@/lib/i18n/messages";
@@ -85,6 +86,8 @@ export function RadioView({
 
   const copy = reading[edition.languageCode];
   const ui = getUiCatalog(edition.languageCode);
+  const player = playbackLabels(edition.languageCode);
+  const regional = edition.languageCode !== "en-IN" && edition.languageCode !== "hi-IN";
   const isHindi = edition.languageCode === "hi-IN";
   const isTranslation = edition.modelId === "mayura:v1";
   const nextLang = (pendingLanguage ?? edition.languageCode) === "hi-IN" ? "en-IN" : "hi-IN";
@@ -92,7 +95,9 @@ export function RadioView({
   const speakerDisplayName =
     speakerNameOverride ?? (isHindi ? speakerMember.hindiName : edition.speaker);
 
-  const sourcePillLabel =
+  const sourcePillLabel = regional
+    ? (activeSource === "original" ? ui.common.originalRecording : hasActiveAudio ? ui.common.aiNarration : sample ? copy.sample : ui.home.familyRadio)
+    :
     activeSource === "original"
       ? isHindi
         ? `${speakerDisplayName} की असली रिकॉर्डिंग`
@@ -185,7 +190,7 @@ export function RadioView({
           type="button"
           className="apna-text-link"
           aria-label={
-            onOpenLanguageSheet
+            regional ? ui.language.chooseLanguage + " · " + getLanguageMeta(edition.languageCode).nativeName : onOpenLanguageSheet
               ? `Change radio language (current: ${getLanguageMeta(edition.languageCode).nativeName})`
               : `Switch radio language to ${nextLangLabel}`
           }
@@ -273,7 +278,7 @@ export function RadioView({
               step={0.1}
               value={hasValidDuration ? Math.min(currentTime, duration) : 0}
               disabled={!hasActiveAudio || !hasValidDuration}
-              aria-label="Seek playback position"
+              aria-label={player.seek}
               className="apna-scrubber"
               onChange={(e) => onSeek(Number(e.target.value))}
               style={{
@@ -300,7 +305,7 @@ export function RadioView({
         <button
           type="button"
           className="apna-replay-circle"
-          aria-label={isHindi ? "शुरू से दोबारा सुनें" : "Replay from start"}
+          aria-label={player.replay}
           disabled={!hasActiveAudio}
           onClick={onReplay}
         >
@@ -316,7 +321,7 @@ export function RadioView({
         >
           <ProcessingWave
             label={
-              pendingLanguage === "hi-IN" || (isGeneratingAudio && isHindi)
+              regional ? ui.common.loading : pendingLanguage === "hi-IN" || (isGeneratingAudio && isHindi)
                 ? "घर की खबरें तैयार हो रही हैं…"
                 : "Getting your family update ready…"
             }
@@ -337,7 +342,7 @@ export function RadioView({
 
       {retryLanguage && (
         <div className="apna-callout" role="status">
-          {retryLanguage === "hi-IN"
+          {regional ? player.reviewed : retryLanguage === "hi-IN"
             ? "अभी मूल संदेश दिख रहा है। "
             : "Showing the reviewed note. "}
           <button
@@ -345,7 +350,7 @@ export function RadioView({
             className="apna-text-link"
             onClick={() => onSwitchLanguage(retryLanguage)}
           >
-            {retryLanguage === "hi-IN"
+            {regional ? ui.common.tryAgain : retryLanguage === "hi-IN"
               ? "खबरों के लिए फिर कोशिश करें"
               : "Retry radio"}
           </button>
@@ -354,14 +359,14 @@ export function RadioView({
 
       {narrationError && (
         <div className="apna-callout" role="alert" style={{ display: "grid", gap: "8px" }}>
-          <span>{narrationError}</span>
+          <span>{regional ? player.unavailable : narrationError}</span>
           <div style={{ display: "flex", flexWrap: "wrap", gap: "12px" }}>
             <button
               type="button"
               className="apna-text-link"
               onClick={onTogglePlay}
             >
-              {isHindi ? "फिर कोशिश करें" : "Try again"}
+              {ui.common.tryAgain}
             </button>
             {hasOriginalAudio && activeSource !== "original" && (
               <button
@@ -369,7 +374,7 @@ export function RadioView({
                 className="apna-text-link"
                 onClick={onToggleSource}
               >
-                {isHindi ? "असली रिकॉर्डिंग सुनें" : "Listen to original recording"}
+                {regional ? ui.common.originalRecording : isHindi ? "असली रिकॉर्डिंग सुनें" : "Listen to original recording"}
               </button>
             )}
           </div>
@@ -383,7 +388,7 @@ export function RadioView({
           onClick={onToggleSource}
         >
           <Ear size={18} />
-          {activeSource === "original"
+          {regional ? (activeSource === "original" ? ui.common.aiNarration : ui.common.originalRecording) : activeSource === "original"
             ? isHindi
               ? "AI रेडियो आवाज़ पर वापस जाएँ"
               : "Back to Family Radio narration"

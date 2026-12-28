@@ -55,7 +55,6 @@ for(const [family,viewer,name,open] of [
  await p.locator(".family-album button").filter({hasText:family==="chatterjee" ? "মা" : family==="iyer" ? "பாட்டி" : viewer}).first().click();
  await id("elder-letter").waitFor();
  await p.locator('[data-tour="listen"]').click();
- await p.locator("button.apna-play-circle").click();
  const paused=value=>p.waitForFunction(v=>document.querySelector("audio")?.paused===v,value);
  await paused(false);
  assert.equal(sent[0].voiceFamily,family);
@@ -106,7 +105,6 @@ for(const [family,viewer,portrait,actor] of [
  const area=id(["ma","paati","dadi"].includes(viewer)?"elder-letter":"ghar-letter");
  await area.locator('[data-portrait="'+portrait+'"]').first().waitFor();
  await p.locator('[data-tour="listen"]').click();
- await p.locator("button.apna-play-circle").click();
  await p.waitForFunction(()=>document.querySelector('audio')?.paused===false);
  assert.equal(sent[0].voiceFamily,family);
  assert.equal(sent[0].actorId,actor);

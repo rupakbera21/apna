@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "./contracts";
 
-export const VOICE_PROFILE_VERSION = "v4";
+export const VOICE_PROFILE_VERSION = "v5";
 
 export const DeliveryToneSchema = z.enum([
   "everyday",
@@ -83,7 +83,23 @@ export const DELIVERY_PACE_ADJUSTMENTS: Record<DeliveryTone, number> = {
 
 // English family members have distinct conversational, companion and
 // gentle narration profiles. Keep the prior voices available as fallbacks.
+// Catalogued Bulbul Flash personas. Prefer a regional match where available,
+// retaining distinct family identities when the regional cast is limited.
+const regional: Partial<Record<SupportedLocale, Partial<Record<Character,string>>>> = {
+  "bn-IN": {rohan:"arnab_bn_conversation"},
+  "ta-IN": {papa:"vijay_ta_narration",rohan:"senthil_ta_documentary"},
+  "te-IN": {rohan:"charan_te_companion",ma:"kavitha_te_conversation",paati:"lavanya_te_narration"},
+  "kn-IN": {rohan:"chetan_kn_conversation",mili:"chaitra_kn_conversation",paati:"hamsa_kn_narration"},
+  "ml-IN": {rohan:"midhun_ml_companion",mili:"anagha_ml_companion",ma:"nimisha_ml_companion"},
+  "mr-IN": {rohan:"nilesh_mr_conversation",mili:"ishita_mr_conversational",ma:"neha_mr_narration",paati:"ritu_mr_narration"},
+  "gu-IN": {rohan:"bhavik_gu_conversation",mili:"pooja_gu_conversational"},
+  "pa-IN": {rohan:"anand_pa_conversation"},
+  "or-IN": {rohan:"niranjan_or_companion",mili:"barsha_or_stories",ma:"rashmita_or_companion",papa:"debasish_or_narration"},
+};
+
 export const VERIFIED_BULBUL_SPEAKERS = new Set([
+  ...Object.values(regional).flatMap(row => Object.values(row)),
+  "shilpa_hi_narration",
   "roopa_bn_conversational",
   "sanchita_en_companion",
   "shalini_hi_companion",
@@ -121,7 +137,7 @@ export const VOICE_PROFILES: Record<
   Partial<Record<SupportedLocale, VoiceProfile>>
 > = {
   mili: {
-    "bn-IN": persona("mili","bn-IN","roopa_bn_conversational",1.02,"friendly","shreya_hi_conversational"),
+    "bn-IN": persona("mili","bn-IN","roopa_bn_conversational",1.03,"friendly","shreya_hi_conversational"),
     "hi-IN": persona("mili","hi-IN","shreya_hi_conversational",1.01,"friendly","roopa_bn_conversational"),
     "en-IN": persona("mili","en-IN","amelia_en_conversational",1.01,"friendly","roopa_bn_conversational"),
   },
@@ -132,12 +148,12 @@ export const VOICE_PROFILES: Record<
   kavin: {
     "ta-IN": persona("kavin","ta-IN","gokul_ta_narration",1.04,"friendly","aayan_hi_conversational"),
     "hi-IN": persona("kavin","hi-IN","aayan_hi_conversational",1.03,"friendly","gokul_ta_narration"),
-    "en-IN": persona("kavin","en-IN","deven_en_conversation",1.02,"friendly","gokul_ta_narration"),
+    "en-IN": persona("kavin","en-IN","deven_en_conversation",1.03,"friendly","gokul_ta_narration"),
   },
   paati: {
-    "ta-IN": persona("paati","ta-IN","meenakshi_ta_narration",0.93,"gentle","suman_hi_companion"),
-    "hi-IN": persona("paati","hi-IN","suman_hi_companion",0.93,"gentle","meenakshi_ta_narration"),
-    "en-IN": persona("paati","en-IN","sanchita_en_companion",0.93,"gentle","meenakshi_ta_narration"),
+    "ta-IN": persona("paati","ta-IN","meenakshi_ta_narration",0.91,"gentle","suman_hi_companion"),
+    "hi-IN": persona("paati","hi-IN","shilpa_hi_narration",0.91,"gentle","meenakshi_ta_narration"),
+    "en-IN": persona("paati","en-IN","sanchita_en_companion",0.91,"gentle","meenakshi_ta_narration"),
   },
   rohan: {
     "hi-IN": {
@@ -183,9 +199,9 @@ export const VOICE_PROFILES: Record<
     "hi-IN": {
       actorId: "dadi",
       languageCode: "hi-IN",
-      speakerId: "kavya_hi_conversational",
+      speakerId: "suman_hi_companion",
       fallbackSpeakerId: "aparna_en_companion",
-      basePace: 0.96,
+      basePace: 0.91,
       deliveryStyle: "gentle",
       profileVersion: VOICE_PROFILE_VERSION,
     },
@@ -194,7 +210,7 @@ export const VOICE_PROFILES: Record<
       languageCode: "en-IN",
       speakerId: "aparna_en_companion",
       fallbackSpeakerId: "simran_en_customer",
-      basePace: 0.95,
+      basePace: 0.92,
       deliveryStyle: "gentle",
       profileVersion: VOICE_PROFILE_VERSION,
     },
@@ -279,7 +295,10 @@ export function resolveVoiceProfile(options: {
   const character = characterFor(resolvedActor, options.voiceFamily);
   if (character === "family-radio" && resolvedActor !== character) usedFallbackProfile = true;
   const actorTable = VOICE_PROFILES[character];
-  const exactProfile = actorTable[options.languageCode];
+  const localSpeaker = regional[options.languageCode]?.[character];
+  const exactProfile = actorTable[options.languageCode] ?? (localSpeaker
+    ? {...actorTable["hi-IN"]!, speakerId:localSpeaker, languageCode:options.languageCode}
+    : undefined);
   // Keep the character on cross-language requests and flag unauditioned pairings.
   const baseProfile =
     exactProfile ??

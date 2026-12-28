@@ -1,3 +1,4 @@
+import { banglaNarration } from "@/lib/bengali-speech";
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "@/lib/contracts";
 import { toSarvamTtsLocale } from "@/lib/languages";
@@ -27,7 +28,7 @@ export interface NarrateInput {
 }
 
 export async function narrateWithBulbul(input: NarrateInput) {
-  const preparedText = prepareSpeechText(input.text);
+  const preparedText = prepareSpeechText(input.languageCode === "bn-IN" ? banglaNarration(input.text) : input.text);
   if (!preparedText) {
     throw new SarvamApiError({
       message: "Nothing to narrate after preparing speech text.",

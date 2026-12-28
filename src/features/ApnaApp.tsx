@@ -1,4 +1,5 @@
 "use client";
+import { playbackLabels } from "@/lib/i18n/playback";
 import {householdName,placeLabel} from "@/lib/i18n/household";
 import {stories} from "@/lib/i18n/stories";
 import {Pihu} from "@/components/Pihu";
@@ -291,7 +292,7 @@ export function ApnaApp({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [clipExpanded, setClipExpanded] = useState(false);
   const [clip, setClip] = useState<{
-    key: string; text: string; language: SupportedLocale; actor?: VoiceActorId; original?: boolean;
+    key: string; text: string; language: SupportedLocale; actor?: VoiceActorId; original?: boolean; seconds?: number;
   } | null>(null);
   const [activeAudioKey, setActiveAudioKey] = useState<string | null>(null);
 
@@ -769,6 +770,15 @@ export function ApnaApp({
     overrideAudioUrl ??
     (activeAudioSource === "original" ? latestOriginalUrl : narrationAudioUrl);
 
+  // Chromium can report Infinity for live WebM until the first complete play.
+  // Use only metadata owned by the loaded recording. Never borrow Radio duration for TTS.
+  const originalSeconds = activeAudioSource !== "original" ? 0 : overrideAudioUrl
+    ? (clip?.original && clip.key === activeAudioKey ? clip.seconds : 0)
+    : isPrivateModeNow
+      ? (selectedPrivateNote?.id === resolvedClipNoteId ? selectedPrivateNote?.duration_sec : 0)
+      : notes.find(n => n.id === resolvedClipNoteId)?.durationSec;
+  const playbackDuration = duration || (activeAudioUrl && originalSeconds && originalSeconds > 0 ? originalSeconds : 0);
+
   const restartLongAudio = useCallback(() => {
     const q = narrationQueueRef.current;
     if (!q || q.assetKey !== activeAudioKey || q.chunks.length < 2) return false;
@@ -776,23 +786,20 @@ export function ApnaApp({
     return true;
   }, [activeAudioKey, requestNarration]);
 
+  const narrateEdition = useCallback((item: StoredEdition) => {
+    const mixed = item.sourceIds.length > 1;
+    void requestNarration({
+      text: item.spokenScript, languageCode: item.languageCode,
+      actorId: mixed ? "family-radio" : (item.speakerId ?? "family-radio"),
+      deliveryTone: item.deliveryTone ?? (item.certainty === "tentative" ? "tentative" : "everyday"),
+      isMixedSource: mixed, sourceKey: item.sourceRevisions.join(","),
+    });
+  }, [requestNarration]);
+
   const toggleSharedPlay = useCallback(() => {
     if (pendingLanguage || isGeneratingAudio) return;
     if (!activeAudioUrl) {
-      if (activeAudioSource === "narration") {
-        const isMixedSource = edition.sourceIds.length > 1;
-        const resolvedTone: DeliveryTone =
-          edition.deliveryTone ??
-          (edition.certainty === "tentative" ? "tentative" : "everyday");
-        void requestNarration({
-          text: edition.spokenScript,
-          languageCode: edition.languageCode,
-          actorId: isMixedSource ? "family-radio" : (edition.speakerId ?? "family-radio"),
-          deliveryTone: resolvedTone,
-          isMixedSource,
-          sourceKey: edition.sourceRevisions.join(","),
-        });
-      }
+      if (activeAudioSource === "narration") narrateEdition(edition);
       return;
     }
     const el = sharedAudioRef.current;
@@ -812,16 +819,16 @@ export function ApnaApp({
         })
         .catch(() => setIsPlaying(false));
     }
-  }, [pendingLanguage, isGeneratingAudio, activeAudioSource, activeAudioUrl, edition, isPlaying, requestNarration, restartLongAudio]);
+  }, [pendingLanguage, isGeneratingAudio, activeAudioSource, activeAudioUrl, edition, isPlaying, narrateEdition, restartLongAudio]);
 
   const handleSeek = useCallback((time: number) => {
     const el = sharedAudioRef.current;
-    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
-    const clamped = Math.max(0, Math.min(time, el.duration));
+    if (!el || !playbackDuration || !Number.isFinite(time)) return;
+    const clamped = Math.max(0, Math.min(time, playbackDuration));
     el.currentTime = clamped;
     setCurrentTime(clamped);
     setIsCompleted(false);
-  }, []);
+  }, [playbackDuration]);
 
   const handleReplay = useCallback(() => {
     const el = sharedAudioRef.current;
@@ -1134,8 +1141,13 @@ export function ApnaApp({
     [privateFamily.members]
   );
 
-  const showEdition = async (source: FamilyNote, target: SupportedLocale) => {
+  const showEdition = async (source: FamilyNote, target: SupportedLocale, listen = false) => {
     clearPlayer();
+    const owner = narrationReqSeqRef.current;
+    const ready = (item: StoredEdition) => {
+      setEdition(item);
+      if (listen && owner === narrationReqSeqRef.current) narrateEdition(item);
+    };
     const scopeEpoch = sessionScopeEpochRef.current;
     // Use explicit active mode — NEVER treat Chatterjee or Iyer demo notes as private!
     const isPrivateSource = isPrivateMode;
@@ -1173,14 +1185,14 @@ export function ApnaApp({
     const { key, request } = selected;
     const prepared = !isPrivateSource && greetingEdition(activeDemoFamily,source,target);
     if (prepared) {
-      setEdition(prepared);
+      ready(prepared);
       setPendingLanguage(null);
       setRetryLanguage(null);
       return;
     }
     const localEd = !isPrivateSource && openingMessage(activeDemoFamily, source, target);
     if (localEd) {
-      setEdition(localEd);
+      ready(localEd);
       setPendingLanguage(null);
       setRetryLanguage(null);
       setAnnouncement(
@@ -1188,11 +1200,19 @@ export function ApnaApp({
       );
       return;
     }
+    // Secondary demo senders also have approved native text. A same-language
+    // Listen should not need a network round-trip through the editor.
+    if (!isPrivateSource && source.isSample && !source.edited && source.locale === target) {
+      ready(reviewedEdition(source));
+      setPendingLanguage(null);
+      setRetryLanguage(null);
+      return;
+    }
     const controller = new AbortController();
     editionController.current = controller;
     const cached = editionCacheRef.current.get(key);
     if (cached) {
-      setEdition(cached);
+      ready(cached);
       return;
     }
     setPendingLanguage(target);
@@ -1217,7 +1237,7 @@ export function ApnaApp({
         ? source.authorName
         : (target === "hi-IN" ? activeDemoMembers[source.authorId].hindiName : source.authorName);
       editionCacheRef.current.set(key, next);
-      setEdition(next);
+      ready(next);
       setAnnouncement(target === "hi-IN" ? "खबरें तैयार हैं।" : "Family radio ready.");
     } catch {
       if (controller.signal.aborted || scopeEpoch !== sessionScopeEpochRef.current) return;
@@ -1614,12 +1634,15 @@ export function ApnaApp({
     [privateFamily, activeDisplayLocale]
   );
 
-  const openNote = (note: FamilyNote) => {
+  const openNote = (note: FamilyNote, listen = false) => {
     setOpened(prev=>new Set(prev).add(readKey(note)));
     navigateTo("radio", "forward");
     if (!clip && activeAudioUrl && latestNote?.id === note.id && edition.sourceIds.length === 1 &&
-        edition.sourceIds[0] === note.id && edition.languageCode === activeListeningLocale) return;
-    void showEdition(note, activeListeningLocale);
+        edition.sourceIds[0] === note.id && edition.languageCode === activeListeningLocale) {
+      if (listen && !isPlaying) toggleSharedPlay();
+      return;
+    }
+    void showEdition(note, activeListeningLocale, listen);
   };
 
   const openPrivateNote = (privNote: PrivateNoteRow) => {
@@ -1648,6 +1671,14 @@ export function ApnaApp({
     if (privNote.audio_object_path) {
       loadPrivateSignedAudio(privNote.id);
     }
+  };
+
+  // Only an explicit Listen action authorizes synthesis. Opening Radio,
+  // switching language and navigating from a tour remain silent.
+  const listenFromHome = () => {
+    if (isPrivateMode || !incoming) { openSelected(); return; }
+    if (isGeneratingAudio || pendingLanguage) return;
+    openNote(incoming, true);
   };
 
   const openSelected = () => {
@@ -1903,18 +1934,18 @@ export function ApnaApp({
   const clipMember = playingClip?.actor && playingClip.actor !== "family-radio"
     ? activeDemoMembers[playingClip.actor] : undefined;
   const clipLabel = playingClip ? [
-    playingClip.key.startsWith("calls:") ? "Calls" : "Yaadein",
+    playingClip.key.startsWith("calls:") ? uiCatalog.nav.calls : uiCatalog.nav.yaadein,
     clipMember?.name, getLanguageMeta(playingClip.language).nativeName,
-    playingClip.original ? "Original" : "AI"
+    playingClip.original ? uiCatalog.common.originalRecording : uiCatalog.common.aiNarration
   ].filter(Boolean).join(" · ") : "";
   const playbackControls = (
     <div style={{display:"grid",gap:8}}>
-      {duration > 0 && <progress aria-label="Playback" style={{width:"100%"}} max={duration} value={currentTime} />}
+      {playbackDuration > 0 && <progress aria-label={playbackLabels(activeDisplayLocale).seek} style={{width:"100%"}} max={playbackDuration} value={currentTime} />}
       <button className="apna-simple-btn primary elder-player" onClick={toggleSharedPlay}>
         {isPlaying ? "Ⅱ " : "▶ "}{isPlaying ? reading[activeDisplayLocale].pause : reading[activeDisplayLocale].listen} · {Math.floor(currentTime)}s
       </button>
       <button className="apna-btn-secondary" data-testid="stop-source" onClick={clearPlayer}>
-        ■ {({"hi-IN":"रोकें","bn-IN":"থামান","ta-IN":"நிறுத்து"} as Record<string,string>)[activeDisplayLocale] ?? "Stop"}
+        ■ {playbackLabels(activeDisplayLocale).stop}
       </button>
     </div>
   );
@@ -2158,7 +2189,7 @@ export function ApnaApp({
                   ? "Record your first private family update"
                   : interpolate(uiCatalog.home.listenIn, { lang: activeListeningMeta.nativeName })
             }
-            data-tour="listen" onClick={openSelected}
+            data-tour="listen" onClick={listenFromHome}
           >
             {playingHere ? (
               <>
@@ -2619,7 +2650,7 @@ export function ApnaApp({
           type="button"
           className="apna-simple-btn primary"
           disabled={!incoming}
-          data-tour="listen" onClick={() => incoming && openNote(incoming)}
+          data-tour="listen" onClick={listenFromHome}
         >
           <Play size={22} fill="currentColor" />
           {elderListenLabel}
@@ -3092,7 +3123,7 @@ export function ApnaApp({
   };
   const runWidget=(action:Choice)=>{
     if(!readyForAction())return;
-    if(action==="listen" && pihuNote)return openNote(pihuNote);
+    if(action==="listen" && pihuNote)return openNote(pihuNote, true);
     if(action==="busy" && pihuNote)return draftBusy(pihuLines(activeDisplayLocale,currentMember.simpleView,"").draft);
     if(action==="call" && pihuNote && senderLabel)return openDemoCall(senderLabel,pihuNote.authorId);
     if(action==="plan" && upcoming){setFocusedReminderId(upcoming.id);navigateTo("calls","forward");return}
@@ -3161,7 +3192,7 @@ export function ApnaApp({
       sender={pihuNote ? senderLabel ?? "" : ""} fresh={newMail}
       reminder={upcoming?.contactName}
       onPlan={() => { if(upcoming) setFocusedReminderId(upcoming.id); navigateTo("calls","forward"); }}
-      onListen={() => { if(pihuNote) openNote(pihuNote); }}
+      onListen={() => { if(pihuNote) openNote(pihuNote, true); }}
       onCall={() => { if(pihuNote && senderLabel) openDemoCall(senderLabel, pihuNote.authorId); }}
       onVoice={openDesktopVoice} guestTurnMode={guestTurnMode}
       onDraft={draftBusy}
@@ -3553,11 +3584,11 @@ export function ApnaApp({
             audio.playbackRate = activeAudioSource === "narration"
               ? (narrationRates.current.get(audio.currentSrc) ?? 1) : 1;
             const d = e.currentTarget.duration;
-            setDuration(Number.isFinite(d) && d > 0 ? d : 0);
+            if (Number.isFinite(d) && d > 0) setDuration(d);
           }}
           onDurationChange={(e) => {
             const d = e.currentTarget.duration;
-            setDuration(Number.isFinite(d) && d > 0 ? d : 0);
+            if (Number.isFinite(d) && d > 0) setDuration(d);
           }}
           onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
           onEnded={() => {
@@ -3707,7 +3738,7 @@ export function ApnaApp({
           {screen === "radio" && (
             <RadioView
               speakerMember={editionSpeakerMember}
-              speakerNameOverride={isPrivateMode ? editionSpeakerMember.name : undefined}
+              speakerNameOverride={isPrivateMode ? editionSpeakerMember.name : edition.languageCode === activeDemoFamily.primaryIndicLocale ? editionSpeakerMember.hindiName : undefined}
               edition={edition}
               activeSource={activeAudioSource}
               hasOriginalAudio={hasMatchingOriginalAudio}
@@ -3715,7 +3746,7 @@ export function ApnaApp({
               isPlaying={isPlaying}
               isCompleted={isCompleted}
               currentTime={currentTime}
-              duration={duration}
+              duration={playbackDuration}
               narrationError={narrationError}
               originalAudioError={isPrivateMode ? privateAudioError : null}
               onRetryOriginalAudio={
@@ -3748,6 +3779,10 @@ export function ApnaApp({
                 setCurrentTime(0);
                 setDuration(0);
                 pauseSharedAudio();
+                autoplayRef.current = activeAudioSource !== "original" ? latestOriginalUrl ?? null : null;
+                narrationQueueRef.current = null;
+                failedNarrationChunkRef.current = null;
+                setMiniDismissed(false);
                 setActiveAudioSource((prev) =>
                   prev === "original" ? "narration" : "original"
                 );
@@ -3866,7 +3901,7 @@ export function ApnaApp({
                 autoplayRef.current = origUrl;
                 setMiniDismissed(false);
                 setClip({key: assetKey, text: selectedMemory.approvedText, language: selectedMemory.locale,
-                  actor: selectedMemory.storytellerAvatar, original: true});
+                  actor: selectedMemory.storytellerAvatar, original: true, seconds: selectedMemory.originalAudioDurationSec});
                 setActiveAudioKey(assetKey);
                 setOverrideAudioUrl(origUrl);
                 setActiveAudioSource("original");
@@ -4055,10 +4090,10 @@ export function ApnaApp({
             {playbackControls}
           </BottomSheet>}
           {showMiniPlayer && (
-            <MiniPlayer
+            <MiniPlayer locale={activeDisplayLocale}
               speakerMember={playingClip ? clipMember : editionSpeakerMember}
               title={playingClip?.text || edition.headline || "Ghar ki khabar"}
-              subtitle={playingClip ? clipLabel :
+              subtitle={playingClip ? clipLabel : activeDisplayLocale !== "en-IN" ? (activeAudioSource === "original" ? uiCatalog.common.originalRecording : uiCatalog.common.aiNarration) + " · " + getLanguageMeta(edition.languageCode).nativeName :
                 activeAudioSource === "original"
                   ? edition.languageCode === "hi-IN"
                     ? `${isPrivateMode ? editionSpeakerMember.name : editionSpeakerMember.hindiName} की असली रिकॉर्डिंग`
@@ -4069,7 +4104,7 @@ export function ApnaApp({
               }
               isPlaying={isPlaying}
               currentTime={currentTime}
-              duration={duration}
+              duration={playbackDuration}
               onTogglePlay={toggleSharedPlay}
               onExpand={() => playingClip ? setClipExpanded(true) : navigateTo("radio", "forward")}
               onDismiss={() => {

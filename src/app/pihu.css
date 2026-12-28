@@ -286,3 +286,99 @@
     }
   }
 }
+
+/* A relaxed listening pose, with a deeper ear cup as speech gets louder. */
+.pihu[data-mood="listening"] .pi-wave {
+  transform-box: view-box;
+  transform-origin: 111px 98px;
+  transform: translateX(8px) rotate(-105deg) scale(1.55);
+}
+.pihu[data-mood="listening"] .pi-head {
+  animation: none;
+  transform: rotate(6deg);
+}
+.pi-sound {
+  opacity: 0.65;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pihu[data-mood="listening"] .pi-wave {
+    transform: translateX(8px) rotate(var(--cup)) scale(1.55);
+    transition: transform 160ms ease-out;
+  }
+  .pihu[data-mood="listening"] .pi-head {
+    transform: rotate(var(--lean));
+    transition: transform 180ms ease-out;
+  }
+  .pi-sound {
+    opacity: var(--heard);
+    transition: opacity 120ms ease-out;
+  }
+}
+
+.pi-question {
+  display: grid;
+  gap: 14px;
+  overflow-wrap: anywhere;
+}
+.pi-question[data-senior="true"] {
+  font-size: 19px;
+}
+.pi-question form {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pi-question input {
+  min-width: 0;
+  flex: 1 1 150px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--rule-strong);
+  color: var(--ink);
+  background: var(--paper-elevated);
+  font-size: max(16px, 1em);
+}
+.pi-ask,
+.pi-question button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 48px;
+  border-radius: 14px;
+  padding: 9px 12px;
+  font-weight: 650;
+}
+.pi-ask,
+.pi-question form button,
+.pi-question .pi-next {
+  background: var(--primary);
+  color: white;
+}
+.pi-panel button.pi-ask:hover {
+  background: var(--primary-dark);
+}
+.pi-question button:disabled {
+  opacity: 0.5;
+}
+.pi-question .pi-intro button {
+  width: 48px;
+}
+.pi-samples {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pi-samples button {
+  background: var(--paper-elevated);
+  border: 1px solid var(--rule);
+  color: var(--primary);
+}
+.pi-samples button:hover,
+.pi-samples button:focus-visible {
+  background: var(--sunlight-soft);
+}
+.pi-question small {
+  color: var(--ink-muted);
+  line-height: 1.5;
+}

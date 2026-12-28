@@ -12,6 +12,8 @@ import {
   BookHeart,
 } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
+import { PihuQuestion } from "./PihuQuestion";
+import { turnCopy } from "@/lib/pihu-turn";
 import { Pihu } from "@/components/Pihu";
 import { pihuDay, pihuLines } from "@/lib/pihu";
 import type { SupportedLocale } from "@/lib/contracts";
@@ -28,6 +30,7 @@ type Props = {
   locale: SupportedLocale;
   viewer: string;
   senior: boolean;
+  memberNames: string[];
   sender: string;
   fresh: boolean;
   reminder?: string;
@@ -35,6 +38,8 @@ type Props = {
   onCall: () => void;
   onDraft: (text: string) => void;
   onVoice: () => void;
+  onFamily: () => void;
+  onReply: () => void;
   onStory: () => void;
   onPlan: () => void;
   pin: () => void;
@@ -145,6 +150,7 @@ export function PihuGuide(p: Props) {
   const player = useRef<HTMLAudioElement | null>(null);
   const pending = useRef<AbortController | null>(null);
   const [thinking, setThinking] = useState(false);
+  const [asking, setAsking] = useState(false);
   const [quiet, setQuiet] = useState(false);
   const [open, setOpen] = useState(false),
     [hint, setHint] = useState(false),
@@ -218,7 +224,7 @@ export function PihuGuide(p: Props) {
     const end = setTimeout(() => setHappy(false), 2000);
     return () => clearTimeout(end);
   }, [happy]);
-  const say = async (text: string) => {
+  const say = async (text: string, staticHint?: string) => {
     stop();
     p.onSpeak();
     setFailed(false);
@@ -229,12 +235,14 @@ export function PihuGuide(p: Props) {
       pending.current = req;
       setThinking(true);
       const timeout = setTimeout(() => req.abort(), 12000);
-      const phrase = [
-        caught ? copy.catchMe : copy.hello,
-        ui.dadi.listenFamily,
-        ui.dadi.reply,
-        ui.home.planCall,
-      ].join(". ");
+      const phrase =
+        staticHint ??
+        [
+          caught ? copy.catchMe : copy.hello,
+          ui.dadi.listenFamily,
+          ui.dadi.reply,
+          ui.home.planCall,
+        ].join(". ");
       try {
         const response = await fetch("/api/narrate", {
           method: "POST",
@@ -320,6 +328,7 @@ export function PihuGuide(p: Props) {
   const close = () => {
     stop();
     setCaught(false);
+    setAsking(false);
     setOpen(false);
     setHint(false);
     setFailed(false);
@@ -427,103 +436,140 @@ export function PihuGuide(p: Props) {
         <ChevronRight size={16} />
       </button>
       <BottomSheet open={open} title="Pihu · APNA" onClose={close}>
-        <div className="pi-panel">
-          <div className="pi-intro">
-            <Pihu
-              size={105}
-              scene={scene}
-              mood={
-                talk
-                  ? "responding"
-                  : thinking
-                    ? "thinking"
-                    : caught
-                      ? "happy"
-                      : "idle"
-              }
-              prop="phone"
-            />
-            <div>
-              <strong>
-                {caught ? copy.catchMe : copy.hello + ", " + p.viewer + "!"}
-              </strong>
-              <p>{caught && sender ? copy.call : message}</p>
+        {asking ? (
+          <PihuQuestion
+            memberNames={p.memberNames}
+            scene={scene}
+            senior={senior}
+            sender={sender}
+            locale={locale}
+            online={p.useBulbul}
+            stop={stop}
+            talking={talk}
+            thinking={thinking}
+            narrate={(line) => void say(line, line)}
+            back={() => setAsking(false)}
+            actions={{
+              listen: () => act(p.onListen),
+              call: () => act(p.onCall),
+              reply: () => act(p.onReply),
+              busy: () => act(() => p.onDraft(copy.draft)),
+              memories: () => act(p.onStory),
+              family: () => act(p.onFamily),
+              plan: () => act(p.onPlan),
+            }}
+          />
+        ) : (
+          <div className="pi-panel">
+            <div className="pi-intro">
+              <Pihu
+                size={105}
+                scene={scene}
+                mood={
+                  talk
+                    ? "responding"
+                    : thinking
+                      ? "thinking"
+                      : caught
+                        ? "happy"
+                        : "idle"
+                }
+                prop="phone"
+              />
+              <div>
+                <strong>
+                  {caught ? copy.catchMe : copy.hello + ", " + p.viewer + "!"}
+                </strong>
+                <p>{caught && sender ? copy.call : message}</p>
+              </div>
+              <button
+                data-testid="pi-say"
+                type="button"
+                aria-busy={thinking}
+                aria-pressed={talk}
+                aria-label={"Pihu · " + ui.dadi.listenFamily}
+                onClick={() =>
+                  talk || thinking
+                    ? stop()
+                    : say(
+                        (caught ? copy.catchMe : copy.hello + ", " + p.viewer) +
+                          ". " +
+                          (caught && sender ? copy.call : message),
+                      )
+                }
+              >
+                <Volume2 size={21} />
+              </button>
             </div>
+            {failed && (
+              <p role="status">
+                {locale === "hi-IN"
+                  ? "इस उपकरण पर आवाज़ उपलब्ध नहीं है।"
+                  : "Audio unavailable on this device."}
+              </p>
+            )}
             <button
-              data-testid="pi-say"
+              className="pi-ask"
+              data-testid="pi-ask"
               type="button"
-              aria-busy={thinking}
-              aria-pressed={talk}
-              aria-label={"Pihu · " + ui.dadi.listenFamily}
-              onClick={() =>
-                talk || thinking
-                  ? stop()
-                  : say(
-                      (caught ? copy.catchMe : copy.hello + ", " + p.viewer) +
-                        ". " +
-                        (caught && sender ? copy.call : message),
-                    )
-              }
+              onClick={() => {
+                stop();
+                p.onSpeak();
+                setAsking(true);
+              }}
             >
-              <Volume2 size={21} />
+              {turnCopy(locale).ask} <ChevronRight size={18} />
             </button>
-          </div>
-          {failed && (
-            <p role="status">
-              {locale === "hi-IN"
-                ? "इस उपकरण पर आवाज़ उपलब्ध नहीं है।"
-                : "Audio unavailable on this device."}
-            </p>
-          )}
-          <div className="pi-actions">
-            {reminder &&
-              action(
-                "plan",
-                <Phone />,
-                ui.home.planCall + " · " + reminder,
-                p.onPlan,
+            <div className="pi-actions">
+              {reminder &&
+                action(
+                  "plan",
+                  <Phone />,
+                  ui.home.planCall + " · " + reminder,
+                  p.onPlan,
+                )}
+              {sender &&
+                action(
+                  "listen",
+                  <Play />,
+                  ui.dadi.listenFamily + " · " + sender,
+                  p.onListen,
+                )}
+              {sender && action("call", <Phone />, copy.call, p.onCall)}
+              {sender &&
+                action("busy", <Mic />, copy.busy, () => p.onDraft(copy.draft))}
+              {action("memory", <BookHeart />, ui.dadi.memories, p.onStory)}
+              {action("voice", <Mic />, "Pihu · हिन्दी / English", p.onVoice)}
+            </div>
+            <div className="pi-options">
+              {p.canPin && (
+                <button
+                  type="button"
+                  data-testid="pi-pin"
+                  onClick={() => {
+                    p.pin();
+                    close();
+                  }}
+                >
+                  <PictureInPicture2 size={17} />
+                  {copy.pin}
+                </button>
               )}
-            {sender &&
-              action(
-                "listen",
-                <Play />,
-                ui.dadi.listenFamily + " · " + sender,
-                p.onListen,
-              )}
-            {sender && action("call", <Phone />, copy.call, p.onCall)}
-            {sender &&
-              action("busy", <Mic />, copy.busy, () => p.onDraft(copy.draft))}
-            {action("memory", <BookHeart />, ui.dadi.memories, p.onStory)}
-            {action("voice", <Mic />, "Pihu · हिन्दी / English", p.onVoice)}
-          </div>
-          <div className="pi-options">
-            {p.canPin && (
               <button
                 type="button"
-                data-testid="pi-pin"
+                data-testid="pi-quiet"
                 onClick={() => {
-                  p.pin();
+                  remember("quiet");
+                  setQuiet(true);
                   close();
                 }}
               >
-                <PictureInPicture2 size={17} />
-                {copy.pin}
+                <Moon size={16} />
+                {copy.quiet}
               </button>
-            )}
-            <button
-              type="button"
-              data-testid="pi-quiet"
-              onClick={() => {
-                remember("quiet");
-                setQuiet(true);
-                close();
-              }}
-            >
-              <Moon size={16} />
-              {copy.quiet}
-            </button>
+            </div>
           </div>
-        </div>
+        )}
       </BottomSheet>
     </div>
   );

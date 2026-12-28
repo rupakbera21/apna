@@ -121,6 +121,17 @@ Tap the sparrow beside the incoming update. Open the sender’s Radio message, p
 - **Pin Pihu** opens a floating companion on browsers supporting Document Picture-in-Picture. Keep the APNA tab open. Other browsers use the in-app guide. This is a browser feature, with no native lock-screen widget or push delivery.
 - Run `node tests/e2e/day4-2-pihu.mjs` against a local demo build for the mocked walkthrough. The guide never activates a live voice session automatically.
 
+### Ask Pihu in the family demo
+
+On Ghar tap the sparrow, then **Ask Pihu** in your display language. Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, Odia and English have local prompts, examples and short question matching. The outfit belongs to the household. Simple View uses larger type and a respectful greeting.
+
+Try **Who wrote to me?** followed by **Call them** or **I'm busy**. The previous suggestion only lasts inside the sheet. Changing the viewer, home, language or incoming note resets it. A suggestion needs a tap. Calls show a preview and the busy message opens an editable draft. A recognized name points to the family list instead of silently substituting the latest sender.
+
+- Typing and the example buttons work without a key. For unrecognized wording the optional **Sarvam 105B** button sends the current question, locale and previous action label. The server only accepts a high-confidence action label. The model cannot send messages or pick a contact.
+- With a configured general Sarvam key, **Speak** records one short question. Done or 12 seconds ends capture and sends the clip to Saaras. Cancel or close before finishing to discard. The speaker reads prepared guidance using Bulbul when available. Use fictional details. Submitted audio or questions may be retained by the provider.
+- The separate **Hindi / English** live session below uses the committed V5 agent. Short recorded questions do not require a Voice Agents session.
+- For offline QA run `node tests/e2e/day4-2b-turns.mjs` against a local public build with `APNA_BASE_URL`, `PW_CORE_PATH` and `CHROME_PATH` set as below. It uses fake microphone input and intercepts API traffic. Test real audio and pronunciation separately.
+
 ### Talk to Pihu
 
 Open **Ghar → Talk to Pihu**, **Calls → Voice guide**, or Dadi’s **पीहू से बोलें**. The sheet offers tap shortcuts even without a voice key. Opening it checks configuration without starting the mic or requesting a signed session.

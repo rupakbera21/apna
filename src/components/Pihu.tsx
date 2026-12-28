@@ -32,6 +32,8 @@ export function Pihu({
     mood === "listening" || mood === "responding"
       ? Math.min(1, Math.sqrt(Math.max(level || 0, 0)) * 1.75)
       : 0;
+  const listening = mood === "listening";
+  const accent = south ? "#602856" : bengal ? "#ad2635" : "#ae3b28";
   return (
     <svg
       viewBox="0 0 160 160"
@@ -43,7 +45,10 @@ export function Pihu({
       aria-hidden="true"
       style={
         {
-          "--lift": -volume * 7 + "px",
+          "--lean": 4 + volume * 5 + "deg",
+          "--cup": -91 - volume * 17 + "deg",
+          "--heard": volume,
+          "--lift": -volume * (listening ? 2 : 7) + "px",
           "--flap": -volume * 26 + "deg",
           "--gape": 1 + volume * 1.1,
         } as React.CSSProperties
@@ -102,14 +107,42 @@ export function Pihu({
             <path d="M98 91q27 12 37-3l-4 12 8 6q-23 10-41-6" />
             <path d="M39 83q41 18 82-1l-3 14-39 17-37-16Z" />
           </g>
-          <path
-            d="M45 94l34 15 34-15"
-            fill="none"
-            stroke={bengal ? "#fff3d8" : "#ffcc69"}
-            strokeWidth={bengal ? 5 : 3}
-            strokeDasharray={south ? "3 3" : undefined}
-          />
-          <circle cx="80" cy="103" r="5" fill={fill("gold")} />
+          <g data-trim={south ? "temple" : bengal ? "jamdani" : "bandhani"}>
+            <path
+              d="M42 89Q81 108 119 89L113 103Q80 126 47 103Z"
+              fill={bengal ? "#fff4dc" : accent}
+            />
+            <path
+              d="M47 101Q80 124 113 101"
+              stroke={bengal ? accent : "#ffd570"}
+              fill="none"
+              strokeWidth="3"
+            />
+            {south ? (
+              <path
+                d="m50 101 7-4 2 9 8-6 2 10 9-9 6 10 9-10 2 7 8-10 2 6 7-8"
+                fill="#ffcf58"
+              />
+            ) : (
+              [57, 68, 92, 103].map((x, i) => (
+                <path
+                  key={x}
+                  transform={`translate(${x} ${i === 0 || i === 3 ? 101 : 105})`}
+                  d={
+                    bengal
+                      ? "M0 -4 4 0 0 4 -4 0Z"
+                      : "M0 -3v.2M-3 0v.2M3 0v.2M0 3v.2"
+                  }
+                  fill={accent}
+                  stroke={bengal ? accent : "#ffec9e"}
+                  strokeWidth={bengal ? 1 : 2}
+                  strokeLinecap="round"
+                />
+              ))
+            )}
+            <circle cx="80" cy="110" r="6" fill={fill("gold")} />
+            <circle cx="80" cy="110" r="3" fill={south ? "#107563" : accent} />
+          </g>
           <g className="pi-head">
             <path
               fill={fill("coat")}
@@ -165,11 +198,15 @@ export function Pihu({
             <path d="M70 73q10-13 20 0L80 78Z" fill={fill("gold")} />
             {south ? (
               <g>
-                {[0, 1, 2].map((i) => (
+                <path
+                  d="M114 32Q90 6 126 19L119 28Q145 10 137 37Z"
+                  fill="#37775a"
+                />
+                {[0, 1, 2, 3].map((i) => (
                   <g
                     key={i}
                     transform={
-                      "translate(" + (114 + 7 * i) + " " + (28 + 9 * i) + ")"
+                      "translate(" + (108 + 8 * i) + " " + (23 + 8 * i) + ")"
                     }
                   >
                     <circle r="8" fill="#ffffe9" />
@@ -179,25 +216,55 @@ export function Pihu({
               </g>
             ) : bengal ? (
               <g transform="translate(119 34)">
+                <path
+                  d="M-7 0Q-33-9-23-21Q-5-20-7 0M3-4Q4-25 22-20Q20-5 3-4"
+                  fill="#287251"
+                />
                 {[0, 72, 144, 216, 288].map((a) => (
                   <ellipse
                     key={a}
                     transform={"rotate(" + a + ")"}
-                    cy="-7"
-                    rx="5"
-                    ry="8"
+                    cy="-9"
+                    rx="6"
+                    ry="10"
                     fill="#df403c"
                   />
                 ))}
                 <circle r="5" fill="#ffd158" />
               </g>
             ) : (
-              <path
-                fill={fill("gold")}
-                d="M119 17l5 10 10 3-10 5-5 10-4-10-10-5 10-3Z"
-              />
+              <g>
+                <path
+                  d="M109 26Q83 27 91 9Q108 9 111 21Q115 0 134 12Q135 29 109 26"
+                  fill="#ca4527"
+                  stroke="#ffd46a"
+                  strokeWidth="2"
+                />
+                <path
+                  d="M96 15l7 6m21-6-6 6"
+                  stroke="#fff5c1"
+                  strokeWidth="3"
+                  strokeLinecap="round"
+                />
+                <path
+                  fill={fill("gold")}
+                  d="M119 17l5 10 10 3-10 5-5 10-4-10-10-5 10-3Z"
+                />
+              </g>
             )}
           </g>
+          {listening && (
+            <g
+              className="pi-sound"
+              fill="none"
+              stroke="var(--primary)"
+              strokeWidth="3.5"
+              strokeLinecap="round"
+            >
+              <path d="M143 59q7 6 2 14" />
+              <path d="M149 53q12 10 4 24" />
+            </g>
+          )}
           <g className="pi-wave">
             {prop === "phone" && (
               <g transform="rotate(-22 124 97)">
@@ -251,6 +318,15 @@ export function Pihu({
               d="M111 93q14-7 21 14l-1 6-7-4 1 6q-24-6-14-22"
               fill={fill("feather")}
             />
+            {listening && (
+              <path
+                d="M114 97q7 0 12 8m-12-3 6 6"
+                fill="none"
+                stroke="#a9d5ba"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            )}
           </g>
         </g>
       </g>

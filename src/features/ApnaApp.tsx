@@ -2822,13 +2822,15 @@ export function ApnaApp({
   const home: ActiveScreen = currentMember.simpleView ? "dadi-home" : "ghar";
   const companionKey = pihuKey(activeDemoFamilyId, activeActor);
   const companionWindow = usePihuWindow(companionKey, isPrivateMode);
-  const pihuNote = incoming && incoming.id !== blockedNote ? incoming : null;
+  const pihuNote = incoming && incoming.id !== blockedNote && incoming.authorId !== activeActor &&
+    activeDemoMemberIds.includes(incoming.authorId) ? incoming : null;
   const newMail = !!pihuNote && !opened.has(readKey(pihuNote));
   const upcoming = selectViewerReminders(reminders, activeActor, new Date(gharNowTick)).active[0];
   const guide = !isPrivateMode && !showSplash && !saathiCompact?.active && (
-    <PihuGuide key={companionKey} scope={companionKey} scene={activeDemoFamily.sceneClass}
+    <PihuGuide key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
       locale={activeDisplayLocale} senior={currentMember.simpleView}
       viewer={activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? currentMember.hindiName : currentMember.name}
+      memberNames={activeDemoMemberIds.flatMap(id=>[activeDemoMembers[id].name,activeDemoMembers[id].hindiName])}
       sender={pihuNote ? senderLabel ?? "" : ""} fresh={newMail}
       reminder={upcoming?.contactName}
       onPlan={() => { if(upcoming) setFocusedReminderId(upcoming.id); navigateTo("calls","forward"); }}
@@ -2843,6 +2845,13 @@ export function ApnaApp({
           originalTranscript:text, languageCode:activeDisplayLocale, source:"typed", isLiveTranscript:false });
         sending.current=false;
         navigateTo("review","forward");
+      }}
+      onFamily={() => navigateTo("family","tab")}
+      onReply={() => {
+        if (!pihuNote) return;
+        clearPlayer();
+        setReplyParentNoteId(pihuNote.id);
+        navigateTo("record","forward");
       }}
       onStory={() => navigateTo("yaadein","tab")}
       useBulbul={sarvamConfigured===true} onSpeak={clearPlayer}

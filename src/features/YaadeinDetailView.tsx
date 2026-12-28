@@ -157,6 +157,9 @@ export function YaadeinDetailView({
   const callQuestion = line
     ? customQuestion.trim() || (copy.prompt)
     : pickle && locale !== "en-IN" && !hindi ? ui.home.pickleQuestion : memory.groundedQuestion;
+  const passage = JSON.stringify([memory.id, position, source, memory.locale, viewLang]);
+  const [review, setReview] = useState<string | null>(null);
+  const [approved, setApproved] = useState<string | null>(null);
   const ensureTranslatedAndPlay = async () => {
     if (isThisNarrationActive && !isCompleted) {
       onTogglePause();
@@ -399,7 +402,10 @@ export function YaadeinDetailView({
           disabled={isGeneratingAudio || translating}
           data-saathi-control="memory-play"
           aria-pressed={isPlaying && isThisNarrationActive}
-          onClick={() => void ensureTranslatedAndPlay()}
+          onClick={() => {
+            if (approved === passage || (isThisNarrationActive && !isCompleted)) void ensureTranslatedAndPlay();
+            else setReview(passage);
+          }}
         >
           {isPlaying && isThisNarrationActive ? (
             <>
@@ -546,6 +552,23 @@ export function YaadeinDetailView({
         </button>
       )}
 
+      <BottomSheet open={review === passage} onClose={() => setReview(null)}
+        title={hindi ? "सुनने से पहले जाँचें" : "Review before listening"}>
+        <strong>{line ? (hindi ? "सिर्फ़ यह पंक्ति" : "Only this line") : (hindi ? "पूरी याद" : "Entire memory")}
+          {" · "}{getLanguageMeta(memory.locale).nativeName} → {getLanguageMeta(viewLang).nativeName}</strong>
+        <p data-testid="ai-passage" lang={memory.locale}
+          style={{whiteSpace:"pre-wrap",maxHeight:"32dvh",overflow:"auto",overflowWrap:"anywhere"}}>{source}</p>
+        <p>{hindi
+          ? "इस पाठ को " + (needsTranslation ? "अनुवाद और " : "") + "AI आवाज़ के लिए Sarvam को भेजने की अनुमति दें?"
+          : "Allow Sarvam to process this text for " + (needsTranslation ? "translation and " : "") + "AI narration?"}</p>
+        <button className="apna-btn-primary" data-testid="approve-passage" onClick={()=>{
+          if (review !== passage) return;
+          setReview(null);
+          setApproved(passage);
+          void ensureTranslatedAndPlay();
+        }}>{hindi ? "अनुमति दें और सुनें" : "Allow and listen"}</button>
+        <button className="apna-btn-secondary" onClick={()=>setReview(null)}>{hindi?"रहने दें":"Cancel"}</button>
+      </BottomSheet>
       <BottomSheet
         open={removeOpen}
         title={hindi ? "क्या यह याद हटा दें?" : "Remove this memory?"}

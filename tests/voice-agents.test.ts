@@ -391,3 +391,15 @@ describe("Saathi phone navigation", () => {
     expect(saathiMicEnergy(1)).toBe(1);
   });
 });
+
+it.each([
+  ["Pihu, please mujhe ghar le chalo", "GO_HOME"],
+  ["पीहू मुझे वापस होम पर ले चलो", "GO_HOME"],
+  ["जी वापस, जी वापस", "GO_BACK"],
+  ["can you take me back to the home screen", "GO_HOME"],
+  ["Pihu, stop listening please", "STOP"],
+  ["Pihu, यादें मत खोलो", "CANCEL_ACTION"],
+])("understands natural Pihu direction %s", (utterance, kind) => {
+  expect(resolveVoiceIntent({ utterance, viewerId: "rohan", members: SHARMA_MEMBERS,
+    locale: "hi-IN", now: new Date() }).kind).toBe(kind);
+});

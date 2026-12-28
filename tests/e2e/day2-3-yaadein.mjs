@@ -152,11 +152,12 @@ async function run() {
     });
 
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.getByRole("button",{name:"Skip intro",exact:true}).click();
     await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
     await page.getByRole("button", { name: "Yaadein" }).click();
 
     // 1. Archive sample & persistence disclosure
-    await page.getByText("Dadi’s mango pickle").waitFor({ state: "visible", timeout: 5000 });
+    await page.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible", timeout: 5000 });
     const archiveText = await page.innerText("body");
     assert(archiveText.includes("Demo · Saved until refresh"), "1a. Demo persistence disclosure visible");
     assert(archiveText.includes("Try this photo"), "1b. Try this photo CTA visible");
@@ -228,6 +229,7 @@ async function run() {
     const trPromise = page.waitForResponse((res) => res.url().includes("/api/yaadein/translate"));
     const narPromise = page.waitForResponse((res) => res.url().includes("/api/narrate"));
     await page.getByRole("button", { name: /हिन्दी में सुनें/i }).click();
+    await page.getByTestId("approve-passage").click();
     await trPromise;
     await narPromise;
     assert(translateRequests.length === 1, "4b. Mayura translate called before Hindi narration");
@@ -244,6 +246,7 @@ async function run() {
     const countBefore = narrateRequests.length;
     const secondNarPromise = page.waitForResponse((res) => res.url().includes("/api/narrate"));
     await page.getByRole("button", { name: /Listen in English|हिन्दी में सुनें/i }).click();
+    await page.getByTestId("approve-passage").click();
     await secondNarPromise;
     assert(
       narrateRequests.length > countBefore,
@@ -259,14 +262,14 @@ async function run() {
     await page.getByRole("button", { name: "Remove memory" }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await page.getByLabel("Search memories").fill("zzzz-no-match");
-    await page.getByText(/No memories match/i).waitFor({ state: "visible" });
+    await page.getByText(/No matching memories/i).waitFor({ state: "visible" });
     await page.getByRole("button", { name: "Clear search" }).first().click();
     await page.getByText("Summer pickle jar").waitFor({ state: "visible" });
 
     await page.reload({ waitUntil: "networkidle" });
     await page.getByRole("button", { name: "Yaadein" }).waitFor({ state: "visible", timeout: 8000 });
     await page.getByRole("button", { name: "Yaadein" }).click();
-    await page.getByText("Dadi’s mango pickle").waitFor({ state: "visible" });
+    await page.getByText("Dadi’s mango pickle").first().waitFor({ state: "visible" });
     assert(!(await page.innerText("body")).includes("Summer pickle jar"), "6b. Cold reload cleared demo-only memories");
 
     console.log("\n=== ALL DAY 2.3A YAADEIN + VIRASAT E2E CHECKS PASSED ===");

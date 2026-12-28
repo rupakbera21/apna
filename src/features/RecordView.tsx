@@ -300,8 +300,10 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         <button
           type="button"
           className="apna-icon-btn"
-          aria-label={hindi ? "वापस जाएँ" : "Back to Ghar"}
+          data-record-back="" aria-label={hindi ? "वापस जाएँ" : "Back to Ghar"}
           onClick={() => {
+            if ((typedText.trim() || isRecording || isTranscribing || opening) &&
+                !window.confirm(hindi ? "यह अधूरा संदेश हटा दें?" : "Discard this unfinished note?")) return;
             cancelledRef.current = true;
             if (isRecording) stopRecording();
             onBack();

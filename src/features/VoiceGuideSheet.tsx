@@ -36,6 +36,7 @@ interface VoiceGuideSheetProps {
   onClose: () => void;
   onBeforeStartVoice?: () => void;
   onPlayCurrentPrompt: () => void;
+  onAskPihu?: () => void;
   onOpenYaadein: () => void;
   onExecuteProposal: (proposal: VoiceActionProposal) => void;
   /** Called when a reversible hands-free command executes so the sheet can minimize to compact strip without ending the session. */
@@ -72,6 +73,7 @@ export function VoiceGuideSheet({
   onClose,
   onBeforeStartVoice,
   onPlayCurrentPrompt,
+  onAskPihu,
   onOpenYaadein,
   onExecuteProposal,
   onMinimizeForNavigation,
@@ -257,7 +259,7 @@ export function VoiceGuideSheet({
     let cancelled = false;
     if (readiness === "checking") {
       void fetch("/api/assistant/voice-session", { method: "POST" })
-        .then((res) => (cancelled ? null : res.json()))
+        .then((res) => (cancelled || !res.ok ? null : res.json()))
         .then((data: { enabled?: boolean } | null) => {
           if (!cancelled) {
             setReadiness(data?.enabled ? "enabled" : "disabled");
@@ -355,7 +357,7 @@ export function VoiceGuideSheet({
             members,
             allowedMemberIds,
             memberAliases,
-            locale,
+            locale: speechLocale,
             now: new Date(),
           });
           const hint = (message: string) => {
@@ -537,11 +539,14 @@ export function VoiceGuideSheet({
         <Pihu scene={scene} level={muted?0:audioLevel} mood={muted?"muted":inferring?"thinking":status==="review"?"happy":status} size={readiness==="enabled"?132:98}/>
       </div>
       {readiness !== "enabled" ? (
-        <p className="apna-muted" style={{ fontSize: "14px", margin: 0 }}>
-          {hindi
-            ? "लाइव वॉयस एजेंट अभी इस सर्वर पर कॉन्फ़िगर नहीं है। आप नीचे बड़े बटन से वही सभी काम कर सकते हैं।"
-            : "Live Voice Agents are not configured on this server yet. Use the direct tap shortcuts below."}
-        </p>
+        <div>
+          <p role="status" className="apna-muted">{readiness === "checking"
+            ? (hindi ? "आवाज़ जाँच रहे हैं…" : "Checking voice availability…")
+            : (hindi ? "लाइव बातचीत अभी उपलब्ध नहीं है। नीचे कोई विकल्प चुनें।" : "Live conversation is unavailable. Choose a shortcut below.")}</p>
+          {readiness === "disabled" && onAskPihu && <button className="apna-btn-primary" onClick={onAskPihu}>
+            {hindi ? "पीहू से एक सवाल पूछें" : "Ask Pihu one question"}
+          </button>}
+        </div>
       ) : (
         <div data-saathi-guide="" style={{ display: "grid", gap: "12px", justifyItems: "center" }}>
 
@@ -552,6 +557,9 @@ export function VoiceGuideSheet({
               : "Sarvam may store voice and text. New requests go to Sarvam 105B as text. Use demo details only. Try “Open my memories”, “Scroll down” or “Go back”."}
           </p>
 
+          {status === "error" && onAskPihu && <button className="apna-btn-secondary" onClick={onAskPihu}>
+            {hindi ? "पीहू से एक सवाल पूछें" : "Ask Pihu one question"}
+          </button>}
           {goodbyeText && (
             <div className="apna-callout" role="status" style={{ width: "100%", textAlign: "center" }}>
               <p style={{ margin: 0, fontSize: "14.5px", fontWeight: 600 }}>{goodbyeText}</p>

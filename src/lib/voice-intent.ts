@@ -122,7 +122,10 @@ export function resolveVoiceIntent(options: {
     : (Object.keys(members) as ActorId[]).filter((id) => id !== viewerId);
   const hi = locale === "hi-IN";
   const raw = utterance.normalize("NFC").trim().replace(/\s+/g, " ");
-  const lower = raw.replace(/[\u2018\u2019]/g, "'").toLowerCase();
+  const lower = raw.replace(/[\u2018\u2019]/g, "'").toLowerCase()
+    .replace(/^(?:(?:hey |hi )?(?:pihu|peehu|पीहू|पिहू|पीहु|पिहु)[,।! ]+|please[, ]+)+/u, "")
+    .replace(/[, ]+please[.!?]*$/, "").trim();
+
 
   if (!raw) {
     return {
@@ -215,11 +218,13 @@ export function resolveVoiceIntent(options: {
   // Collapse repeated ASR fragments into a single action. Explicit home wins
   // over a preceding "back", regardless of script or comma placement.
   const back = /^(?:(?:go back|back|peeche|piche|[wv]a+pas|वापस|पीछे)(?: (?:karo|chalo|jao|jaao|करो|चलो|जाओ|जाइए|चलिए))? )+/;
-  const destination = (text + " ").replace(back, "").trim();
+  const direction = phrasing.replace(/^(?:take me (?:back )?to (?:the )?|mujhe |मुझे )/, "")
+    .replace(/(?:^| )(?:जी|ji) (?=वापस|wapas|vapas)/g, " ").trim();
+  const destination = (direction + " ").replace(back, "").trim();
   if (/^(?:go (?:to )?(?:the )?home(?: screen)?|(?:home|ghar|होम|घर)(?: screen| स्क्रीन)?(?: pe| par| mein| me| पर| पे| में)?(?: jaao| jao| chalo| le chalo| kholo| जाओ| चलो| ले चलो| खोलो)?)$/.test(destination)) {
     return { kind: "GO_HOME", message: hi ? "घर चलें" : "Go home" };
   }
-  if (text && !destination) return { kind: "GO_BACK", message: hi ? "वापस चलें" : "Go back" };
+  if (direction && !destination) return { kind: "GO_BACK", message: hi ? "वापस चलें" : "Go back" };
   const contacts = matchContacts(text, viewerId, scopedAliases);
   const open = /\b(?:open|show|view|kholo|khol|dikhao|kholna|kholiye)\b|खोल|दिखा/.test(text);
   const memory = /\b(?:memories|yaadein|yadein|archive|stories|recipes)\b|यादें|यादे|यादों/.test(text);

@@ -76,12 +76,13 @@ async function run() {
     });
 
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.getByRole("button",{name:"Skip intro",exact:true}).click();
     await page.getByRole("button", { name: "Calls" }).waitFor({ state: "visible", timeout: 8000 });
     assert(readinessCalls === 0 && runtimeCalls === 0, "1. Zero voice calls on home load");
 
     await page.getByRole("button", { name: "Calls" }).click();
     await page.getByRole("button", { name: /Voice guide/i }).click();
-    await page.getByText(/not configured on this server yet/i).waitFor({ state: "visible" });
+    await page.getByText(/Live conversation is unavailable/i).waitFor({ state: "visible" });
     assert(readinessCalls === 1, `2a. Exactly 1 readiness check on opening Voice guide (got ${readinessCalls})`);
     assert(runtimeCalls === 0, `2b. Zero runtime mint calls when disabled (got ${runtimeCalls})`);
 
@@ -231,6 +232,7 @@ async function run() {
 
     // A Saathi speech choice must not switch the family bulletin or the app language.
     await simPage.goto(BASE_URL, { waitUntil: "networkidle" });
+    await simPage.getByRole("button",{name:"Skip intro",exact:true}).click();
     await simPage.getByTestId("ghar-lang-btn").click();
     await simPage.locator('[data-lang-option="bn-IN"]').click();
     await simPage.waitForFunction(() => document.documentElement.lang === "bn-IN");
@@ -250,6 +252,7 @@ async function run() {
     await simPage.evaluate(() => localStorage.clear());
 
     await simPage.goto(BASE_URL, { waitUntil: "networkidle" });
+    await simPage.getByRole("button",{name:"Skip intro",exact:true}).click();
     await simPage.getByRole("button", { name: "Calls" }).click();
     await simPage.getByRole("button", { name: /Voice guide/i }).click();
     await simPage.getByRole("button", { name: /Start voice/i }).waitFor({ state: "visible" });
@@ -496,7 +499,7 @@ async function run() {
         data: JSON.stringify({ type: "server.event.transcription", role: "user", content: "go back" }),
       });
     });
-    await simPage.getByRole("heading", { name: /Adhuri baat|अधूरी बात/i }).waitFor({ state: "visible", timeout: 5000 });
+    await simPage.getByRole("heading", { name: /Call ideas|अधूरी बात/i }).waitFor({ state: "visible", timeout: 5000 });
     assert(true, "16. GO_BACK returned to Calls (Adhuri baat) from Yaadein");
     await simPage.locator(".apna-saathi-strip").getByRole("button", { name: /Stop Pihu|पीहू बंद करें/i }).click();
     await simPage.waitForFunction(() => !document.querySelector(".apna-saathi-strip"), null, { timeout: 5000 });
@@ -574,7 +577,7 @@ async function run() {
     assert(!(await card.innerText()).includes("ceramic"), "19. Profile leaves message hidden");
     await say("अंजलि का मैसेज दिखाओ");
     await card.getByText(/ceramic pickle jar/).waitFor({ timeout: 4000 });
-    assert(await simPage.locator("main .apna-person-row").filter({ hasText: "Dadi · Active" }).count() === 1,
+    assert(await simPage.locator('main .family-album button[aria-pressed="true"]').filter({ hasText: /Dadi|दादी/ }).count() === 1,
       "20. Exact author update, Dadi still active");
     await say("फैमिली रेडियो खोलो", "radio");
     await say("घर चलो", "dadi-home");
@@ -668,6 +671,9 @@ async function run() {
     await say("Yaadein kholo", "yaadein");
     await say("पहली याद खोलो", "yaadein-detail");
     await say("ये कहानी सुनाओ");
+    await simPage.getByTestId("approve-passage").waitFor();
+    assert(clips.length === 1, "32a. Voice cannot bypass passage approval");
+    await simPage.getByTestId("approve-passage").click();
     await simPage.waitForFunction(() => document.querySelector('[data-saathi-control="memory-play"]')?.getAttribute("aria-pressed") === "true",null,{timeout:5000});
     await audioState(false);
     assert(clips.length === 2 && /आम का अचार/.test(clips[1]), "32b. Voice reads the currently open memory");

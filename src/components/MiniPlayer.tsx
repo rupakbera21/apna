@@ -1,13 +1,13 @@
 "use client";
 
 import React from "react";
-import { Pause, Play, X } from "lucide-react";
+import { AudioLines, Pause, Play, X } from "lucide-react";
 import type { FamilyMember } from "@/lib/contracts";
 import { formatClock } from "@/lib/sample-data";
 import { FamilyAvatar } from "./FamilyAvatar";
 
 interface MiniPlayerProps {
-  speakerMember: FamilyMember;
+  speakerMember?: FamilyMember;
   title: string;
   subtitle: string;
   isPlaying: boolean;
@@ -55,9 +55,9 @@ export function MiniPlayer({
         type="button"
         className="apna-mini-expand"
         onClick={onExpand}
-        aria-label={`Open full radio player for ${title}`}
+        aria-label={`Open player for ${title}`}
       >
-        <FamilyAvatar member={speakerMember} size={36} />
+        {speakerMember ? <FamilyAvatar member={speakerMember} size={36} /> : <AudioLines aria-hidden="true" />}
         <div className="apna-mini-copy">
           <p className="apna-mini-title">{title}</p>
           <p className="apna-mini-sub">

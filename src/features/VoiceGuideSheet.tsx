@@ -586,8 +586,8 @@ export function VoiceGuideSheet({
 
           <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>
             {hindi
-              ? "आवाज़ और टेक्स्ट Sarvam AI के पास रह सकते हैं। नए निर्देश समझने के लिए टेक्स्ट Sarvam 105B को भेजा जाता है। सिर्फ़ डेमो की बातें बोलें। कहें “मेरी यादें खोलो”, “नीचे स्क्रॉल करो” या “वापस चलो”।"
-              : "Sarvam may store voice and text. New requests go to Sarvam 105B as text. Use demo details only. Try “Open my memories”, “Scroll down” or “Go back”."}
+              ? "पीहू एक एआई साथी है। आवाज़ और टेक्स्ट Sarvam AI के पास रह सकते हैं। नए निर्देश समझने के लिए टेक्स्ट Sarvam 105B को भेजा जाता है। सिर्फ़ डेमो की बातें बोलें। कहें “मेरी यादें खोलो”, “नीचे स्क्रॉल करो” या “वापस चलो”।"
+              : "Pihu is an AI companion. Sarvam may store voice and text. New requests go to Sarvam 105B as text. Use demo details only. Try “Open my memories”, “Scroll down” or “Go back”."}
           </p>
 
           {status === "error" && onAskPihu && <button className="apna-btn-secondary" onClick={onAskPihu}>

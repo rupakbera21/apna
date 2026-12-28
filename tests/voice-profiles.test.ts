@@ -53,14 +53,14 @@ describe("Centralized Voice Profiles", () => {
     expect(hi.actorId).toBe("dadi");
     expect(hi.speakerId).toBe("suman_hi_companion");
     expect(hi.deliveryStyle).toBe("gentle");
-    expect(hi.pace).toBe(0.88); // 0.91 - 0.03 caring
+    expect(hi.pace).toBe(0.86); // 0.89 - 0.03 caring
 
     const en = resolveVoiceProfile({
       actorId: "dadi",
       languageCode: "en-IN",
     });
     expect(en.speakerId).toBe("aparna_en_companion");
-    expect(en.pace).toBe(0.92);
+    expect(en.pace).toBe(0.90);
   });
 
   it("resolves Papa author to measured reassuring voice", () => {
@@ -228,7 +228,7 @@ describe("NarrateRequestSchema & Server Resolution", () => {
   it.each([
     ["rohan", "dev_en_conversational", 0.92],
     ["papa", "shubh_en_narration_gentle", 0.88],
-    ["dadi", "aparna_en_companion", 0.89],
+    ["dadi", "aparna_en_companion", 0.87],
     ["anjali", "roopa_en_conversational", 0.94],
   ] as const)("sends %s's English voice with tentative pacing", async (actorId, speaker, pace) => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
@@ -237,7 +237,7 @@ describe("NarrateRequestSchema & Server Resolution", () => {
     const result = await narrateWithBulbul({
       actorId, text: "It might rain.", languageCode: "en-IN", deliveryTone: "tentative",
     });
-    expect(result.profileVersion).toBe("v5");
+    expect(result.profileVersion).toBe("v6");
     expect(JSON.parse(String(spy.mock.calls[0][1]?.body))).toMatchObject({ speaker, pace });
   });
 

@@ -50,7 +50,7 @@ import {
 import { transcribeClip } from "@/lib/transcription";
 import { base64ToBlobUrl } from "@/lib/audio";
 import { resolveCallStarter } from "@/lib/call-starter";
-import { demoVoiceFamily, narrationRate, resolveVoiceProfile, VOICE_PROFILE_VERSION, type DeliveryTone, type VoiceActorId } from "@/lib/voice-profiles";
+import { demoVoiceFamily, narrationPlayback, resolveVoiceProfile, VOICE_PROFILE_VERSION, type DeliveryTone, type VoiceActorId } from "@/lib/voice-profiles";
 import {
   SANDBOX_FAMILY_ID,
   SHARMA_MEMBERS,
@@ -303,7 +303,7 @@ export function ApnaApp({
   const editionController = useRef<AbortController | null>(null);
   const editionCacheRef = useRef<Map<string, StoredEdition>>(new Map());
   const narrationReqSeqRef = useRef(0);
-  const narrationRates = useRef(new Map<string, number>());
+  const narrationRates = useRef(new Map<string, ReturnType<typeof narrationPlayback>>());
   const narrationCacheRef = useRef<Map<string, string>>(new Map());
   const narrationQueueRef = useRef<{
     chunks: string[];
@@ -706,8 +706,8 @@ export function ApnaApp({
         for (const url of rates.keys()) {
           if (![...narrationCacheRef.current.values()].includes(url)) rates.delete(url);
         }
-        const targetPace = resolveVoiceProfile({actorId,languageCode,deliveryTone,isMixedSource,voiceFamily}).pace;
-        rates.set(nextUrl, narrationRate(payload.pace, targetPace));
+        const profile = resolveVoiceProfile({actorId,languageCode,deliveryTone,isMixedSource,voiceFamily});
+        rates.set(nextUrl, narrationPlayback(payload.pace, profile));
         narrationCacheRef.current.set(cacheKey, nextUrl);
         autoplayRef.current = nextUrl;
         setActiveAudioKey(targetKey);
@@ -3561,9 +3561,9 @@ export function ApnaApp({
           preload="metadata"
           onLoadedMetadata={(e) => {
             const audio = e.currentTarget;
-            audio.preservesPitch = true;
-            audio.playbackRate = activeAudioSource === "narration"
-              ? (narrationRates.current.get(audio.currentSrc) ?? 1) : 1;
+            const tuning = activeAudioSource === "narration" ? narrationRates.current.get(audio.currentSrc) : undefined;
+            audio.preservesPitch = tuning?.preservesPitch ?? true;
+            audio.playbackRate = tuning?.playbackRate ?? 1;
             const d = e.currentTarget.duration;
             if (Number.isFinite(d) && d > 0) setDuration(d);
           }}

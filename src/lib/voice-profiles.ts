@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "./contracts";
 
-export const VOICE_PROFILE_VERSION = "v5";
+export const VOICE_PROFILE_VERSION = "v6";
 
 export const DeliveryToneSchema = z.enum([
   "everyday",
@@ -140,8 +140,8 @@ export const VOICE_PROFILES: Record<
   Partial<Record<SupportedLocale, VoiceProfile>>
 > = {
   pihu: {
-    "hi-IN": persona("pihu","hi-IN","roopa_hi_companion",0.96,"gentle","simran_hi_conversation"),
-    "en-IN": persona("pihu","en-IN","sophia_en_conversational",0.96,"friendly","simran_en_customer"),
+    "hi-IN": persona("pihu","hi-IN","roopa_hi_companion",0.94,"gentle","simran_hi_conversation"),
+    "en-IN": persona("pihu","en-IN","sophia_en_conversational",0.94,"friendly","simran_en_customer"),
   },
   mili: {
     "bn-IN": persona("mili","bn-IN","roopa_bn_conversational",1.03,"friendly","shreya_hi_conversational"),
@@ -208,7 +208,7 @@ export const VOICE_PROFILES: Record<
       languageCode: "hi-IN",
       speakerId: "suman_hi_companion",
       fallbackSpeakerId: "aparna_en_companion",
-      basePace: 0.91,
+      basePace: 0.89,
       deliveryStyle: "gentle",
       profileVersion: VOICE_PROFILE_VERSION,
     },
@@ -217,7 +217,7 @@ export const VOICE_PROFILES: Record<
       languageCode: "en-IN",
       speakerId: "aparna_en_companion",
       fallbackSpeakerId: "simran_en_customer",
-      basePace: 0.92,
+      basePace: 0.90,
       deliveryStyle: "gentle",
       profileVersion: VOICE_PROFILE_VERSION,
     },
@@ -343,4 +343,14 @@ export function narrationRate(
   if (typeof delivered !== "number" || !Number.isFinite(delivered) ||
       delivered < MIN_SAFE_PACE || delivered > MAX_SAFE_PACE) return 1;
   return Math.min(1.1, Math.max(0.92, target / delivered));
+}
+
+// Lower only Sharma Dadi's synthetic voice by about half a semitone.
+// Preserve pitch during compatibility corrections for older servers.
+export function narrationPlayback(delivered: unknown, profile: ResolvedVoiceConfig) {
+  const rate = narrationRate(delivered, profile.pace);
+  if (profile.actorId === "dadi" && rate === 1) {
+    return { playbackRate: 0.972, preservesPitch: false };
+  }
+  return { playbackRate: rate, preservesPitch: true };
 }

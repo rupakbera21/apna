@@ -6,7 +6,7 @@ import type { SaathiLocale } from "@/lib/voice-saathi-constants";
 import {
   getSaathiGoodbye,
   SAATHI_CONNECT_TIMEOUT_SECONDS,
-  SAATHI_GREETINGS,
+  getPihuGreeting,
   SAATHI_IDLE_TIMEOUT_MS,
   SAATHI_LANGUAGE_NAME,
   SAATHI_SAFETY_CAP_MS,
@@ -410,9 +410,7 @@ export function createVoiceAgentSession(opts: StartVoiceOptions): VoiceClientHan
         input_sample_rate: 16000,
         output_sample_rate: 16000,
         initial_language_name: SAATHI_LANGUAGE_NAME[opts.locale] as never,
-        initial_bot_message: opts.senior
-          ? opts.locale === "hi-IN" ? "नमस्ते! मैं पीहू हूँ, अपना की एआई साथी। आप कैसे हैं? घर की खबर सुनें?" : "Namaste, I’m Pihu, APNA’s AI guide. Would you like to hear from home?"
-          : SAATHI_GREETINGS[opts.locale],
+        initial_bot_message: getPihuGreeting(opts.locale, opts.senior),
       },
       audioInterface,
       audioLevelCallback: (level: { direction?: string; rms?: number }) => {

@@ -24,11 +24,19 @@ for (const [offset, val] of [
   bytes.writeUInt16LE(val, offset);
 bytes.write("data", 36);
 bytes.writeUInt32LE(16000, 40);
-const wav = { name: "test.wav", mimeType: "audio/wav", buffer: bytes };
+const video = process.env.STUDIO_MP4;
+const clip = video
+  ? {
+      name: "test.mp4",
+      mimeType: "video/mp4",
+      buffer: createRequire(import.meta.url)("node:fs").readFileSync(video),
+    }
+  : { name: "test.wav", mimeType: "audio/wav", buffer: bytes };
 try {
   for (const enabled of [false, true]) {
     const page = await browser.newPage({
       viewport: { width: 360, height: 740 },
+      deviceScaleFactor: process.env.STUDIO_CAPTURE ? 3 : 1,
     });
     page.setDefaultTimeout(30000);
     let starts = 0,
@@ -44,14 +52,14 @@ try {
       if (u.search) {
         polls++;
         return route.fulfill({
-          json: { state: "ready", url: base + "/sample.wav" },
+          json: { state: "ready", url: base + "/sample.media" },
         });
       }
       starts++;
       return route.fulfill({ json: { ticket: "demo" } });
     });
-    await page.route("**/sample.wav", (route) =>
-      route.fulfill({ body: bytes, contentType: "audio/wav" }),
+    await page.route("**/sample.media", (route) =>
+      route.fulfill({ body: clip.buffer, contentType: clip.mimeType }),
     );
     await page.goto(base, { waitUntil: "networkidle" });
     const click = (name) =>
@@ -62,7 +70,7 @@ try {
     const files = box.locator("input[type=file]"),
       checks = box.getByRole("checkbox"),
       selects = box.getByRole("combobox");
-    await files.first().setInputFiles(wav);
+    await files.first().setInputFiles(clip);
     await selects.last().selectOption("original");
     await checks.first().check();
     assert.equal(starts, 0);
@@ -80,13 +88,36 @@ try {
     assert.equal(starts, 0);
     if (enabled)
       await box.getByRole("button", { name: /Upload & dub/ }).click();
-    else await files.nth(1).setInputFiles(wav);
-    await box.locator("audio").nth(1).waitFor();
+    else await files.nth(1).setInputFiles(clip);
+    await box.locator("audio,video").nth(1).waitFor();
+    if (!enabled && process.env.STUDIO_CAPTURE) {
+      await page.getByRole("dialog").screenshot({
+        path: process.env.STUDIO_CAPTURE,
+        animations: "disabled",
+      });
+    }
+    const players = box.locator("audio,video");
+    for (const index of [0, 1]) {
+      await players.nth(index).evaluate(async (player) => {
+        player.loop = true;
+        await player.play();
+      });
+      await page.waitForFunction(
+        (i) =>
+          document.querySelectorAll("[data-studio] audio,[data-studio] video")[
+            i
+          ].currentTime > 0.05,
+        index,
+      );
+    }
+    assert(await players.first().evaluate((player) => player.paused));
+    const playing = await players.nth(1).elementHandle();
     assert.equal(starts, Number(enabled));
     assert.equal(polls, Number(enabled));
     assert(await box.evaluate((el) => el.scrollWidth <= el.clientWidth));
     await click("Close sheet");
     await box.waitFor({ state: "detached" });
+    await page.waitForFunction((player) => player.paused, playing);
     assert.deepEqual(errors, []);
     console.log(enabled ? "Mock paid flow PASS" : "Manual import PASS");
     await page.close();

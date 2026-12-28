@@ -68,7 +68,8 @@ export function Spotlight({scene,locale,step,count,item,close,change,run,toggle}
  },[]);
  useLayoutEffect(()=>{
    const card=panel.current!,dialog=modal.current!;
-   const target=Array.from(document.querySelectorAll<HTMLElement>('[data-tour="'+item.key+'"]')).find(el=>el.getClientRects().length);
+   const findTarget=()=>Array.from(document.querySelectorAll<HTMLElement>('[data-tour="'+item.key+'"]')).find(el=>el.getClientRects().length);
+   let target=findTarget();
    const ring=dialog.querySelector<HTMLElement>(".pi-ring")!;
    const position=()=>{
      const r=target?.getBoundingClientRect();
@@ -83,19 +84,50 @@ export function Spotlight({scene,locale,step,count,item,close,change,run,toggle}
      card.style.top=(down?r.bottom+14:Math.max(8,r.top-card.offsetHeight-14))+"px";
      card.dataset.side=down?"below":"above";
    };
-   if(target && getComputedStyle(target).position!=="fixed"){
+   const reveal=()=>{
+     if(!target || getComputedStyle(target).position==="fixed")return;
      const r=target.getBoundingClientRect();
      if(r.top<12||r.bottom>innerHeight-104||Math.max(innerHeight-r.bottom,r.top)<310)
        target.scrollIntoView({block:"start",behavior:"instant"});
-   }
+   };
+   // Transforms move the anchor without resizing it. Track finite entrance
+   // animations only, so the spotlight does no frame polling while idle.
+   let frame=0;
+   const track=()=>{
+     cancelAnimationFrame(frame);
+     position();
+     for(let el:HTMLElement|null|undefined=target;el;el=el.parentElement){
+       if(el.getAnimations().some(a=>a.playState==="running" &&
+         a.effect?.getComputedTiming().endTime!==Infinity)){
+         frame=requestAnimationFrame(track);
+         break;
+       }
+     }
+   };
+   const observer=new ResizeObserver(track);
+   const bind=()=>{
+     // Desktop and mobile have separate navigation buttons.
+     target=findTarget();
+     observer.disconnect();
+     observer.observe(card);
+     if(target){
+       observer.observe(target);
+       const content=target.closest(".apna-content");
+       if(content)observer.observe(content);
+     }
+     reveal();
+     track();
+   };
    card.scrollTop=0;
-   position();
-   const observer=new ResizeObserver(position);
-   if(target)observer.observe(target);
-   observer.observe(card);
-   window.addEventListener("resize",position);
+   bind();
+   window.addEventListener("resize",bind);
    window.addEventListener("scroll",position,true);
-   return ()=>{observer.disconnect();window.removeEventListener("resize",position);window.removeEventListener("scroll",position,true)};
+   return ()=>{
+     cancelAnimationFrame(frame);
+     observer.disconnect();
+     window.removeEventListener("resize",bind);
+     window.removeEventListener("scroll",position,true);
+   };
  },[item.key]);
  return <dialog className="pi-spot" ref={modal} aria-label={guidance[locale][0]} onCancel={e=>{e.preventDefault();close()}}>
    <button type="button" aria-label={item.label} onClick={run} className="pi-ring" data-anchor={item.key}/>

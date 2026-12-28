@@ -10,6 +10,67 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
 });
 try {
+  // Check a normal-motion first visit before any manual scroll can repair the ring.
+  const desktop = await browser.newPage({
+    viewport: { width: 1280, height: 703 },
+  });
+  await desktop.route("**/api/**", (r) =>
+    r.fulfill({ json: { enabled: false } }),
+  );
+  await desktop.goto(url);
+  for (const name of [
+    "60-second demo with Pihu →",
+    "See the memory",
+    "Find a question",
+    "Show me the controls",
+  ]) {
+    await desktop.getByRole("button", { name, exact: true }).click();
+  }
+  const ring = desktop.locator(".pi-ring:visible");
+  const checkAlignment = async () => {
+    await ring.waitFor();
+    const error = await ring.evaluate(async (el) => {
+      const target = [
+        ...document.querySelectorAll('[data-tour="' + el.dataset.anchor + '"]'),
+      ].find((t) => t.getClientRects().length);
+      for (let ancestor = target; ancestor; ancestor = ancestor.parentElement) {
+        await Promise.allSettled(
+          ancestor
+            .getAnimations()
+            .filter((a) => a.effect?.getComputedTiming().endTime !== Infinity)
+            .map((a) => a.finished),
+        );
+      }
+      await new Promise(requestAnimationFrame);
+      await new Promise(requestAnimationFrame);
+      const a = el.getBoundingClientRect(),
+        b = target.getBoundingClientRect();
+      return Math.max(
+        Math.abs(a.left - b.left + 4),
+        Math.abs(a.top - b.top + 4),
+        Math.abs(a.right - b.right - 4),
+        Math.abs(a.bottom - b.bottom - 4),
+      );
+    });
+    assert(error < 1, "Tour ring misplaced by " + error + "px");
+  };
+  for (let i = 0; i < 5; i++) {
+    await checkAlignment();
+    if (i === 3) {
+      await desktop.setViewportSize({ width: 390, height: 844 });
+      await checkAlignment();
+      await desktop.setViewportSize({ width: 1280, height: 703 });
+      await checkAlignment();
+    }
+    await desktop.getByTestId("pi-next").click();
+  }
+  await desktop.getByRole("button", { name: "Family", exact: true }).click();
+  await desktop.locator(".family-album").waitFor();
+  assert.equal(
+    await desktop.locator(".apna-desktop-rail .apna-person-row").count(),
+    0,
+  );
+  await desktop.close();
   const page = await browser.newPage({
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",

@@ -2,7 +2,7 @@ import React, { useContext, useId } from "react";
 import { Look } from "./HomeLook";
 
 // A moving postcard with a separate sky, neighbourhood and foreground.
-export function Street() {
+export const Street = React.memo(function Street() {
   const locale = useContext(Look),
     id = useId().replace(/:/g, "");
   const bridge = locale === "bn-IN",
@@ -253,4 +253,4 @@ export function Street() {
       </g>
     </svg>
   );
-}
+});

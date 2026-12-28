@@ -3301,7 +3301,7 @@ export function ApnaApp({
           <div className="family-postcard">
             <Street/>
             <div><h1 className="apna-heading">{displayFamilyName}</h1>
-            <span aria-hidden="true">{activeDemoMemberIds.map(id=><FamilyAvatar key={id} member={activeDemoMembers[id]} size={36}/>)}</span></div>
+            <span>{activeDemoFamily.cities}</span></div>
           </div>
           <DisplayOptions locale={activeDisplayLocale} intro={()=>{clearPlayer();setIntro(true)}}/>
           <button
@@ -3311,7 +3311,7 @@ export function ApnaApp({
             onClick={() => setFamilySheetOpen(true)}
             style={{ marginBottom: "8px" }}
           >
-            {familyText[activeDisplayLocale].choose} · {activeDemoFamily.cities}
+            {familyText[activeDisplayLocale].choose}
           </button>
           {contact && (
             <section className="apna-callout" data-saathi-contact={contact.id} aria-live="polite">
@@ -3479,7 +3479,7 @@ export function ApnaApp({
           <BrandLogo height={33}/>
           <BottomNav locale={activeDisplayLocale} active={activeNavTab} onNavigate={handleNav}
             onRecord={()=>{setReplyParentNoteId(null);setReplyTargetPrivate(null);navigateTo("record","forward")}}/>
-          {!isPrivateMode && <div className="neighbourhood"><Street/><strong>{displayFamilyName}</strong><span>{activeDemoFamily.cities}</span></div>}
+          {!isPrivateMode && screen!=="family" && <div className="neighbourhood"><Street/><strong>{displayFamilyName}</strong><span>{activeDemoFamily.cities}</span></div>}
         </div>}
         <main
           style={!isPrivateMode && activeDemoFamilyId.startsWith("local-") ? activeDemoFamily.themeVars as React.CSSProperties : undefined}
@@ -4009,7 +4009,7 @@ export function ApnaApp({
             </div>
           )}
 
-          {isPrivateMode && privateFamily.family && privateFamily.session ? (
+          {screen === "family" ? null : isPrivateMode && privateFamily.family && privateFamily.session ? (
             <div className="apna-rail-card">
               <h2 className="apna-rail-title">{privateFamily.family.name}</h2>
               <div className="apna-row-list">

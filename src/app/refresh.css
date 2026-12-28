@@ -1092,13 +1092,17 @@ html[data-night] .apna-size-btn.active {
   overflow-wrap: anywhere;
 }
 .family-postcard span {
-  display: flex;
-  padding-left: 7px;
+  font-size: 14px;
+  color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
-.family-postcard span > * {
-  margin-left: -7px;
-  border: 2px solid var(--paper-elevated);
-  border-radius: 50%;
+@media (min-width: 1140px) {
+  .wide-nav + main:is([data-screen="family"], [data-screen="calls"], [data-screen="yaadein"]) .apna-header > img[alt="APNA"] {
+    display: none !important;
+  }
+  .wide-nav + main .family-postcard .street {
+    height: 150px;
+  }
 }
 .family-album.apna-row-list {
   display: grid;

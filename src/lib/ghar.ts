@@ -12,22 +12,22 @@ import { reviewedEdition, visibleNotes } from "./selection";
 const copy: Record<SupportedLocale, [string, string, string, string, string]> =
   {
     "en-IN": [
-      "Call me before you add the spices.",
-      "Shall we have tea together on Thursday?",
-      "Can I hear your first line?",
+      "Rohan, give me a call before you add the spices, okay?",
+      "Mili, how about a cup of tea together on Thursday?",
+      "Kavin, let me hear that first line of yours, will you?",
       "Call {name}",
       "New",
     ],
     "hi-IN": [
-      "मसाला डालने से पहले मुझे फ़ोन करना।",
-      "गुरुवार को साथ में चाय पिएँ?",
-      "अपना पहला संवाद सुनाओगे?",
+      "रोहन बेटा, मसाला डालने से पहले ज़रा मुझे फ़ोन कर लेना, हाँ?",
+      "मिली, गुरुवार को साथ में चाय पिएँ?",
+      "कविन, अपनी पहली लाइन सुनाओगे मुझे?",
       "{name} को फ़ोन करें",
       "नया",
     ],
     "bn-IN": [
       "মশলা দেওয়ার আগে আমাকে ফোন করো।",
-      "বৃহস্পতিবার একসঙ্গে চা খাব?",
+      "মিলি, বৃহস্পতিবার দুজনে মিলে চা খাবি তো?",
       "প্রথম সংলাপটা শোনাবে?",
       "{name}কে ফোন করুন",
       "নতুন",
@@ -35,7 +35,7 @@ const copy: Record<SupportedLocale, [string, string, string, string, string]> =
     "ta-IN": [
       "மசாலா சேர்க்கும் முன் என்னைக் கூப்பிடு.",
       "வியாழன் சேர்ந்து தேநீர் குடிக்கலாமா?",
-      "முதல் வசனத்தைச் சொல்லிக் காட்டுவாயா?",
+      "கவின் கண்ணா, உன் முதல் வசனத்தை எனக்குச் சொல்லிக் காட்டுறியா?",
       "{name}க்கு அழைப்பு",
       "புதியது",
     ],
@@ -179,6 +179,7 @@ export function greetingEdition(
     id: "hello-" + home.id + "-" + lang,
     headline: text,
     spokenScript: text,
+    deliveryTone: home.id==="sharma-sandbox" ? "caring" : home.id==="chatterjee-sandbox" || home.id==="iyer-sandbox" ? "positive" : "everyday",
     languageCode: lang,
     noteTextFallback: undefined,
   };

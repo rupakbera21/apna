@@ -25,7 +25,7 @@ class Living:Window {
     bool talk,catchPending,clicked,drag,fields,follow=true,hidden,pause,full,reduced,dropped,shortBubble;
     long surface;
     double tx,ty,last,inspect,tick,idle,dx,dy,showProp,bubbleSince,anchor=.76,grabTime;
-    int floor,top,px=int.MinValue,py;
+    int dockReserve,floor,top,px=int.MinValue,py;
     System.Speech.Synthesis.SpeechSynthesizer speaker;
     double lastSpoken=-60;
     void CatchPhrase(){
@@ -50,7 +50,9 @@ class Living:Window {
         Background=Brushes.Transparent;Width=Height=168;Content=art;
         var screen=F.Screen.FromPoint(Desktop.Cursor);
         bird.Scale=Desktop.Scale(Desktop.Cursor);
-        floor=Desktop.Floor(screen);tx=screen.WorkingArea.Left+screen.WorkingArea.Width*anchor;ty=floor;
+        tx=screen.WorkingArea.Left+screen.WorkingArea.Width*anchor;
+        floor=Desktop.Floor(screen,tx,bird.Scale,0,out var support);
+        bird.Hover=!support;ty=floor;
         bird.Pin(tx,ty);
         SourceInitialized+=(s,e)=>{hwnd=new WindowInteropHelper(this).Handle;Desktop.Tool(hwnd);Place();};
         tray.Icon=System.Drawing.Icon.ExtractAssociatedIcon(System.Reflection.Assembly.GetExecutingAssembly().Location);
@@ -61,6 +63,16 @@ class Living:Window {
             var p=Desktop.Cursor;var area=F.Screen.FromPoint(p).WorkingArea;
             anchor=Motion.Limit((p.X-area.Left)/(double)area.Width,.12,.88);
             bird.Pin(p.X,p.Y);dropped=true;inspect=0;bird.Fly();});
+        var dock=new F.ToolStripMenuItem("Dock height");
+        foreach(int height in new[]{0,48,56,64,80,96,120}){
+            var item=new F.ToolStripMenuItem(height==0?"Auto · detect taskbar":height+" px (scaled)"){Checked=height==0};
+            item.Click+=(s,e)=>{
+                foreach(F.ToolStripMenuItem option in dock.DropDownItems)option.Checked=option==item;
+                dockReserve=height;inspect=0;
+            };
+            dock.DropDownItems.Add(item);
+        }
+        menu.Items.Add(dock);
         Toggle("Follow window edges",true,b=>follow=b);
         Toggle("Perch on focused text fields (position only)",false,b=>fields=b);
         Toggle("Speak when caught · installed voices",false,b=>talk=b);
@@ -152,7 +164,8 @@ class Living:Window {
         var area=screen.WorkingArea;
         var s=bird.Scale=Desktop.Scale(center);
         top=area.Top+(int)(125*s);
-        int next=Desktop.Floor(screen);
+        double landing=Motion.Limit(area.Left+anchor*area.Width,area.Left+72*s,area.Right-72*s);
+        int next=Desktop.Floor(screen,drag?p.X:landing,s,dockReserve,out bool supported);
         idle=Desktop.Idle;
         var app=home.IsVisible && home.ShowInTaskbar && home.WindowState==WindowState.Normal?new WindowInteropHelper(home).Handle:IntPtr.Zero;
         full=Desktop.Inspect(screen,now,fields,app,out var r,out long owner);
@@ -161,7 +174,7 @@ class Living:Window {
             floor=next;return;
         }
         if(!IsVisible && !home.Quitting)Show();
-        if(clicked || menu.Visible)return;
+        if(clicked || menu.Visible){floor=next;return;}
         if(comic.IsOpen){
             if(shortBubble && (owner!=surface || (owner!=0 && r.Top>=top && Abs(r.Top-ty)>4*s)))comic.IsOpen=false;
             else return;
@@ -170,6 +183,7 @@ class Living:Window {
         bool onEdge=(follow || (fields && owner<0)) && owner!=0 && r.Top<next &&
             Min(r.Right,area.Right)-Max(r.Left,area.Left)>2*pad;
 
+        bird.Hover=onEdge?r.Top<top:!supported;
         long dest=onEdge?owner:0;
         bool fell=(surface!=0&&dest==0)||(surface==0&&next>floor+8);
         if(onEdge){
@@ -196,8 +210,8 @@ class Living:Window {
         var p=Desktop.Cursor;
         if(now>=inspect){Sense(p,now);inspect=now+((hidden||full) ? .35 : .075);}
         bird.Reduced=reduced||!SystemParameters.ClientAreaAnimation;
-        bool slow=hidden||full||comic.IsOpen;
-        timer.Interval=TimeSpan.FromMilliseconds(slow?140:bird.State=="rest"&&!clicked?32:16);
+        bool slow=hidden||full||(comic.IsOpen&&!bird.Hover);
+        timer.Interval=TimeSpan.FromMilliseconds(slow?140:bird.State=="rest"&&!clicked&&!bird.Hover?32:16);
         if(slow)return;
         bird.Calm=snap?.senior==true;
         bird.Held=drag;
@@ -208,9 +222,9 @@ class Living:Window {
         }
         bird.Step(dt,tx,ty,top,floor,p.X,p.Y,idle);
         Place();
-        var prop=bird.Time<showProp?(snap?.mail==true?"letter":snap?.choice=="listen"?"radio":"phone"):"hand";
+        var prop=!bird.Hover && bird.Time<showProp?(snap?.mail==true?"letter":snap?.choice=="listen"?"radio":"phone"):"hand";
         if(!bird.Reduced && !drag && bird.State=="rest" && snap?.status=="listening"){
-            bird.Head=9;bird.Wing=35+3*Sin(bird.Time*4);
+            bird.Head=9;if(!bird.Hover)bird.Wing=35+3*Sin(bird.Time*4);
         }
         art.Draw(bird,prop);
         if(catchPending && !clicked && bird.State=="rest"){

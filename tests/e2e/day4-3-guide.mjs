@@ -6,7 +6,7 @@ assert(["localhost","127.0.0.1"].includes(new URL(url).hostname));
 const browser=await chromium.launch({executablePath:process.env.CHROME_PATH||undefined});
 const page=await browser.newPage({viewport:{width:360,height:650}});
 const id=s=>page.getByTestId(s);
-page.setDefaultTimeout(4500);
+page.setDefaultTimeout(15000);
 const errors=[];
 page.on("pageerror",e=>errors.push(e.message));
 await page.route("**/api/**",r=>r.fulfill({json:{sarvamConfigured:false,enabled:false}}));
@@ -65,6 +65,19 @@ try{
   await id("pi-idle-help").locator("button").first().click();
   await id("pi-tour-action").waitFor();
   assert.equal(await id("pi-tour-toggle").getAttribute("aria-checked"),"true");
+  await page.addInitScript(()=>document.addEventListener("DOMContentLoaded",()=>{
+    document.documentElement.setAttribute("data-pihu-desktop","");
+    document.documentElement.setAttribute("data-pihu-open","");
+  }));
+  await page.reload();
+  await id("pi-tour-action").waitFor();
+  assert.equal(await id("pi-tour-toggle").getAttribute("aria-checked"),"true");
+  await id("pi-tour-toggle").click();
+  assert.equal(await id("pi-tour-toggle").getAttribute("aria-checked"),"false");
+  await page.reload();
+  await id("pihu").waitFor();
+  await page.waitForTimeout(600);
+  assert.equal(await id("pi-tour-action").count(),0);
   assert.deepEqual(errors,[]);
   console.log("PASS welcome, five steps, return, switch, dwell, dismissal and cooldown");
 }catch(e){

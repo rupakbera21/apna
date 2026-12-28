@@ -7,10 +7,17 @@ Evergreen Runtime. This preview is unsigned. No admin access, auto-start
 registration or installer is required. Keep both managed DLLs, the loader
 and demo folder next to the executable.
 
+On first opening the Windows demo, Pihu starts the Ghar walkthrough.
+Turn off the switch or close the walkthrough to dismiss it. Reopen from
+Pihu when needed. The switch does not opt you into preference learning.
+
 Try these interactions
 
 1. On the desktop, move the pointer near Pihu. Hide and reveal the bottom
-   taskbar. On supported layouts she'll slip, flap, land and steady herself.
+   taskbar. Pihu uses window rectangles to find floating docks. With no visible
+   support she hovers. If your dock uses a full-screen overlay, right-click
+   Pihu → Dock height and choose the distance from the monitor bottom
+   to the top of the dock in scaled pixels. Auto restores detection.
 2. Restore a window, leave enough space above it and drag its title bar.
    Minimize it. Try a fullscreen video. Pihu should disappear in fullscreen
    and return afterwards. Pressing F11 may behave differently per app.

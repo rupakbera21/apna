@@ -4,7 +4,7 @@ using static System.Math;
 // Coordinates are the centre of the feet, in physical screen pixels.
 class Motion {
     public double X,Y,Angle,Head,Wing,EyeX,EyeY,Lid=1,Lift,Squash=1,Time;
-    public bool Held,Reduced,Sleeping,Calm=false;
+    public bool Hover,Held,Reduced,Sleeping,Calm=false;
     public string State="rest";
     public double Scale=1;
     double startX,startY,age,length,blink=2.7,knock=-10,joy=-10,stretch=15;
@@ -27,6 +27,13 @@ class Motion {
         else x=anchor<.5?l+pad:r-pad;
         feet=Min(floor,top+67*s);
     }
+    // Upper surface of a wide floating taskbar. All arguments are physical pixels.
+    public static bool Dock(double width,double height,double gap,double screenWidth,double scale){
+        return width>=Math.Min(screenWidth*.3,360*scale) && height>=18*scale &&
+            height<=136*scale && width>=height*3 && gap>=-12*scale && gap<=64*scale;
+    }
+    public double FloatOffset => Hover && !Reduced && !Held && State=="rest" ?
+        (Calm?2.3:4.1)*Sin(Time*4.6)+.65*Sin(Time*20) : 0;
     public static double BubbleOpacity(double age,bool caught){
         double t=Limit((age-(caught?2.4:12))/.9,0,1);
         return 1-t*t*(3-2*t);
@@ -68,7 +75,7 @@ class Motion {
             }
         }
         Y=Limit(Y,ceiling,floor);
-        Sleeping=idle>80 && !Held && State=="rest";
+        Sleeping=!Hover && idle>80 && !Held && State=="rest";
         double dx=(mx-X)/s,dy=(my-Y)/s+59;
         bool sees=!Sleeping && dx*dx+dy*dy<360*360;
         EyeX=Damp(EyeX,sees?Limit(dx/50,-2,2):0,14,dt);
@@ -86,6 +93,12 @@ class Motion {
             double k=t-knock;
             if(k<.82){double tap=Pow(Sin(PI*k/.41),4);hop=6*tap;bank=8*tap;flap=14*tap;}
             if(t-joy<.55)hop=12*Sin(PI*(t-joy)/.55);
+        }
+        if(Hover && !Held && State=="rest"){
+            // Asymmetric recovery stroke with a slow variation in beat frequency.
+            double phase=t*(Calm?18:24)+.52*Sin(3*t);
+            flap=43+39*Sin(phase)+6*Sin(phase*2);
+            bank+=2*Sin(t*3.2);
         }
         Head=Damp(Head,Sleeping?11:EyeX*2.8-9*wake+1.7*Sin(t*1.4)-bank*.32,11,dt);
         Angle=Damp(Angle,Calm?bank*.38:bank,17,dt);

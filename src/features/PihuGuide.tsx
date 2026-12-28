@@ -370,12 +370,26 @@ export function PihuGuide(p: Props) {
   useEffect(() => {
     if (!eligible) return;
     try {
+      if (document.documentElement.hasAttribute("data-pihu-desktop")) {
+        const start = () => {
+          if (!document.documentElement.hasAttribute("data-pihu-open") ||
+              localStorage.getItem("apna.pihu.desktop-tour.v1") ||
+              (senior && !sender) || document.querySelector("dialog[open],[role=dialog]")) return;
+          localStorage.setItem("apna.pihu.desktop-tour.v1", "1");
+          invite(false);
+          setOpen(true);
+          setStep(0);
+        };
+        window.addEventListener("pihu-open",start);
+        start();
+        return () => window.removeEventListener("pihu-open",start);
+      }
       if (!localStorage.getItem(tourSeen)) {
         localStorage.setItem(tourSeen, "1");
         invite(true);
       }
     } catch {}
-  }, [eligible]);
+  }, [eligible, senior, sender]);
   useEffect(()=>{
     if(p.startTour){ invite(false); setOpen(true); setStep(0); }
   },[p.startTour]);

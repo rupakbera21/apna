@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { ActorId, SupportedLocale } from "./contracts";
 
-export const VOICE_PROFILE_VERSION = "v2";
+export const VOICE_PROFILE_VERSION = "v3";
 
 export const DeliveryToneSchema = z.enum([
   "everyday",
@@ -104,7 +104,7 @@ export const VOICE_PROFILES: Record<
     "hi-IN": {
       actorId: "papa",
       languageCode: "hi-IN",
-      speakerId: "shubh_hi_customer",
+      speakerId: "shubh_en_narration_gentle",
       fallbackSpeakerId: "aditya_hi_conversational",
       basePace: 0.93,
       deliveryStyle: "reassuring",
@@ -124,9 +124,9 @@ export const VOICE_PROFILES: Record<
     "hi-IN": {
       actorId: "dadi",
       languageCode: "hi-IN",
-      speakerId: "ishita_hi_devotional",
-      fallbackSpeakerId: "kavya_hi_conversational",
-      basePace: 0.88,
+      speakerId: "kavya_hi_conversational",
+      fallbackSpeakerId: "aparna_en_companion",
+      basePace: 0.96,
       deliveryStyle: "gentle",
       profileVersion: VOICE_PROFILE_VERSION,
     },
@@ -135,7 +135,7 @@ export const VOICE_PROFILES: Record<
       languageCode: "en-IN",
       speakerId: "aparna_en_companion",
       fallbackSpeakerId: "simran_en_customer",
-      basePace: 0.89,
+      basePace: 0.95,
       deliveryStyle: "gentle",
       profileVersion: VOICE_PROFILE_VERSION,
     },
@@ -144,7 +144,7 @@ export const VOICE_PROFILES: Record<
     "hi-IN": {
       actorId: "anjali",
       languageCode: "hi-IN",
-      speakerId: "kavya_hi_conversational",
+      speakerId: "roopa_en_conversational",
       fallbackSpeakerId: "ishita_hi_devotional",
       basePace: 0.97,
       deliveryStyle: "friendly",
@@ -246,4 +246,15 @@ export function resolveVoiceProfile(options: {
     usedFallbackProfile:
       usedFallbackProfile || !exactProfile || speakerId !== profile.speakerId,
   };
+}
+
+// Guest builds may reach the previous voice service before a server rollout.
+// Match its reported pace to this profile without changing the speaker or pitch.
+export function narrationRate(
+  delivered: unknown,
+  target: number,
+): number {
+  if (typeof delivered !== "number" || !Number.isFinite(delivered) ||
+      delivered < MIN_SAFE_PACE || delivered > MAX_SAFE_PACE) return 1;
+  return Math.min(1.1, Math.max(0.92, target / delivered));
 }

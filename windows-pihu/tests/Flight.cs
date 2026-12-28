@@ -10,6 +10,21 @@ class Flight{
             Motion.Perch(0,600*s,10,0,1200*s,125*s,760*s,s,.75,out x,out y);
             Expect(x>600*s && y<300*s);
         }
+        Expect(Motion.Dock(1556,76,8,1996,1.5));
+        Expect(!Motion.Dock(240,76,8,1996,1.5));
+        Expect(!Motion.Dock(1556,760,8,1996,1.5));
+        Expect(!Motion.Dock(1556,76,440,1996,1.5));
+        var hover=new Motion{Hover=true};
+        hover.Pin(160,180);
+        double min=100,max=0;
+        for(int i=0;i<180;i++){
+            hover.Step(1d/60,160,180,125,700,0,0,130);
+            min=Math.Min(min,hover.Wing);max=Math.Max(max,hover.Wing);
+            Expect(!hover.Sleeping && Math.Abs(hover.FloatOffset)<5);
+        }
+        Expect(max-min>50);
+        hover.Reduced=true;hover.Step(.02,160,180,125,700,0,0,130);
+        Expect(hover.Wing==0 && hover.FloatOffset==0);
         Expect(Motion.BubbleOpacity(2,true)==1 && Motion.BubbleOpacity(3,true)<.5 && Motion.BubbleOpacity(3.4,true)==0);
         Expect(Motion.BubbleOpacity(4,false)==1 && Motion.BubbleOpacity(13,false)==0);
         foreach(double hz in new[]{24,30,60,120}){

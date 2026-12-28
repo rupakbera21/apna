@@ -7,6 +7,7 @@ import {
   MIN_SAFE_PACE,
   resolveVoiceProfile,
   VERIFIED_BULBUL_SPEAKERS,
+  narrationRate,
   VOICE_PROFILE_VERSION,
 } from "@/lib/voice-profiles";
 import { narrateWithBulbul } from "@/lib/server/sarvam/narrate";
@@ -49,16 +50,16 @@ describe("Centralized Voice Profiles", () => {
       deliveryTone: "caring",
     });
     expect(hi.actorId).toBe("dadi");
-    expect(hi.speakerId).toBe("ishita_hi_devotional");
+    expect(hi.speakerId).toBe("kavya_hi_conversational");
     expect(hi.deliveryStyle).toBe("gentle");
-    expect(hi.pace).toBe(0.85); // 0.88 - 0.03 caring
+    expect(hi.pace).toBe(0.93); // 0.96 - 0.03 caring
 
     const en = resolveVoiceProfile({
       actorId: "dadi",
       languageCode: "en-IN",
     });
     expect(en.speakerId).toBe("aparna_en_companion");
-    expect(en.pace).toBe(0.89);
+    expect(en.pace).toBe(0.95);
   });
 
   it("resolves Papa author to measured reassuring voice", () => {
@@ -67,7 +68,7 @@ describe("Centralized Voice Profiles", () => {
       languageCode: "hi-IN",
       deliveryTone: "everyday",
     });
-    expect(hi.speakerId).toBe("shubh_hi_customer");
+    expect(hi.speakerId).toBe("shubh_en_narration_gentle");
     expect(hi.deliveryStyle).toBe("reassuring");
     expect(hi.pace).toBe(0.93);
   });
@@ -78,7 +79,7 @@ describe("Centralized Voice Profiles", () => {
       languageCode: "hi-IN",
       deliveryTone: "positive",
     });
-    expect(hi.speakerId).toBe("kavya_hi_conversational");
+    expect(hi.speakerId).toBe("roopa_en_conversational");
     expect(hi.deliveryStyle).toBe("friendly");
     expect(hi.pace).toBe(0.99); // 0.97 + 0.02 positive
   });
@@ -211,14 +212,14 @@ describe("NarrateRequestSchema & Server Resolution", () => {
       speaker: "fake_client_voice_999",
     });
 
-    expect(res.speaker).toBe("shubh_hi_customer");
+    expect(res.speaker).toBe("shubh_en_narration_gentle");
     expect(res.profileId).toBe("papa");
     expect(res.pace).toBe(0.91); // 0.93 - 0.02 reminder
     expect(res.isLive).toBe(true);
 
     const [, init] = spy.mock.calls[0];
     const body = JSON.parse(String(init?.body));
-    expect(body.speaker).toBe("shubh_hi_customer");
+    expect(body.speaker).toBe("shubh_en_narration_gentle");
     expect(body.pace).toBe(0.91);
     expect(body.output_audio_codec).toBe("wav");
   });
@@ -226,7 +227,7 @@ describe("NarrateRequestSchema & Server Resolution", () => {
   it.each([
     ["rohan", "dev_en_conversational", 0.92],
     ["papa", "shubh_en_narration_gentle", 0.88],
-    ["dadi", "aparna_en_companion", 0.86],
+    ["dadi", "aparna_en_companion", 0.92],
     ["anjali", "roopa_en_conversational", 0.94],
   ] as const)("sends %s's English voice with tentative pacing", async (actorId, speaker, pace) => {
     const spy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
@@ -235,7 +236,7 @@ describe("NarrateRequestSchema & Server Resolution", () => {
     const result = await narrateWithBulbul({
       actorId, text: "It might rain.", languageCode: "en-IN", deliveryTone: "tentative",
     });
-    expect(result.profileVersion).toBe("v2");
+    expect(result.profileVersion).toBe("v3");
     expect(JSON.parse(String(spy.mock.calls[0][1]?.body))).toMatchObject({ speaker, pace });
   });
 
@@ -257,4 +258,12 @@ describe("NarrateRequestSchema & Server Resolution", () => {
       })
     ).rejects.toThrow(SarvamApiError);
   });
+});
+
+it("keeps new voices at native speed and corrects legacy guest pacing only within bounds", () => {
+  expect(narrationRate(.93,.93)).toBe(1);
+  expect(narrationRate(.85,.93)).toBeCloseTo(1.094,3);
+  expect(narrationRate(.82,1.06)).toBe(1.1);
+  expect(narrationRate(undefined,.93)).toBe(1);
+  expect(narrationRate(0,.93)).toBe(1);
 });

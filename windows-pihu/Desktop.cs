@@ -32,16 +32,38 @@ static class Desktop {
     public static Point Cursor { get{GetCursorPos(out var p);return p;} }
     public static double Idle { get{var i=new Input{size=8};return GetLastInputInfo(ref i)?unchecked((uint)Environment.TickCount-i.tick)/1000.0:0;} }
     public static double Scale(Point p)=>GetDpiForMonitor(MonitorFromPoint(p,2),0,out var dpi,out _)==0?dpi/96d:1;
-    public static int Floor(Screen s){
-        var b=s.Bounds;
-        foreach(string cls in new[]{"Shell_TrayWnd","Shell_SecondaryTrayWnd"}){
-            IntPtr h=IntPtr.Zero;
-            while((h=FindWindowEx(IntPtr.Zero,h,cls,null))!=IntPtr.Zero){
-                if(!GetWindowRect(h,out var r)||r.R<=b.Left||r.L>=b.Right||r.T<b.Bottom-b.Height/3||r.T>b.Bottom)continue;
-                return IsWindowVisible(h)&&b.Bottom-r.T>4?r.T:b.Bottom;
-            }
+    delegate bool Visit(IntPtr h,IntPtr data);
+    [DllImport("user32")] static extern bool EnumWindows(Visit callback,IntPtr data);
+    [DllImport("dwmapi",EntryPoint="DwmGetWindowAttribute")]
+    static extern int Cloaked(IntPtr h,int id,out int value,int size);
+    // Geometry only. Never inspect text, process names or desktop pixels.
+    public static int Floor(Screen screen,double x,double scale,int reserve,out bool supported){
+        var b=screen.Bounds;
+        int y=screen.WorkingArea.Bottom;
+        bool found=y<b.Bottom;
+        EnumWindows((h,unused)=>{
+            if(!IsWindowVisible(h)||IsIconic(h))return true;
+            GetWindowThreadProcessId(h,out uint pid);
+            if(pid==self || !GetWindowRect(h,out var raw) || raw.T<b.Bottom-215*scale || raw.T>=b.Bottom)return true;
+            if(Cloaked(h,14,out int hidden,4)==0 && hidden!=0)return true;
+            var cls=new System.Text.StringBuilder(64);
+            GetClassName(h,cls,cls.Capacity);
+            bool task=cls.ToString()=="Shell_TrayWnd" || cls.ToString()=="Shell_SecondaryTrayWnd";
+            if(!task && (GetWindowLong(h,-20)&(8|128|0x80000))==0)return true;
+            if(DwmGetWindowAttribute(h,9,out var r,16)!=0)r=raw;
+            if(r.R<=b.Left||r.L>=b.Right || x<r.L-56*scale || x>r.R+56*scale)return true;
+            if(!Motion.Dock(r.R-r.L,r.B-r.T,b.Bottom-r.B,b.Width,scale))return true;
+            if(r.T<y){y=r.T;found=x>=r.L+14*scale && x<=r.R-14*scale;}
+            return true;
+        },IntPtr.Zero);
+        if(reserve>0){
+            int manual=b.Bottom-(int)Round(reserve*scale);
+            if(manual<y){y=manual;found=true;}
         }
-        return s.WorkingArea.Bottom;
+        // Full-screen transparent dock hosts may not expose a usable window rectangle.
+        // Hover clear of them instead of landing on an imaginary desktop edge.
+        supported=found;
+        return found?y:Min(y,b.Bottom-(int)Round(76*scale));
     }
     static readonly uint self=(uint)System.Diagnostics.Process.GetCurrentProcess().Id;
     static bool pending;

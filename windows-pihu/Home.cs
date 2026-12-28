@@ -15,7 +15,7 @@ public class Snapshot {
     public Dictionary<string,string> actions;
 }
 class Home:Window {
-    readonly string page;
+    readonly string page,mode;
     readonly bool live;
     void Suspend(){
         if(view.CoreWebView2==null)return;
@@ -27,7 +27,7 @@ class Home:Window {
     public bool LoadedApp,Quitting;
     public Action<Snapshot> Update;
     public Home(){
-        string mode=Environment.GetEnvironmentVariable("PIHU_APNA_MODE");
+        mode=Environment.GetEnvironmentVariable("PIHU_APNA_MODE");
         live=mode=="voice"||mode=="family"||mode=="guest"||mode=="sync";
         page=live?"http://127.0.0.1:"+(mode=="voice"?43170:mode=="family"?43171:mode=="guest"?43172:43173)+"/":"https://pihu.example/index.html";
         Title="APNA   ·   Living Pihu   /   "+(live?(mode=="guest"?"Guest":mode=="voice"?"Sarvam Voice":"Private Family"):"Offline demo");
@@ -73,6 +73,7 @@ class Home:Window {
             var core=view.CoreWebView2;
             await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
                 document.addEventListener('DOMContentLoaded',()=>{
+                    document.documentElement.setAttribute('data-pihu-desktop','');
                     const style=document.createElement('style');
                     style.textContent='*{scrollbar-width:none!important}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
                     document.head.appendChild(style);
@@ -145,11 +146,25 @@ class Home:Window {
                     Update(a);
                 }catch(ArgumentException){}catch(InvalidOperationException){}
             };
+            core.NavigationCompleted+=async(s,e)=>{
+                if(!e.IsSuccess || Quitting || core.Source!=page)return;
+                if(IsVisible && WindowState==WindowState.Normal){OfferTour();return;}
+                if(mode!="guest" && live)return;
+                try{
+                    var first=await core.ExecuteScriptAsync("localStorage.getItem('apna.pihu.desktop-tour.v1')===null");
+                    if(first=="true" && !Quitting && !ShowInTaskbar)Send(null,"open");
+                }catch(InvalidOperationException){ /* closed during startup */ }
+            };
             core.Navigate(page);
         }catch(Exception){MessageBox.Show("APNA requires Microsoft Edge WebView2 Runtime and the complete extracted folder. Pihu can still perch.","Living Pihu");}
     }
+    void OfferTour(){
+        if(view.CoreWebView2!=null)
+            _=view.ExecuteScriptAsync("document.documentElement.setAttribute('data-pihu-open','');window.dispatchEvent(new Event('pihu-open'))");
+    }
     public void Send(string token,string action){
         if(action!="tick" && action!="learning" && action!="quiet" && action!="forget"){if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;ShowInTaskbar=true;ShowActivated=true;Show();WindowState=WindowState.Normal;if(!positioned){FitPhone();positioned=true;}Activate();}
+        if(action=="open" || action=="guide")OfferTour();
         if(LoadedApp && token!=null)view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new{token,action}));
     }
     public void Quit(){Quitting=true;view.Dispose();Close();}

@@ -41,6 +41,7 @@ class Bird : Canvas {
         var root=Matrix.Identity;
         root.ScaleAt(1+(1-m.Squash)*.55,m.Squash,80,144);
         root.RotateAt(m.Angle,80,113);
+        root.Translate(0,m.FloatOffset);
         pose.RenderTransform=new MatrixTransform(root);
         var head=Matrix.Identity;
         head.RotateAt(m.Head,80,80);head.Translate(0,-m.Lift);

@@ -15,3 +15,11 @@ export function pihuPlaybackTone() {
     return samples;
   };
 }
+
+// About one semitone up, shared by the live PCM timeline and Pihu clips.
+export const PIHU_LIFT = 1.06;
+export function tunePihuClip(audio: HTMLAudioElement) {
+  audio.preservesPitch = false;
+  audio.defaultPlaybackRate = PIHU_LIFT;
+  audio.playbackRate = PIHU_LIFT;
+}

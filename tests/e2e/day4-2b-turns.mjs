@@ -15,7 +15,7 @@ const browser = await chromium.launch({
     "--use-fake-ui-for-media-stream",
   ],
 });
-const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+const page = await browser.newPage({ reducedMotion: "reduce", viewport: { width: 360, height: 800 } });
 const id = (x) => page.getByTestId(x);
 const guest=new URL(root).origin==="http://127.0.0.1:43172";
 const spoken=[];
@@ -81,6 +81,7 @@ const language = async (l) => {
 };
 try {
   await page.goto(root, { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.getByRole("button", {name:"Skip intro",exact:true}).click();
   await id("pihu").waitFor({ timeout: 120000 });
   for (const l of [
     "en",
@@ -102,6 +103,7 @@ try {
       l + "-IN",
     );
     await enter(await id("turn-input").getAttribute("placeholder"));
+    await id("turn-next").waitFor({timeout:6000}).catch(async e=>{ console.log(l, await page.locator(".pi-question").innerText()); throw e; });
     assert.match(await id("turn-next").innerText(), /Dadi|दादी/);
     assert.equal(
       await page.locator(".pi-question [data-trim]").getAttribute("data-trim"),

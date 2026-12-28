@@ -237,7 +237,7 @@ describe("NarrateRequestSchema & Server Resolution", () => {
     const result = await narrateWithBulbul({
       actorId, text: "It might rain.", languageCode: "en-IN", deliveryTone: "tentative",
     });
-    expect(result.profileVersion).toBe("v6");
+    expect(result.profileVersion).toBe("v7");
     expect(JSON.parse(String(spy.mock.calls[0][1]?.body))).toMatchObject({ speaker, pace });
   });
 

@@ -2,9 +2,8 @@
 import {getUiCatalog} from "@/lib/i18n/messages";
 import {toolLabels} from "@/lib/i18n/tools";
 import { useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronRight } from "lucide-react";
 import { BottomSheet } from "@/components/BottomSheet";
-import { Pihu } from "@/components/Pihu";
 import { FamilyAvatar } from "@/components/FamilyAvatar";
 import { weekly, coworkDraft } from "@/lib/weekly";
 import type { ActorId, FamilyNote, SupportedLocale } from "@/lib/contracts";
@@ -135,7 +134,7 @@ export function WeeklyBrief({
         data-testid="weekly-brief"
         onClick={() => setOpen(true)}
       >
-        <Pihu scene={home.sceneClass} size={58} prop="phone" />
+        <CalendarDays size={21} aria-hidden="true" />
         <span>
           <strong>{title}</strong>
           <small>

@@ -329,7 +329,7 @@ export function RadioView({
         </div>
       )}
 
-      {isCompleted && !isPlaying && (
+      {isCompleted && !isPlaying && !pendingLanguage && !isGeneratingAudio && (
         <div className="apna-completed-note" role="status">
           <CheckCircle2 size={16} />
           <span>

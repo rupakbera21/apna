@@ -1,3 +1,4 @@
+import { tunePihuClip } from "./pihu-tone";
 import type { SupportedLocale } from "./contracts";
 
 export type SaathiLocale = "hi-IN" | "en-IN";
@@ -69,72 +70,58 @@ export const SAATHI_STATUS_LABELS = {
   },
 } as const;
 
-/**
- * Plays the short localized farewell once via browser speechSynthesis when
- * available. Cancels cleanly via the returned cancel function. Never throws.
- */
+// Only fixed UI copy is sent. Reuse the short clip in memory for this page.
+const goodbyes = new Map<string, string>();
 export function speakGoodbyeOnce(
   locale: SaathiLocale,
   onDone: () => void,
-  textOverride?: string
+  text = SAATHI_GOODBYE[locale],
 ): () => void {
+  const controller = new AbortController();
+  const key = locale + text;
+  let audio: HTMLAudioElement | undefined;
   let finished = false;
-  let fallback: ReturnType<typeof setTimeout> | undefined;
-  // Retain readable text if synthesis is missing or no voice is installed.
-  const showText = () => {
-    if (!finished && !fallback) fallback = setTimeout(finish, 1800);
-  };
-  const finish = () => {
+  const finish = (notify = true) => {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
-    clearTimeout(fallback);
-    onDone();
-  };
-
-  const timer = setTimeout(() => {
-    if (typeof window !== "undefined" && "speechSynthesis" in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore cancel errors
-      }
+    controller.abort();
+    if (audio) {
+      audio.onended = audio.onerror = null;
+      audio.pause();
+      audio.removeAttribute("src");
     }
-    finish();
-  }, 5_000);
-
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) {
-    showText();
-    return () => {
-      clearTimeout(timer);
-      clearTimeout(fallback);
-    };
-  }
-
-  try {
-    const synth = window.speechSynthesis;
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(textOverride ?? SAATHI_GOODBYE[locale]);
-    utter.lang = locale;
-    utter.rate = 0.96;
-    utter.onend = finish;
-    utter.onerror = showText;
-    synth.speak(utter);
-    return () => {
-      finished = true;
-      clearTimeout(timer);
-      clearTimeout(fallback);
-      try {
-        synth.cancel();
-      } catch {
-        // Ignore cancel errors
-      }
-    };
-  } catch {
-    showText();
-    return () => {
-      clearTimeout(timer);
-      clearTimeout(fallback);
-    };
-  }
+    if (notify) onDone();
+  };
+  let timer = setTimeout(() => finish(), 4000);
+  const textOnly = () => {
+    if (finished) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => finish(), 2200);
+  };
+  void (async () => {
+    let clip = goodbyes.get(key);
+    if (!clip) {
+      const response = await fetch("/api/narrate", {
+        method: "POST", signal: controller.signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ actorId: "pihu", languageCode: locale, text }),
+      });
+      if (!response.ok) return textOnly();
+      const result = await response.json();
+      if (finished) return;
+      if (result.speaker !== "aparna_hi_kyc" || !result.audioBase64?.startsWith("UklGR")) return textOnly();
+      clip = "data:audio/wav;base64," + result.audioBase64;
+      goodbyes.set(key, clip);
+    }
+    if (finished) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => finish(), 9000);
+    audio = new Audio(clip);
+    tunePihuClip(audio);
+    audio.onended = () => finish();
+    audio.onerror = textOnly;
+    await audio.play();
+  })().catch(textOnly);
+  return () => finish(false);
 }

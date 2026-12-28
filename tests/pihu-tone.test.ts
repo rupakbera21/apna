@@ -24,3 +24,7 @@ it.each(["sharma", "iyer", "chatterjee"] as const)("scopes elder pitch to Sharma
     : { playbackRate: 1, preservesPitch: true });
   expect(narrationPlayback(1.05, profile).preservesPitch).toBe(true);
 });
+
+it.each(["en-IN", "hi-IN", "bn-IN", "ta-IN"] as const)("keeps Aparna KYC for Pihu in %s", languageCode => {
+  expect(resolveVoiceProfile({ actorId:"pihu", languageCode }).speakerId).toBe("aparna_hi_kyc");
+});

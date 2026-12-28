@@ -1,4 +1,5 @@
 "use client";
+import { tunePihuClip } from "@/lib/pihu-tone";
 import React, { useEffect, useRef, useState } from "react";
 import type { Perch } from "./PihuCompanion";
 import {
@@ -305,6 +306,7 @@ export function PihuGuide(p: Props) {
         )
           throw Error("audio");
         const audio = new Audio("data:audio/wav;base64," + result.audioBase64);
+          tunePihuClip(audio);
         player.current = audio;
         audio.onplaying = () => {
           if (player.current === audio) {

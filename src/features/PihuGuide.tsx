@@ -35,6 +35,7 @@ type PiPWindow = Window & {
   };
 };
 type Props = {
+  playback?: "loading" | "playing";
   startTour?: boolean;
   startAsk?: boolean;
   guestTurnMode?: boolean;
@@ -505,10 +506,13 @@ export function PihuGuide(p: Props) {
           <Pihu
             size={78}
             scene={scene}
-            prop={fresh && !reminder ? "radio" : "phone"}
+            prop={p.playback || (fresh && !reminder) ? "radio" : "phone"}
+            level={p.playback==="playing" ? 0.3 : 0}
             mood={
               offset.x || offset.y
                 ? "fly"
+                : p.playback === "playing" ? "listening"
+                : p.playback === "loading" ? "thinking"
                 : happy
                   ? "happy"
                   : hint && !quiet

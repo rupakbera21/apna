@@ -19,7 +19,7 @@ type WelcomeCopy = [
 export const welcomeCopy: Record<SupportedLocale, WelcomeCopy> = {
   "en-IN": [
     "When did you last call home?",
-    "Sometimes we don’t call because we don’t know what to say.",
+    "Hear a family voice note. Find a memory and a question to ask.",
     "APNA gives you a reason to call.",
     "Choose a family to explore",
     "60-second demo with Pihu →",

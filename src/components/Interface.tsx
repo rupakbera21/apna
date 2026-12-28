@@ -1,4 +1,5 @@
 "use client";
+import { familyText } from "@/lib/i18n/family";
 import React, { useEffect, useState } from "react";
 import { Moon, Sun, WifiOff, Compass } from "lucide-react";
 import type { SupportedLocale } from "@/lib/languages";
@@ -18,7 +19,14 @@ export const labels: Record<SupportedLocale, [string, string]> = {
   "pa-IN": ["ਅਗਲੀ ਕਾਲ ਉੱਤੇ ਪੁੱਛੋ", "ਸੁਣ ਲਿਆ। ਦੁਬਾਰਾ ਸੁਣ ਸਕਦੇ ਹੋ।"],
   "or-IN": ["ପରବର୍ତ୍ତୀ କଲ୍‌ରେ ପଚାରନ୍ତୁ", "ସରିଲା। ପୁଣି ଶୁଣିପାରିବେ।"],
 };
-export function DisplayOptions({ intro }: { intro?: () => void }) {
+export function DisplayOptions({
+  intro,
+  locale = "en-IN",
+}: {
+  locale?: SupportedLocale;
+  intro?: () => void;
+}) {
+  const words = familyText[locale];
   const [night, set] = useState(
     () =>
       typeof document !== "undefined" &&
@@ -35,12 +43,12 @@ export function DisplayOptions({ intro }: { intro?: () => void }) {
     <div className="display-options">
       {intro && (
         <button onClick={intro}>
-          <Compass size={17} /> Replay introduction
+          <Compass size={17} /> {words.replay}
         </button>
       )}
       <button aria-pressed={night} onClick={toggle}>
         {night ? <Sun size={17} /> : <Moon size={17} />}
-        {night ? "Day mode" : "Night mode"}
+        {night ? words.day : words.night}
       </button>
     </div>
   );

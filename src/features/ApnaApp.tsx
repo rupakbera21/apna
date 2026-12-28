@@ -1,4 +1,5 @@
 "use client";
+import {familyText} from "@/lib/i18n/family";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { homeNotes, incomingNotes, openingMessage, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
@@ -54,7 +55,7 @@ import {
   getTimeAwareGreeting,
 } from "@/lib/sample-data";
 import {
-  DEFAULT_DEMO_FAMILY_ID,
+  DEFAULT_DEMO_FAMILY_ID, DEMO_FAMILY_IDS,
   getDemoFamily,
 
   type DemoFamilyId,
@@ -75,6 +76,7 @@ import { TransistorHero } from "@/components/TransistorHero";
 import { BottomNav, type NavTab } from "@/components/BottomNav";
 import { BottomSheet } from "@/components/BottomSheet";
 import { MiniPlayer } from "@/components/MiniPlayer";
+import {welcomeCopy} from "@/lib/i18n/welcome";
 import {Welcome,welcomeKey,type Entry} from "./Welcome";
 import {Look,homeLook,Embroidery} from "@/components/HomeLook";
 import {Street} from "@/components/Street";
@@ -2721,11 +2723,16 @@ export function ApnaApp({
     scopedAnalysis?.decision.suppressedForSensitivity ||
     scopedAnalysis?.decision.nextStep === "skip"
   );
+  const samplePrompt = !isPrivateMode && !activeDemoFamilyId.startsWith("local-") &&
+    resolvedSource?.sourceKind==="note" && resolvedSource.contactId==="dadi" &&
+    incoming && incoming.id===resolvedSource.sourceId && greetingEdition(activeDemoFamily,incoming,activeDisplayLocale)
+    ? [uiCatalog.home.pickleQuestion, welcomeCopy[activeDisplayLocale][13], welcomeCopy[activeDisplayLocale][14]][DEMO_FAMILY_IDS.findIndex(id=>id===activeDemoFamilyId)]
+    : undefined;
   const activeQuestion = isSuppressed
     ? null
     : scopedAnalysis
       ? scopedAnalysis.question
-      : activeHandoff ? activeHandoff.question : callStarter.question ?? null;
+      : activeHandoff ? activeHandoff.question : callStarter.question ?? samplePrompt ?? null;
   const playableText = isSuppressed || !resolvedSource
     ? ""
     : (activeQuestion ?? resolvedSource.approvedText).trim();
@@ -3034,7 +3041,7 @@ export function ApnaApp({
     return ()=>window.removeEventListener("apna-widget",open);
   },[activeDemoFamily.sceneClass,activeDisplayLocale,showSplash,companionBlocked,isPrivateMode,demoFamiliesEnabled,perch.quiet,newMail,home,navigateTo]);
   const guide = !isPrivateMode && !showSplash && !saathiCompact?.active && (
-    <PihuGuide startAsk={widgetRequest==="ask"} startTour={widgetRequest==="tour"} perch={perch} due={!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick} detached={!!companionWindow.host || floating===companionKey} blocked={companionBlocked || isPlaying || isGeneratingAudio} float={()=>{companionWindow.host?.close();setFloating(companionKey)}} key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
+    <PihuGuide playback={isPlaying?"playing":isGeneratingAudio?"loading":undefined} startAsk={widgetRequest==="ask"} startTour={widgetRequest==="tour"} perch={perch} due={!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick} detached={!!companionWindow.host || floating===companionKey} blocked={companionBlocked || isPlaying || isGeneratingAudio} float={()=>{companionWindow.host?.close();setFloating(companionKey)}} key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
       locale={activeDisplayLocale} senior={currentMember.simpleView}
       viewer={activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? currentMember.hindiName : currentMember.name}
       memberNames={activeDemoMemberIds.flatMap(id=>[activeDemoMembers[id].name,activeDemoMembers[id].hindiName])}
@@ -3237,9 +3244,9 @@ export function ApnaApp({
     setIntro(false);
     setShowSplash(false);
     try{localStorage.setItem(welcomeKey,"1");localStorage.setItem(tourSeen,"1")}catch{}
-    if(entry==="skip"){if(language)selectAppLanguage(language);return}
-    if(entry==="setup"){setSetupLanguage(language);setSetupFirst(true);setFamilySheetOpen(true);return}
-    const family=(["sharma-sandbox","chatterjee-sandbox","iyer-sandbox"] as const)[i];
+    if(entry==="skip" && (DEMO_FAMILY_IDS[i]===activeDemoFamilyId || i<0)){if(language)selectAppLanguage(language);return}
+    if(entry==="setup"){setSetupLanguage(language??activeDisplayLocale);setSetupFirst(true);setFamilySheetOpen(true);return}
+    const family=DEMO_FAMILY_IDS[i];
     const actor=entry==="senior"?"dadi":"rohan";
     if(language){
       saveLanguagePrefs(family,actor,{version:1,displayLocale:language,listeningLocale:language,captureLocale:language});
@@ -3259,7 +3266,7 @@ export function ApnaApp({
             <BrandLogo variant="dark" height={28} />
             <span className="apna-sandbox-note">Private family</span>
           </header>
-          <DisplayOptions/>
+          <DisplayOptions locale={activeDisplayLocale} />
           <h1 className="apna-heading">{privateFamily.family.name}</h1>
           <p className="apna-muted">
             Signed in as {activeDisplayName}. Only members of this household can see shared updates.
@@ -3289,10 +3296,14 @@ export function ApnaApp({
         <>
           <header className="apna-header">
             <BrandLogo variant="dark" height={28} />
-            <span className="apna-sandbox-note">Fictional demo</span>
+            <span className="apna-sandbox-note">{activeDisplayLocale==="en-IN"?"Fictional demo":uiCatalog.home.demoSuffix}</span>
           </header>
-          <h1 className="apna-heading">{displayFamilyName}</h1>
-          <DisplayOptions intro={()=>setIntro(true)}/>
+          <div className="family-postcard">
+            <Street/>
+            <div><h1 className="apna-heading">{displayFamilyName}</h1>
+            <span aria-hidden="true">{activeDemoMemberIds.map(id=><FamilyAvatar key={id} member={activeDemoMembers[id]} size={36}/>)}</span></div>
+          </div>
+          <DisplayOptions locale={activeDisplayLocale} intro={()=>{clearPlayer();setIntro(true)}}/>
           <button
             type="button"
             className="apna-btn-secondary"
@@ -3300,7 +3311,7 @@ export function ApnaApp({
             onClick={() => setFamilySheetOpen(true)}
             style={{ marginBottom: "8px" }}
           >
-            Choose a demo family · {activeDemoFamily.cities}
+            {familyText[activeDisplayLocale].choose} · {activeDemoFamily.cities}
           </button>
           {contact && (
             <section className="apna-callout" data-saathi-contact={contact.id} aria-live="polite">
@@ -3326,11 +3337,9 @@ export function ApnaApp({
             </section>
           )}
           <p className="apna-muted">
-            Switch between household views inside this sandbox to hear how APNA
-            feels for {activeDemoMemberIds.map((id) => activeDemoMembers[id].name).join(" and ")}.
+            {activeDisplayLocale==="en-IN"?"Choose someone to see APNA through their eyes.":uiCatalog.home.switchPerson}
           </p>
-
-          <div className="apna-row-list">
+          <div className="apna-row-list family-album">
             {activeDemoMemberIds.map((id) => {
               const m = activeDemoMembers[id];
               const isCurrent = id === activeActor;
@@ -3338,7 +3347,7 @@ export function ApnaApp({
                 <button
                   key={id}
                   type="button"
-                  className="apna-person-row"
+                  className="apna-person-row" aria-pressed={isCurrent}
                   onClick={() => {
                     changeActor(id);
                   }}
@@ -3346,7 +3355,7 @@ export function ApnaApp({
                   <FamilyAvatar member={m} size={48} />
                   <div className="apna-person-body">
                     <p className="apna-person-name">
-                      {m.name} {isCurrent ? "· Active" : ""}
+                      {activeDisplayLocale===activeDemoFamily.primaryIndicLocale?m.hindiName:m.name} {isCurrent ? "· "+familyText[activeDisplayLocale].active : ""}
                     </p>
                     <p className="apna-person-text">{m.role}</p>
                   </div>
@@ -3362,7 +3371,7 @@ export function ApnaApp({
             onClick={() => setResetSheetOpen(true)}
           >
             <RotateCcw size={16} />
-            Reset this demo
+            {familyText[activeDisplayLocale].reset}
           </button>
         </>
       )}
@@ -3463,7 +3472,7 @@ export function ApnaApp({
         />
       )}
 
-      {intro && !isPrivateMode ? <Welcome initialLanguage={activeDisplayLocale} finish={finishIntro} allowSetup={allowSetup}/> : showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+      {intro && !isPrivateMode ? <Welcome initialFamily={activeDemoFamilyId} initialLanguage={activeDisplayLocale} finish={finishIntro} allowSetup={allowSetup}/> : showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
       <div className="apna-desktop-layout">
         {showBottomNav && <div className="wide-nav">
@@ -4053,7 +4062,7 @@ export function ApnaApp({
                           className="apna-person-name"
                           style={{ fontSize: "14.5px" }}
                         >
-                          {m.name} {isCurrent ? "· Active" : ""}
+                          {activeDisplayLocale===activeDemoFamily.primaryIndicLocale?m.hindiName:m.name} {isCurrent ? "· "+familyText[activeDisplayLocale].active : ""}
                         </p>
                         <p className="apna-person-text" style={{ fontSize: "12.5px" }}>
                           {m.role}
@@ -4179,7 +4188,7 @@ export function ApnaApp({
 
       <DemoFamilySheet
         key={String(familySheetOpen)}
-        homes={homes} allowSetup={allowSetup} startCreating={setupFirst} initialLanguage={setupFirst?setupLanguage:undefined}
+        homes={homes} allowSetup={allowSetup} startCreating={setupFirst} initialLanguage={setupFirst?setupLanguage:activeDisplayLocale}
         onCreate={home=>{setSetupFirst(false);setHomes(prev=>[...prev,home]);switchDemoFamily(home.id,false,home)}}
         open={familySheetOpen && !isPrivateMode && demoFamiliesEnabled}
         activeFamilyId={activeDemoFamilyId}

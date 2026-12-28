@@ -10,6 +10,7 @@ import {
   Accessibility,
   Check,
 } from "lucide-react";
+import { useDemoVoice } from "./useDemoVoice";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Pihu } from "@/components/Pihu";
 import { Street } from "@/components/Street";
@@ -22,6 +23,19 @@ import { LANGUAGE_LIST, type SupportedLocale } from "@/lib/languages";
 import { getUiCatalog } from "@/lib/i18n/messages";
 import { reading, previewNotice } from "@/lib/i18n/reading";
 import { welcomeCopy } from "@/lib/i18n/welcome";
+const guide: Record<SupportedLocale, string> = {
+  "en-IN": "Show me the controls",
+  "hi-IN": "पीहू से सीखें",
+  "bn-IN": "পিহুর সঙ্গে শিখুন",
+  "ta-IN": "பிஹுவுடன் கற்க",
+  "te-IN": "పిహుతో నేర్చుకోండి",
+  "kn-IN": "ಪಿಹು ಜೊತೆ ಕಲಿಯಿರಿ",
+  "ml-IN": "പിഹുവിനൊപ്പം പഠിക്കാം",
+  "mr-IN": "पिहूसोबत शिका",
+  "gu-IN": "પિહુ સાથે શીખો",
+  "pa-IN": "ਪੀਹੂ ਨਾਲ ਸਿੱਖੋ",
+  "or-IN": "ପିହୁ ସହ ଶିଖନ୍ତୁ",
+};
 const cards = [
   ["Jaipur", "Sharma"],
   ["Kolkata", "Chatterjee"],
@@ -32,15 +46,28 @@ export const welcomeKey = "apna.welcome.v1";
 export function Welcome({
   finish,
   initialLanguage,
+  initialFamily,
   allowSetup,
 }: {
+  initialFamily: string;
   initialLanguage: SupportedLocale;
   finish: (entry: Entry, index: number, language?: SupportedLocale) => void;
   allowSetup: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [index, choose] = useState(0),
-    [step, go] = useState(0);
+  const [index, choose] = useState(
+      Math.max(
+        0,
+        DEMO_FAMILY_LIST.findIndex((f) => f.id === initialFamily),
+      ),
+    ),
+    [step, setStep] = useState(0);
+  const voice = useDemoVoice();
+  function go(next: number) {
+    voice.stop();
+    setStep(next);
+  }
+  const manuallyPicked = useRef(false);
   const [chosen, setChosen] = useState<SupportedLocale>();
   const lang = chosen ?? initialLanguage;
   const ui = getUiCatalog(lang),
@@ -69,11 +96,21 @@ export function Welcome({
     lang === locale ? home.members.dadi.hindiName : home.members.dadi.name;
   const memory = [ui.home.pickleTitle, tea, play][index];
   const question = [ui.home.pickleQuestion, teaQuestion, playQuestion][index];
-  const done = (entry: Entry) => finish(entry, index, chosen);
+  const done = (entry: Entry) =>
+    finish(
+      entry,
+      entry === "skip" &&
+        initialFamily.startsWith("local-") &&
+        !manuallyPicked.current
+        ? -1
+        : index,
+      chosen,
+    );
   const [previous, backTo] = useState(0);
   const startDemo = () => {
     backTo(step);
     go(2);
+    void voice.play(greeting(home, lang), lang, home.id);
   };
   const [, color, sun, paper, scene] = themes[locale];
   useEffect(() => {
@@ -109,6 +146,7 @@ export function Welcome({
     <Look.Provider value={locale}>
       <dialog
         ref={dialog}
+        data-step={step}
         lang={lang}
         className="welcome"
         aria-labelledby="welcome-title"
@@ -130,7 +168,10 @@ export function Welcome({
             className="intro-language"
             aria-label={ui.language.chooseLanguage}
             value={lang}
-            onChange={(e) => setChosen(e.target.value as SupportedLocale)}
+            onChange={(e) => {
+              voice.stop();
+              setChosen(e.target.value as SupportedLocale);
+            }}
           >
             {LANGUAGE_LIST.map((l) => (
               <option key={l.code} value={l.code} lang={l.code}>
@@ -138,10 +179,7 @@ export function Welcome({
               </option>
             ))}
           </select>
-          <button
-            onClick={() => done("skip")}
-            aria-label={english ? "Enter APNA" : skip}
-          >
+          <button onClick={() => done("skip")} aria-label={skip}>
             {skip}
           </button>
         </header>
@@ -151,7 +189,16 @@ export function Welcome({
             <Pihu
               scene={scene}
               size={145}
-              mood={step === 4 ? "happy" : "idle"}
+              mood={
+                voice.state === "playing"
+                  ? "listening"
+                  : voice.state === "loading"
+                    ? "thinking"
+                    : step === 4
+                      ? "happy"
+                      : "idle"
+              }
+              level={0.35}
               prop={step === 2 ? "radio" : "phone"}
             />
           </div>
@@ -162,9 +209,13 @@ export function Welcome({
             {cards.map(([place, name], i) => (
               <button
                 key={place}
-                aria-label={name + " family · " + place}
+                aria-label={place + " · " + name}
                 aria-pressed={i === index}
-                onClick={() => choose(i)}
+                onClick={() => {
+                  voice.stop();
+                  manuallyPicked.current = true;
+                  choose(i);
+                }}
               >
                 {i === index && <Check size={14} />}
                 <span>
@@ -184,6 +235,39 @@ export function Welcome({
               {titles[step]}
             </h1>
             <p>{lines[step]}</p>
+            {step === 2 && (
+              <button
+                className="story-audio"
+                data-state={voice.state}
+                onClick={() =>
+                  voice.state === "playing" || voice.state === "loading"
+                    ? voice.stop()
+                    : void voice.play(greeting(home, lang), lang, home.id)
+                }
+              >
+                <Volume2 size={18} />
+                <span aria-live="polite">
+                  {voice.state === "error"
+                    ? ui.common.tryAgain
+                    : voice.state === "loading" || voice.state === "playing"
+                      ? ui.common.cancel
+                      : reading[lang].listen}
+                </span>
+                <span className="story-wave" aria-hidden="true">
+                  {[7, 13, 19, 10, 16, 8, 12].map((h) => (
+                    <i
+                      key={h}
+                      style={{ height: h, animationDelay: -h / 10 + "s" }}
+                    />
+                  ))}
+                </span>
+                <small>
+                  {voice.state === "loading"
+                    ? ui.common.loading
+                    : ui.common.aiNarration}
+                </small>
+              </button>
+            )}
             {step === 0 && <strong className="intro-purpose">{purpose}</strong>}
             {step === 4 && (
               <p className="intro-warning">{previewNotice[lang]}</p>
@@ -235,20 +319,22 @@ export function Welcome({
           ) : (
             <button
               className="enter"
-              onClick={() => (step === 4 ? done("tour") : go(step + 1))}
+              onClick={() => (step === 4 ? done("home") : go(step + 1))}
             >
               {
                 (english
-                  ? [
-                      "See the memory",
-                      "Find a question",
-                      "Show me the controls",
-                    ]
+                  ? ["See the memory", "Find a question", "Open home"]
                   : [ui.dadi.memories, ui.dadi.whatToAsk, ui.common.done])[
                   step - 2
                 ]
               }
               <ArrowRight size={19} />
+            </button>
+          )}
+          {step === 4 && (
+            <button className="other-entry" onClick={() => done("tour")}>
+              {english ? "Show me the controls" : guide[lang]}{" "}
+              <ArrowRight size={16} />
             </button>
           )}
           {step > 0 && (

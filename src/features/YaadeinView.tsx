@@ -1,4 +1,6 @@
 "use client";
+import { getUiCatalog } from "@/lib/i18n/messages";
+import { reading } from "@/lib/i18n/reading";
 
 import React, { useMemo, useState } from "react";
 import {
@@ -94,7 +96,7 @@ export function YaadeinView({
         }}
       >
         <div>
-          <h1 className="apna-heading">{hindi ? "यादें" : "Yaadein"}</h1>
+          <h1 className="apna-heading">{getUiCatalog(locale).nav.yaadein}</h1>
           {!isPrivateMode && (
             <p className="apna-muted" style={{ fontSize: "12.5px", marginTop: "2px" }}>
               {hindi ? "डेमो · रीलोड तक सुरक्षित" : "Demo · Saved until refresh"}
@@ -116,7 +118,7 @@ export function YaadeinView({
             onClick={() => setAddSheetOpen(true)}
           >
             <Plus size={17} />
-            <span>{hindi ? "याद जोड़ें" : "Add a memory"}</span>
+            <span>{getUiCatalog(locale).home.addMemory}</span>
           </button>
         )}
       </div>
@@ -239,15 +241,7 @@ export function YaadeinView({
       )}
 
       {featuredSample && (
-        <article
-          style={{
-            background: "#fff",
-            border: "1px solid var(--rule)",
-            borderRadius: "20px",
-            overflow: "hidden",
-            boxShadow: "0 6px 20px rgba(32, 60, 50, 0.06)",
-          }}
-        >
+        <article className="memory-print">
           <button
             type="button"
             data-saathi-memory={featuredSample.id}
@@ -289,7 +283,7 @@ export function YaadeinView({
             ) : null}
             <div style={{ padding: "14px 16px 8px" }}>
               <p className="apna-kicker" style={{ marginBottom: "4px" }}>
-                {hindi ? "उदाहरण · काल्पनिक परिवार" : "Prepared sample · Fictional"}
+                {reading[locale].sample+" · "+getUiCatalog(locale).home.demoSuffix}
               </p>
               <h2 className="apna-section-title" style={{ margin: 0, fontSize: "20px" }}>
                 {featuredSample.title}
@@ -303,6 +297,7 @@ export function YaadeinView({
             </div>
           </button>
 
+          {!listItems.length && !searchQuery && <button type="button" className="apna-btn-secondary" onClick={()=>onStartCreate("voice")}><Mic size={18}/>{getUiCatalog(locale).nav.recordAria}</button>}
           {showPickleSamples && (
           <div
             style={{
@@ -382,7 +377,7 @@ export function YaadeinView({
               ) : (
                 <>
                   <Plus size={18} />
-                  {hindi ? "याद जोड़ें" : "Add a memory"}
+                  {getUiCatalog(locale).home.addMemory}
                 </>
               )}
             </button>
@@ -391,7 +386,7 @@ export function YaadeinView({
       ) : (
         listItems.length > 0 && (
           <section aria-label={hindi ? "सहेजी गई यादें" : "Saved memories"}>
-            <div className="apna-row-list">
+            <div className="album-line">
               {listItems.map((memory) => (
                 <button
                   key={memory.id}
@@ -456,7 +451,7 @@ export function YaadeinView({
 
       <BottomSheet
         open={addSheetOpen}
-        title={hindi ? "याद जोड़ें" : "Add a memory"}
+        title={getUiCatalog(locale).home.addMemory}
         onClose={() => setAddSheetOpen(false)}
       >
         <p className="apna-muted" style={{ fontSize: "14px", margin: 0 }}>

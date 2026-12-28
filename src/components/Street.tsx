@@ -50,7 +50,80 @@ export function Street() {
         opacity=".22"
         d="M0 120Q48 62 124 102T250 97T420 82V175H0Z"
       />
-      {bridge ? (
+      {locale === "pa-IN" ? (
+        <g>
+          <path fill="#718435" d="M0 105Q110 51 266 99L420 79V135H0Z" />
+          <path fill="#e1b32d" d="M0 84Q180 115 420 95V135H0Z" />
+          {[44, 115, 355].map((x) => (
+            <g key={x} transform={"translate(" + x + " 0)"} fill="#435126">
+              <rect x="-3" y="54" width="6" height="53" />
+              <ellipse cy="61" rx="10" ry="29" />
+            </g>
+          ))}
+          {Array.from({ length: 37 }, (_, i) => (
+            <path
+              key={i}
+              stroke="#ffec81"
+              strokeWidth="4"
+              strokeLinecap="round"
+              d={"M" + i * 12 + " " + (110 + ((i * 13) % 17)) + "l4 -6"}
+            />
+          ))}
+        </g>
+      ) : locale === "te-IN" ? (
+        <g fill="#974838">
+          {[28, 308].map((x) => (
+            <g key={x} transform={"translate(" + x + " 0)"}>
+              <path
+                fillRule="evenodd"
+                d="M0 130V70H84V130H68V112Q68 94 42 81Q16 94 16 112V130Z"
+              />
+              {[3, 81].map((t) => (
+                <g key={t} transform={"translate(" + t + " 0)"}>
+                  <path d="M-7 130V44H7V130M-10 41Q-11 30 0 24Q11 30 10 41Z" />
+                  <path
+                    stroke="#ffd89e"
+                    strokeWidth="3"
+                    d="M-10 51H10M-10 62H10M-10 82H10"
+                  />
+                </g>
+              ))}
+            </g>
+          ))}
+        </g>
+      ) : locale === "mr-IN" || locale === "gu-IN" || locale === "kn-IN" ? (
+        <g fill="var(--primary)">
+          {[0, 52, 104, 260, 312, 364, 416].map((x, i) => (
+            <g
+              key={x}
+              transform={"translate(" + x + " " + (i % 2 ? 64 : 78) + ")"}
+            >
+              <path opacity=".83" d="M0 68V4H52V68Z" />
+              <path
+                fill={locale === "gu-IN" ? "#ba6338" : "#a14037"}
+                d={
+                  locale === "kn-IN"
+                    ? "M-4 4Q8 3 26 -22Q44 3 56 4Z"
+                    : "M-4 4L26 -13L56 4Z"
+                }
+              />
+              <path fill="#ffd99e" d="M7 23V10H21V23ZM31 23V10H45V23Z" />
+              <path stroke="#ffd99e" strokeWidth="2" d="M4 29H48M4 33H48" />
+              {locale === "mr-IN" && (
+                <path
+                  stroke="#dc6590"
+                  strokeWidth="9"
+                  strokeDasharray="3 3"
+                  d="M4 5Q19 20 45 4"
+                />
+              )}
+              {locale === "gu-IN" && (
+                <path fill="#ffd99e" d="M0 4L8 15L16 4L24 15L32 4L40 15L48 4" />
+              )}
+            </g>
+          ))}
+        </g>
+      ) : bridge ? (
         <g stroke="#23475e" strokeWidth="3" fill="none">
           <path d="M-10 110L55 52 125 92H300L375 49 440 112M0 108H420M0 114H420M44 134L55 52 68 134M364 134L375 49 387 134" />
           {Array.from({ length: 13 }, (_, i) => (
@@ -102,7 +175,7 @@ export function Street() {
           ))}
         </g>
       )}
-      {locale === "hi-IN" && (
+      {(locale === "hi-IN" || locale === "gu-IN") && (
         <g className="paper-kite">
           <path
             d="M365 30Q372 55 337 70T319 114"
@@ -144,8 +217,12 @@ export function Street() {
           <g className="morning-sail">
             <path fill="#853a2a" d="M285 114h49l-9 7h-32Z" />
             <path d="M307 114V81" stroke="#423130" strokeWidth="2" />
-            <path d="M310 84v27h21Z" fill="#fff6dd" />
-            <path d="M304 91v20h-15Z" fill="#f58945" />
+            {locale === "ml-IN" ? (
+              <path fill="#bc7133" d="M290 114Q290 86 314 94Q330 95 330 114Z" />
+            ) : (
+              <path d="M310 84v27h21Z" fill="#fff6dd" />
+            )}
+            {locale !== "ml-IN" && <path d="M304 91v20h-15Z" fill="#f58945" />}
           </g>
         </g>
       )}

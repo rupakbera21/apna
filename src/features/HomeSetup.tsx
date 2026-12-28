@@ -1,4 +1,6 @@
 "use client";
+import { familyText } from "@/lib/i18n/family";
+import { getUiCatalog } from "@/lib/i18n/messages";
 import { Look, Embroidery } from "@/components/HomeLook";
 import { Pihu } from "@/components/Pihu";
 import { useState } from "react";
@@ -16,6 +18,9 @@ export function HomeSetup({
   onCreate: (home: Home) => void;
   onBack: () => void;
 }) {
+  const words = familyText[initialLanguage],
+    ui = getUiCatalog(initialLanguage),
+    en = initialLanguage === "en-IN";
   const [v, set] = useState<HomeInput>({
     name: "",
     me: "",
@@ -64,9 +69,11 @@ export function HomeSetup({
             <strong>{theme}</strong>
             <br />
             <small>
-              {picked
-                ? "Your chosen theme"
-                : "Suggested from your language · Change in step 3"}
+              {!en
+                ? words.theme
+                : picked
+                  ? "Your chosen theme"
+                  : "Suggested from your language · Change in step 3"}
             </small>
           </div>
           <Embroidery />
@@ -79,42 +86,50 @@ export function HomeSetup({
       </div>
       <strong>
         {
-          [
-            "1/3   ·   Your profile",
-            "2/3   ·   Who would you call?",
-            "3/3   ·   Your home and Pihu",
-          ][step]
+          ["1/3 · " + words.me, "2/3 · " + words.other, "3/3 · " + words.theme][
+            step
+          ]
         }
       </strong>
       {step < 2 ? (
         <div className="setup-grid" key={person}>
           {first && (
             <label>
-              Family name
+              {words.family}
               <input
                 required
                 maxLength={30}
-                placeholder="e.g. Sen family"
+                placeholder={en ? "e.g. Sen family" : words.family}
                 value={v.name}
                 onChange={(e) => set({ ...v, name: e.target.value })}
               />
             </label>
           )}
           <label>
-            {first ? "Your name" : "Their name or nickname"}
+            {first ? words.me : words.other}
             <input
               required
               maxLength={24}
               value={v[person]}
               onChange={(e) => set({ ...v, [person]: e.target.value })}
-              placeholder={first ? "e.g. Tara" : "e.g. Nani"}
+              placeholder={
+                !en
+                  ? first
+                    ? words.me
+                    : words.other
+                  : first
+                    ? "e.g. Tara"
+                    : "e.g. Nani"
+              }
             />
           </label>
-          {!first && same && (
-            <small>Choose a different nickname for each person.</small>
-          )}
+          {!first && same && <small>{words.duplicate}</small>}
           <label>
-            {first ? "Your language" : "Their language"}
+            {!en
+              ? ui.language.chooseLanguage
+              : first
+                ? "Your language"
+                : "Their language"}
             <select
               value={v[lang]}
               onChange={(e) => {
@@ -166,7 +181,7 @@ export function HomeSetup({
                 checked={v.simple}
                 onChange={(e) => set({ ...v, simple: e.target.checked })}
               />
-              Simple view with larger controls
+              {words.simple}
             </label>
           )}
         </div>
@@ -213,16 +228,13 @@ export function HomeSetup({
           </div>
         </>
       )}
-      <small>
-        Use fictional names. This demo resets on reload. No invites are sent.
-        Playing or processing content may send it to Sarvam.
-      </small>
+      <small>{words.notice}</small>
       <div className="setup-nav">
         <button type="button" onClick={() => (step ? go(step - 1) : onBack())}>
-          Back
+          {ui.common.back}
         </button>
         <button className="apna-btn-primary" disabled={!ready}>
-          {step === 2 ? "Open family demo" : "Continue"}
+          {step === 2 ? words.open : words.next}
         </button>
       </div>
     </form>

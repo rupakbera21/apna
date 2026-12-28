@@ -1,4 +1,5 @@
 "use client";
+import { getUiCatalog } from "@/lib/i18n/messages";
 import {labels} from "@/components/Interface";
 
 import { reading } from "@/lib/i18n/reading";
@@ -563,8 +564,8 @@ export function CallsAssistantView({
       <div
         ref={conversationCardRef}
         tabIndex={-1}
-        className="apna-empty-card"
-        style={{ justifyContent: "flex-start", paddingTop: "14px", gap: "10px" }}
+        className="apna-empty-card call-story"
+        style={{ justifyContent: "flex-start", gap: "14px" }}
       >
         {voiceNotice && (
           <p role="status" className="apna-muted" style={{ fontSize: "12.5px", margin: 0 }}>
@@ -746,10 +747,10 @@ export function CallsAssistantView({
               >
                 <Sparkles size={14} />
                 <span>
-                  {hindi ? "नया सवाल सुझाएँ (Sarvam Prism)" : "Find a follow-up (Sarvam Prism)"}
+                  {hindi ? "नया सवाल सुझाएँ" : locale==="en-IN"?"Suggest something to ask":getUiCatalog(locale).dadi.whatToAsk}
                 </span>
               </button>
-              <p className="apna-muted" style={{ fontSize: "11.5px", margin: 0, textAlign: "center" }}>
+              <p className="apna-muted" style={{ fontSize: "13px", margin: 0, textAlign: "center" }}>
                 {isSuppressed
                   ? hindi
                     ? "यह संदेश गोपनीय रखा गया है।"

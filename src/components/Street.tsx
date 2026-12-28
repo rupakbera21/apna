@@ -102,6 +102,53 @@ export function Street() {
           ))}
         </g>
       )}
+      {locale === "hi-IN" && (
+        <g className="paper-kite">
+          <path
+            d="M365 30Q372 55 337 70T319 114"
+            fill="none"
+            stroke="#824037"
+            strokeWidth=".9"
+          />
+          <path fill="#b6294e" d="M365 30l-15-8 6-16 15 8Z" />
+          <path fill="#fff2c5" d="M365 30l-15-8 10-4Z M356 6l15 8-11 4Z" />
+          <path d="m365 30-1 7 7-3Z" fill="#4a447f" />
+        </g>
+      )}
+      {bridge && (
+        <g
+          stroke="#f7fffb"
+          opacity=".64"
+          strokeLinecap="round"
+          strokeWidth="1.35"
+        >
+          {Array.from({ length: 27 }, (_, i) => (
+            <path
+              className="monsoon-drop"
+              key={i}
+              d={"M" + ((i * 89) % 425) + " " + ((i * 29) % 106) + "l-3 8"}
+              style={{ animationDelay: -(i % 9) * 0.23 + "s" }}
+            />
+          ))}
+        </g>
+      )}
+      {coast && (
+        <g>
+          <path d="M0 110h420v20H0z" fill="#348586" opacity=".76" />
+          <path
+            d="M15 116h60m-22 7h50m169-7h24m8 6h90"
+            stroke="#ffedb3"
+            opacity=".8"
+            strokeWidth="1.6"
+          />
+          <g className="morning-sail">
+            <path fill="#853a2a" d="M285 114h49l-9 7h-32Z" />
+            <path d="M307 114V81" stroke="#423130" strokeWidth="2" />
+            <path d="M310 84v27h21Z" fill="#fff6dd" />
+            <path d="M304 91v20h-15Z" fill="#f58945" />
+          </g>
+        </g>
+      )}
       <path d="M0 130H420V175H0Z" fill="var(--primary)" />
       <path
         d="M0 159H420"

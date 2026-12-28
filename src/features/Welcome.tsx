@@ -16,52 +16,65 @@ import { Street } from "@/components/Street";
 import { Look, Embroidery } from "@/components/HomeLook";
 import { themes } from "@/lib/home-setup";
 
+import { DEMO_FAMILY_LIST } from "@/lib/demo-families";
+import { greeting } from "@/lib/ghar";
+import { LANGUAGE_LIST, type SupportedLocale } from "@/lib/languages";
+import { getUiCatalog } from "@/lib/i18n/messages";
+import { reading, previewNotice } from "@/lib/i18n/reading";
+import { welcomeCopy } from "@/lib/i18n/welcome";
 const cards = [
-  [
-    "hi-IN",
-    "Jaipur",
-    "Sharma",
-    "Rohan",
-    "Dadi",
-    "Call me before you add the spices.",
-    "An old pickle jar brings back memories of summers in Dadi’s kitchen.",
-    "Dadi, when do you add the masala?",
-  ],
-  [
-    "bn-IN",
-    "Kolkata",
-    "Chatterjee",
-    "Mili",
-    "Ma",
-    "Shall we have tea together on Thursday?",
-    "Mili remembers sitting with Ma on the balcony after school.",
-    "Ma, what time shall we have tea on Thursday?",
-  ],
-  [
-    "ta-IN",
-    "Chennai",
-    "Iyer",
-    "Kavin",
-    "Paati",
-    "Will you say your first line for me?",
-    "Kavin has a speaking part in the school play. Paati wants to hear it.",
-    "Paati, can I practise my first line with you?",
-  ],
+  ["Jaipur", "Sharma"],
+  ["Kolkata", "Chatterjee"],
+  ["Chennai", "Iyer"],
 ] as const;
 export type Entry = "skip" | "home" | "setup" | "senior" | "tour";
 export const welcomeKey = "apna.welcome.v1";
 export function Welcome({
   finish,
+  initialLanguage,
   allowSetup,
 }: {
-  finish: (entry: Entry, index: number) => void;
+  initialLanguage: SupportedLocale;
+  finish: (entry: Entry, index: number, language?: SupportedLocale) => void;
   allowSetup: boolean;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [index, choose] = useState(0),
     [step, go] = useState(0);
-  const [locale, city, family, person, elder, note, memory, question] =
-    cards[index];
+  const [chosen, setChosen] = useState<SupportedLocale>();
+  const lang = chosen ?? initialLanguage;
+  const ui = getUiCatalog(lang),
+    english = lang === "en-IN";
+  const [
+    headline,
+    emotion,
+    purpose,
+    chooseFamily,
+    demo,
+    skip,
+    enter,
+    explain,
+    explore,
+    create,
+    simple,
+    tea,
+    play,
+    teaQuestion,
+    playQuestion,
+  ] = welcomeCopy[lang];
+  const [city, family] = cards[index];
+  const home = DEMO_FAMILY_LIST[index],
+    locale = home.primaryIndicLocale;
+  const elder =
+    lang === locale ? home.members.dadi.hindiName : home.members.dadi.name;
+  const memory = [ui.home.pickleTitle, tea, play][index];
+  const question = [ui.home.pickleQuestion, teaQuestion, playQuestion][index];
+  const done = (entry: Entry) => finish(entry, index, chosen);
+  const [previous, backTo] = useState(0);
+  const startDemo = () => {
+    backTo(step);
+    go(2);
+  };
   const [, color, sun, paper, scene] = themes[locale];
   useEffect(() => {
     const el = dialog.current!;
@@ -74,31 +87,34 @@ export function Welcome({
     el.querySelector("h1")?.focus({ preventScroll: true });
   }, [step]);
   const titles = [
-    "When did you last call home?",
-    "Meet " + person + "’s family",
-    "A message from " + elder,
-    "A memory worth keeping",
-    "A reason to call " + elder,
+    headline,
+    home.nameByLocale[lang] ?? home.name,
+    elder,
+    english ? "A memory worth keeping" : ui.dadi.memories,
+    english ? "A reason to call " + elder : ui.dadi.whatToAsk,
   ];
   const lines = [
-    "I’m Pihu. I’ll help you hear family updates in your language and find something to talk about on your next call.",
-    "Try a fictional household in " +
-      ["English and Hindi", "Bengali and English", "Tamil and English"][index] +
-      ". You can switch languages and families any time.",
-    "“" + note + "”",
+    emotion,
+    explain,
+    "“" + greeting(home, lang) + "”",
     memory,
     "“" + question + "”",
   ];
+  const demoAction = (
+    <button className={step === 0 ? "enter" : "demo-link"} onClick={startDemo}>
+      {demo}
+    </button>
+  );
   return (
     <Look.Provider value={locale}>
       <dialog
         ref={dialog}
-        lang="en"
+        lang={lang}
         className="welcome"
         aria-labelledby="welcome-title"
         onCancel={(e) => {
           e.preventDefault();
-          finish("skip", index);
+          done("skip");
         }}
         style={
           {
@@ -109,9 +125,24 @@ export function Welcome({
         }
       >
         <header>
-          <BrandLogo height={27} />
-          <button onClick={() => finish("skip", index)} aria-label="Enter APNA">
-            Skip intro <ArrowRight size={16} />
+          <BrandLogo height={24} />
+          <select
+            className="intro-language"
+            aria-label={ui.language.chooseLanguage}
+            value={lang}
+            onChange={(e) => setChosen(e.target.value as SupportedLocale)}
+          >
+            {LANGUAGE_LIST.map((l) => (
+              <option key={l.code} value={l.code} lang={l.code}>
+                {l.nativeName}
+              </option>
+            ))}
+          </select>
+          <button
+            onClick={() => done("skip")}
+            aria-label={english ? "Enter APNA" : skip}
+          >
+            {skip}
           </button>
         </header>
         <div className="postcard" key={locale}>
@@ -126,16 +157,20 @@ export function Welcome({
           </div>
         </div>
         <section>
-          <div className="places" aria-label="Preview a sample family">
-            {cards.map(([code, place, name], i) => (
+          <div className="choose-caption">{chooseFamily}</div>
+          <div className="places" role="group" aria-label={chooseFamily}>
+            {cards.map(([place, name], i) => (
               <button
-                key={code}
+                key={place}
                 aria-label={name + " family · " + place}
                 aria-pressed={i === index}
                 onClick={() => choose(i)}
               >
                 {i === index && <Check size={14} />}
-                {place}
+                <span>
+                  {place}
+                  <small>{name}</small>
+                </span>
               </button>
             ))}
           </div>
@@ -143,80 +178,94 @@ export function Welcome({
             <small>
               {step === 0
                 ? "Ghar ki awaaz, jahaan bhi ho"
-                : family + " family · " + city + " · Demo"}
+                : family + " · " + city + " · " + ui.home.demoSuffix}
             </small>
             <h1 tabIndex={-1} id="welcome-title">
               {titles[step]}
             </h1>
             <p>{lines[step]}</p>
+            {step === 0 && <strong className="intro-purpose">{purpose}</strong>}
+            {step === 4 && (
+              <p className="intro-warning">{previewNotice[lang]}</p>
+            )}
           </div>
           {step === 0 ? (
             <div className="intro-flow">
               <span>
                 <Volume2 />
-                Hear updates
+                {english ? "Hear updates" : reading[lang].listen}
               </span>
               <span>
                 <BookHeart />
-                Keep stories
+                {english ? "Keep stories" : ui.dadi.memories}
               </span>
               <span>
                 <Phone />
-                Call home
+                {english ? "Call home" : ui.home.planCall}
               </span>
             </div>
           ) : (
             <Embroidery />
           )}
-          {step === 1 ? (
+          {step === 0 ? (
+            <>
+              {demoAction}
+              <button className="other-entry" onClick={() => go(1)}>
+                {enter}
+                <ArrowRight size={16} />
+              </button>
+            </>
+          ) : step === 1 ? (
             <div className="entry-options">
-              <button className="enter" onClick={() => finish("home", index)}>
-                Explore the {family} family <ArrowRight />
+              <button className="enter" onClick={() => done("home")}>
+                {explore.replace("@", family)}
+                <ArrowRight />
               </button>
               {allowSetup && (
-                <button onClick={() => finish("setup", index)}>
-                  <Plus /> Create my demo family
+                <button onClick={() => done("setup")}>
+                  <Plus />
+                  {create}
                 </button>
               )}
-              <button onClick={() => finish("senior", index)}>
-                <Accessibility /> Try {elder}’s simple view
+              <button onClick={() => done("senior")}>
+                <Accessibility />
+                {simple.replace("@", elder)}
               </button>
             </div>
           ) : (
             <button
               className="enter"
-              onClick={() =>
-                step === 0
-                  ? go(1)
-                  : step === 4
-                    ? finish("tour", index)
-                    : go(step + 1)
-              }
+              onClick={() => (step === 4 ? done("tour") : go(step + 1))}
             >
               {
-                [
-                  "Take me home",
-                  "",
-                  "See the memory",
-                  "Find a question",
-                  "Show me the controls",
-                ][step]
-              }{" "}
+                (english
+                  ? [
+                      "See the memory",
+                      "Find a question",
+                      "Show me the controls",
+                    ]
+                  : [ui.dadi.memories, ui.dadi.whatToAsk, ui.common.done])[
+                  step - 2
+                ]
+              }
               <ArrowRight size={19} />
             </button>
           )}
-          <div className="intro-foot">
-            {step > 0 && (
-              <button onClick={() => go(step === 2 ? 0 : step - 1)}>
-                <ArrowLeft size={16} /> Back
+          {step > 0 && (
+            <div className="intro-foot">
+              <button onClick={() => go(step === 2 ? previous : step - 1)}>
+                <ArrowLeft size={16} />
+                {ui.common.back}
               </button>
-            )}
-            {step < 2 ? (
-              <button onClick={() => go(2)}>60-second demo with Pihu →</button>
-            ) : (
-              <span>Demo · {step - 1} / 3</span>
-            )}
-          </div>
+              {step === 1 ? (
+                demoAction
+              ) : (
+                <span>
+                  {ui.home.demoSuffix} · {step - 1} / 3
+                </span>
+              )}
+            </div>
+          )}
         </section>
       </dialog>
     </Look.Provider>

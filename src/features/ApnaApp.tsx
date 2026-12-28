@@ -137,6 +137,7 @@ export function ApnaApp({
   const [showSplash, setShowSplash] = useState(true);
   const [intro,setIntro]=useState(false);
   const [setupFirst,setSetupFirst]=useState(false);
+  const [setupLanguage,setSetupLanguage]=useState<SupportedLocale>();
   const [screen, setScreen] = useState<ActiveScreen>("ghar");
   const [transitionMode, setTransitionMode] =
     useState<TransitionMode>("stagger");
@@ -2106,7 +2107,7 @@ export function ApnaApp({
           {!isPrivateMode && incoming && senderLabel && (
             <div className="ghar-respond">
               <button type="button" data-tour="call" data-testid="ghar-call" onClick={()=>openDemoCall(senderLabel, incoming.authorId)}>
-                <Phone size={19}/><span>{homeCopy.call.replace("{name}", () => senderLabel)}</span>
+                <Phone size={19}/><span>{reading[activeDisplayLocale].preview} · {senderLabel}</span>
               </button>
               <button type="button" data-tour="reply" data-testid="ghar-reply" onClick={()=>{
                 clearPlayer();
@@ -2555,7 +2556,7 @@ export function ApnaApp({
           onClick={() => incomingAuthor && openDemoCall(incomingDisplayName, incomingAuthor.id)}
         >
           <Phone size={22} />
-          {elderCallLabel}
+          {elderCallLabel} · {reading[activeDisplayLocale].preview}
         </button>
       </div>
 
@@ -3232,14 +3233,18 @@ export function ApnaApp({
     setVoiceScroll({ direction: proposal.scroll });
   };
 
-  const finishIntro=(entry:Entry,i:number)=>{
+  const finishIntro=(entry:Entry,i:number,language?:SupportedLocale)=>{
     setIntro(false);
     setShowSplash(false);
     try{localStorage.setItem(welcomeKey,"1");localStorage.setItem(tourSeen,"1")}catch{}
-    if(entry==="skip")return;
-    if(entry==="setup"){setSetupFirst(true);setFamilySheetOpen(true);return}
+    if(entry==="skip"){if(language)selectAppLanguage(language);return}
+    if(entry==="setup"){setSetupLanguage(language);setSetupFirst(true);setFamilySheetOpen(true);return}
     const family=(["sharma-sandbox","chatterjee-sandbox","iyer-sandbox"] as const)[i];
     const actor=entry==="senior"?"dadi":"rohan";
+    if(language){
+      saveLanguagePrefs(family,actor,{version:1,displayLocale:language,listeningLocale:language,captureLocale:language});
+      if(family===activeDemoFamilyId && actor===activeActor)selectAppLanguage(language);
+    }
     if(family===activeDemoFamilyId)changeActor(actor);
     else switchDemoFamily(family,false,undefined,false,actor);
     if(entry==="tour")requestWidget("tour");
@@ -3458,7 +3463,7 @@ export function ApnaApp({
         />
       )}
 
-      {intro && !isPrivateMode ? <Welcome finish={finishIntro} allowSetup={allowSetup}/> : showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+      {intro && !isPrivateMode ? <Welcome initialLanguage={activeDisplayLocale} finish={finishIntro} allowSetup={allowSetup}/> : showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
 
       <div className="apna-desktop-layout">
         {showBottomNav && <div className="wide-nav">
@@ -4066,7 +4071,7 @@ export function ApnaApp({
       {/* Reusable Bottom Sheet: Call Preview (safe — never dials a real number) */}
       <BottomSheet
         open={Boolean(callSheetTarget)}
-        title={activeDisplayLocale === "en-IN" ? `Call ${callSheetTarget?.name ?? ""}` : `${reading[activeDisplayLocale].preview} · ${callSheetTarget?.name ?? ""}` }
+        title={`${reading[activeDisplayLocale].preview} · ${callSheetTarget?.name ?? ""}` }
         onClose={() => setCallSheetTarget(null)}
       >
         {modalVoiceControls}
@@ -4174,7 +4179,7 @@ export function ApnaApp({
 
       <DemoFamilySheet
         key={String(familySheetOpen)}
-        homes={homes} allowSetup={allowSetup} startCreating={setupFirst}
+        homes={homes} allowSetup={allowSetup} startCreating={setupFirst} initialLanguage={setupFirst?setupLanguage:undefined}
         onCreate={home=>{setSetupFirst(false);setHomes(prev=>[...prev,home]);switchDemoFamily(home.id,false,home)}}
         open={familySheetOpen && !isPrivateMode && demoFamiliesEnabled}
         activeFamilyId={activeDemoFamilyId}

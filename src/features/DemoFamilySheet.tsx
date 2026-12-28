@@ -9,7 +9,8 @@ import { BottomSheet } from "@/components/BottomSheet";
 import { StoryObjectArt } from "@/components/HomeScene";
 
 interface DemoFamilySheetProps {
-  startCreating?:boolean;
+  initialLanguage?: import("@/lib/languages").SupportedLocale;
+  startCreating?: boolean;
   open: boolean;
   homes: Home[];
   allowSetup: boolean;
@@ -25,7 +26,8 @@ interface DemoFamilySheetProps {
  * One tap selects & switches. Zero login, zero tour overlays.
  */
 export function DemoFamilySheet({
-  startCreating=false,
+  initialLanguage,
+  startCreating = false,
   open,
   homes,
   allowSetup,
@@ -38,7 +40,11 @@ export function DemoFamilySheet({
   if (open && allowSetup && adding)
     return (
       <BottomSheet open title="Create a demo family" onClose={onClose}>
-        <HomeSetup onCreate={onCreate} onBack={() => show(false)} />
+        <HomeSetup
+          initialLanguage={initialLanguage}
+          onCreate={onCreate}
+          onBack={() => show(false)}
+        />
       </BottomSheet>
     );
   return (

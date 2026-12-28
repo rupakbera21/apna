@@ -835,5 +835,144 @@ html[data-night] .apna-replay-circle {
   margin-top: -10px;
   overflow-wrap: anywhere;
 }
-.home-notice::before {content: "• "; color:var(--record)}
-html[data-night] .pi-spot .pi-tour {--paper:#fffaf1;--ink:#203c32;--ink-muted:#52635c}
+.home-notice::before {
+  content: "• ";
+  color: var(--record);
+}
+html[data-night] .pi-spot .pi-tour {
+  --paper: #fffaf1;
+  --ink: #203c32;
+  --ink-muted: #52635c;
+}
+.welcome .intro-language {
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 600;
+  font-size: 14px;
+  border: 1px solid #21382530;
+  padding: 6px 9px;
+  border-radius: 22px;
+  max-width: 42%;
+  min-width: 0;
+  min-height: 42px;
+}
+.welcome header button {
+  font-size: 13px;
+  line-height: 1.4;
+}
+.welcome .choose-caption {
+  text-align: center;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 7px;
+  color: #40534c;
+}
+.welcome .intro-purpose {
+  display: block;
+  margin-top: 8px;
+  color: var(--primary);
+  font-size: 17px;
+  line-height: 1.4;
+}
+.welcome .intro-warning {
+  font-size: 14px;
+  margin-top: 14px;
+}
+.welcome .other-entry {
+  margin: 6px auto auto;
+  min-height: 46px;
+}
+.welcome .intro-flow {
+  margin: 18px auto;
+}
+.welcome .intro-copy {
+  margin: 18px auto 12px;
+}
+.welcome .intro-copy h1 {
+  line-height: 1.14;
+  font-size: clamp(27px, 8.5vw, 36px);
+}
+.welcome:not(:lang(en)) .intro-copy h1 {
+  letter-spacing: normal;
+  line-height: 1.32;
+  font-size: clamp(24px, 7.3vw, 31px);
+}
+.welcome .intro-copy p {
+  font-size: 16px;
+}
+.welcome .intro-flow span {
+  text-align: center;
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.welcome .places button {
+  min-width: 0;
+}
+@media (max-height: 740px), (max-width: 355px) {
+  .welcome .intro-flow {
+    margin: 10px auto;
+  }
+  .welcome .intro-copy {
+    margin: 10px auto;
+  }
+  .welcome .intro-copy p,
+  .welcome .intro-purpose {
+    font-size: 15px;
+  }
+  .welcome header {
+    padding: 6px 4%;
+  }
+  .welcome .intro-copy h1 {
+    font-size: 26px;
+  }
+  .welcome section {
+    padding-top: 8px;
+  }
+}
+.places button span {
+  display: grid;
+  gap: 1px;
+}
+.places button small {
+  font-size: 11px;
+  font-weight: 500;
+}
+.places button[aria-pressed="true"] {
+  border-radius: 15px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .paper-kite {
+    transform-origin: 365px 30px;
+    animation: kite-turn 4s ease-in-out infinite alternate;
+  }
+  .monsoon-drop {
+    animation: monsoon 2s ease-in infinite;
+  }
+  .morning-sail {
+    animation: sail-by 9s ease-in-out infinite alternate;
+  }
+}
+@keyframes kite-turn {
+  to {
+    transform: translate(-10px, 7px) rotate(-10deg);
+  }
+}
+@keyframes monsoon {
+  0% {
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-12px, 30px);
+  }
+}
+@keyframes sail-by {
+  to {
+    transform: translate(-43px, 2px);
+  }
+}

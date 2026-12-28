@@ -8,9 +8,11 @@ import { SHARMA_MEMBERS } from "@/lib/sample-data";
 import { themes, makeHome, type Home, type HomeInput } from "@/lib/home-setup";
 
 export function HomeSetup({
+  initialLanguage = "hi-IN",
   onCreate,
   onBack,
 }: {
+  initialLanguage?: SupportedLocale;
   onCreate: (home: Home) => void;
   onBack: () => void;
 }) {
@@ -18,12 +20,12 @@ export function HomeSetup({
     name: "",
     me: "",
     other: "",
-    language: "hi-IN",
+    language: initialLanguage,
     receiver: "hi-IN",
     selfPortrait: "rohan",
     otherPortrait: "dadi",
     simple: true,
-    palette: "hi-IN",
+    palette: initialLanguage,
   });
   const [step, go] = useState(0);
   const [picked, pick] = useState(false);

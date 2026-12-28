@@ -10,6 +10,7 @@ import { POST as readinessPost } from "@/app/api/assistant/voice-session/route";
 import { GET as runtimeGet } from "@/app/api/assistant/voice-runtime/orgs/apna/workspaces/demo/apps/guide/url/route";
 import { resolveVoiceIntent } from "@/lib/voice-intent";
 import {
+  getPihuGreeting,
   getSaathiGoodbye,
   resolveSaathiLocale,
   SAATHI_GOODBYE,
@@ -321,8 +322,11 @@ describe("Deterministic voice intent resolver", () => {
   it("supports GO_HOME, GO_BACK, Hindi stop words, and exact Saathi greeting/60s constants", () => {
     expect(SAATHI_LANGUAGE_NAME["hi-IN"]).toBe("Hindi");
     expect(SAATHI_LANGUAGE_NAME["en-IN"]).toBe("English");
-    expect(SAATHI_GREETINGS["hi-IN"]).toBe("नमस्ते! मैं पीहू हूँ, अपना की एआई साथी। कैसे हो?");
-    expect(SAATHI_GREETINGS["en-IN"]).toBe("Hi, I’m Pihu, APNA’s AI guide. How are you?");
+    expect(getPihuGreeting("hi-IN", true)).toContain("आपको");
+    expect(getPihuGreeting("en-IN", true)).toContain("Shall I");
+    expect(getPihuGreeting("hi-IN")).toBe(SAATHI_GREETINGS["hi-IN"]);
+    expect(SAATHI_GREETINGS["hi-IN"]).toBe("हाय, मैं पीहू हूँ। घर की खबर सुनें?");
+    expect(SAATHI_GREETINGS["en-IN"]).toBe("Hey, it’s Pihu! Want to hear what’s new at home?");
     expect(SAATHI_GOODBYE["hi-IN"]).toBe("दादी, अभी मैं चलती हूँ। जब मन हो, फिर से बात कीजिए।");
     expect(getSaathiGoodbye("hi-IN", true)).toContain("दादी");
     expect(getSaathiGoodbye("hi-IN", false)).not.toContain("दादी");

@@ -18,9 +18,16 @@ export const SAATHI_LANGUAGE_NAME: Record<SaathiLocale, "Hindi" | "English"> = {
 };
 
 export const SAATHI_GREETINGS: Record<SaathiLocale, string> = {
-  "hi-IN": "नमस्ते! मैं पीहू हूँ, अपना की एआई साथी। कैसे हो?",
-  "en-IN": "Hi, I’m Pihu, APNA’s AI guide. How are you?",
+  "hi-IN": "हाय, मैं पीहू हूँ। घर की खबर सुनें?",
+  "en-IN": "Hey, it’s Pihu! Want to hear what’s new at home?",
 };
+
+export function getPihuGreeting(locale: SaathiLocale, senior = false): string {
+  if (!senior) return SAATHI_GREETINGS[locale];
+  return locale === "hi-IN"
+    ? "नमस्ते जी, मैं पीहू हूँ। आपको घर की खबर सुनाऊँ?"
+    : "Namaste, it’s Pihu. Shall I read you the family news?";
+}
 
 export const SAATHI_GOODBYE: Record<SaathiLocale, string> = {
   "hi-IN": "दादी, अभी मैं चलती हूँ। जब मन हो, फिर से बात कीजिए।",

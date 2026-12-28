@@ -92,7 +92,12 @@ class Home:Window {
             };
             core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             core.WebResourceRequested+=(s,e)=>{
-                if(live)return;
+                if(live){
+                    var token=Environment.GetEnvironmentVariable("PIHU_TICKET");
+                    if(!string.IsNullOrEmpty(token) && e.Request.Uri.StartsWith(page+"api/",StringComparison.Ordinal))
+                        e.Request.Headers.SetHeader("X-Apna-Desktop",token);
+                    return;
+                }
                 var u=new Uri(e.Request.Uri);
                 if(u.Scheme=="blob"||u.Scheme=="data")return;
                 if(u.Scheme!="https"||u.Host!="pihu.example"||u.AbsolutePath.StartsWith("/api/"))

@@ -732,3 +732,30 @@ body:has(.apna-sheet-backdrop) .pc {
 body:has(.pc[data-host="false"]:not([hidden])) .pi-guide {
   display: none;
 }
+
+.pi-tip {
+  display:flex; align-items:center; background:var(--paper); color:var(--primary-dark);
+  border-radius:20px 20px 20px 5px; border:1px solid color-mix(in srgb,var(--primary) 24%,transparent);
+  box-shadow:0 4px 15px #49331710; padding:3px 5px 3px 12px;
+}
+.pi-tip button,.pi-paging button,.pi-panel .pi-toggle {
+  font:inherit; font-weight:650; line-height:1.4; min-height:44px; min-width:44px;
+  cursor:pointer; background:transparent; border:0; color:var(--primary-dark);
+}
+.pi-tip button:first-of-type {text-align:left}
+.pi-tip button:last-child {font-size:23px}
+.pi-help {position:fixed; bottom:calc(94px + var(--safe-bottom,0px)); left:50%; transform:translateX(-50%); z-index:80;
+  width:min(344px,92vw); gap:8px; box-shadow:0 6px 30px #32221930}
+.pi-help button:first-of-type {flex:1}
+.pi-panel .pi-toggle,.pi-paging {display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%}
+.pi-toggle i {display:block;flex:none;width:46px;height:27px;padding:4px;border-radius:22px;background:#857f77}
+.pi-toggle i:before {content:"";display:block;background:white;border-radius:50%;width:19px;height:19px}
+.pi-toggle[aria-checked=true] i {background:var(--primary-dark)}
+.pi-toggle[aria-checked=true] i:before {transform:translateX(19px)}
+.pi-tour progress {width:100%;height:6px;accent-color:var(--primary)}
+.pi-paging button:disabled {opacity:.4}
+.pi-paging button:last-child {text-decoration:underline;text-underline-offset:4px}
+.pi-tour button.pi-ask {background:var(--primary-dark);color:white;padding:12px;font-weight:650}
+.apna-sheet:has(.pi-tour) {background:var(--paper)}
+.pi-tour .pi-intro {display:flex;align-items:center;gap:10px}
+.pi-tour .pc-comic {flex:1;min-width:0}

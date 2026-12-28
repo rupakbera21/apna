@@ -9,7 +9,7 @@ const require=createRequire(path.resolve("package.json"));
 const mode=process.argv[2];
 if(!["family","voice"].includes(mode))throw Error("Choose family or voice");
 const family=mode==="family", port=family?43171:43170, hostname="127.0.0.1";
-const envPath=[".env.local","../../apna/.env.local"].find(x=>fs.existsSync(x));
+const envPath=[".env.local",...Array.from({length:5},(_,i)=>path.resolve("../".repeat(i),"apna",".env.local"))].find(x=>fs.existsSync(x));
 if(!envPath){console.error("Missing apna/.env.local. See START HERE.txt");process.exit(1)}
 const data=parseEnv(fs.readFileSync(envPath,"utf8"));
 const keys=["SARVAM_API_KEY",...(family?["NEXT_PUBLIC_SUPABASE_URL","NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY","SUPABASE_SECRET_KEY"]:

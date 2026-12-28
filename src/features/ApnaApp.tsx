@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { homeNotes, incomingNotes, greetingEdition, homeEdition, gharLabels } from "@/lib/ghar";
+import { PihuScrollHelp, guidance } from "./PihuHelp";
 import { PihuGuide, usePihuWindow } from "./PihuGuide";
 import {PrivatePihu} from "./PrivatePihu";
 import {useWindowsPihu} from "./useWindowsPihu";
@@ -2913,7 +2914,7 @@ export function ApnaApp({
   const upcoming = selectViewerReminders(reminders, activeActor, new Date(gharNowTick)).active[0];
   const perch=usePerch(companionKey);
   const [floating,setFloating]=useState<string|null>(null);
-  const [widgetRequest,requestWidget]=useState<Choice|null>(null);
+  const [widgetRequest,requestWidget]=useState<Choice|"tour"|null>(null);
   const companionBlocked=!!(showSplash || isPrivateMode || !demoFamiliesEnabled || saathiSheetOpen ||
     saathiCompact?.active || draft || screen==="record" || screen==="yaadein-create" ||
     familySheetOpen || languageSheetOpen || resetSheetOpen || callSheetTarget || pendingSwitchFamilyId);
@@ -2943,7 +2944,7 @@ export function ApnaApp({
   useEffect(()=>{
     if(!widgetRequest || showSplash || screen!==home)return;
     requestWidget(null);
-    if(readyForAction())document.querySelector<HTMLButtonElement>('[data-testid="pihu"]')?.click();
+    if(widgetRequest!=="tour" && readyForAction())document.querySelector<HTMLButtonElement>('[data-testid="pihu"]')?.click();
   },[widgetRequest,showSplash,screen,home,readyForAction]);
   const [privateVoice,setPrivateVoice]=useState<string|null>(null);
   const closePrivateVoice=useCallback(()=>setPrivateVoice(null),[]);
@@ -2991,7 +2992,7 @@ export function ApnaApp({
     return ()=>window.removeEventListener("apna-widget",open);
   },[activeDemoFamily.sceneClass,activeDisplayLocale,showSplash,companionBlocked,isPrivateMode,demoFamiliesEnabled,perch.quiet,newMail,home,navigateTo]);
   const guide = !isPrivateMode && !showSplash && !saathiCompact?.active && (
-    <PihuGuide perch={perch} due={!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick} detached={!!companionWindow.host || floating===companionKey} blocked={companionBlocked || isPlaying || isGeneratingAudio} float={()=>{companionWindow.host?.close();setFloating(companionKey)}} key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
+    <PihuGuide startTour={widgetRequest==="tour"} perch={perch} due={!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick} detached={!!companionWindow.host || floating===companionKey} blocked={companionBlocked || isPlaying || isGeneratingAudio} float={()=>{companionWindow.host?.close();setFloating(companionKey)}} key={JSON.stringify([companionKey,activeDisplayLocale,pihuNote?.id])} scope={companionKey} scene={activeDemoFamily.sceneClass}
       locale={activeDisplayLocale} senior={currentMember.simpleView}
       viewer={activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? currentMember.hindiName : currentMember.name}
       memberNames={activeDemoMemberIds.flatMap(id=>[activeDemoMembers[id].name,activeDemoMembers[id].hindiName])}
@@ -3438,6 +3439,15 @@ export function ApnaApp({
               fresh={newMail} sender={pihuNote ? senderLabel??"" : ""} due={!!upcoming && Date.parse(upcoming.dueAtIso)<=gharNowTick}
               blocked={companionBlocked || isPlaying || isGeneratingAudio} perch={perch} act={runWidget}
               close={()=>{setFloating(null);companionWindow.host?.close()}}/>}
+          {!companionBlocked && !isPlaying && !isGeneratingAudio && perch.ready && !perch.quiet &&
+            !companionWindow.host && floating!==companionKey && browseIndex>=0 &&
+            <PihuScrollHelp key={companionKey+screen+activeDisplayLocale} scene={activeDemoFamily.sceneClass} locale={activeDisplayLocale}
+              label={screen==="yaadein"?uiCatalog.home.addMemory:"Pihu · "+guidance[activeDisplayLocale][0]}
+              help={()=>{
+                if(!readyForAction())return;
+                if(screen==="yaadein"){navigateTo("yaadein-create","forward");return}
+                requestWidget("tour");navigateTo(home,"tab");
+              }}/>}
           {screen === "ghar" && renderGhar()}
           {screen === "dadi-home" && renderDadiHome()}
           {screen === "record" && (

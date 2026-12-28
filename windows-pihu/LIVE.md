@@ -38,3 +38,9 @@ Forget choices in the comic. Elder nudges run 9am–7pm local, one maximum per
 India calendar day. Quiet today pauses them. There are no hosted flag changes.
 If the local server stops, exit Pihu before restarting. The server is for your
 own trusted Windows account only. Do not expose it or share the configured folder.
+
+### Portable Windows x64 launcher
+
+The single EXE contains Node, the static APNA builds, local API handlers, the WPF companion and a WebView2 installer bootstrapper. It targets modern Windows with .NET Framework 4.8. A missing WebView2 runtime requires consent and internet. Exit the older tray app before starting. Use Explore offline without credentials. Voice Agent and My family are developer modes for trusted owners with their own local configuration. Never distribute the configuration or service secrets. Only choose a trusted APNA file. The launcher looks for apna/.env.local in the launch folder and four ancestors, then in Sarvam-Hackathon on the Windows Desktop. Choose .env.local manually if needed.
+
+For packaging, use isolated checkouts without credentials. Build voice with NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED=false. Build family with NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED=true, APNA_DEMO_FAMILIES_ENABLED=false, NEXT_PUBLIC_SUPABASE_URL=https://desktop-config.invalid and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=sb_publishable_APNA_DESKTOP_REPLACE. Supply those builds as STAGE/voice and STAGE/family and the native build as STAGE/native. See portable/package.sh for tool and runtime inputs. Compile tests/Portable.cs with portable/Paths.cs against .NET 8 and pass the final EXE path to verify the embedded archive. Verify both modes on Windows before distribution.

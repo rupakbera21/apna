@@ -22,9 +22,9 @@ class Living:Window {
     Snapshot snap;
     IntPtr hwnd;
     P down;
-    bool talk,catchPending,clicked,drag,fields,follow=true,hidden,pause,full,reduced,parked;
+    bool talk,catchPending,clicked,drag,fields,follow=true,hidden,pause,full,reduced,dropped,shortBubble;
     long surface;
-    double tx,ty,last,inspect,tick,idle,dx,dy,showProp,parkUntil,anchor=.76,grabTime;
+    double tx,ty,last,inspect,tick,idle,dx,dy,showProp,bubbleSince,anchor=.76,grabTime;
     int floor,top,px=int.MinValue,py;
     System.Speech.Synthesis.SpeechSynthesizer speaker;
     double lastSpoken=-60;
@@ -60,7 +60,7 @@ class Living:Window {
         menu.Items.Add("Come here",null,(s,e)=>{
             var p=Desktop.Cursor;var area=F.Screen.FromPoint(p).WorkingArea;
             anchor=Motion.Limit((p.X-area.Left)/(double)area.Width,.12,.88);
-            bird.Pin(p.X,p.Y);parkUntil=0;inspect=0;bird.Fly();});
+            bird.Pin(p.X,p.Y);dropped=true;inspect=0;bird.Fly();});
         Toggle("Follow window edges",true,b=>follow=b);
         Toggle("Perch on focused text fields (position only)",false,b=>fields=b);
         Toggle("Speak when caught · installed voices",false,b=>talk=b);
@@ -89,7 +89,7 @@ class Living:Window {
                 if(snap?.senior!=true && bird.Time-grabTime>.34 && snap!=null && !snap.quiet && !pause){
                     catchPending=true;CatchPhrase();
                 }
-                parkUntil=bird.Time+7;parked=true;bird.Fly();inspect=0;
+                dropped=true;bird.Fly();inspect=0;
             }else {if(snap?.senior!=true)bird.Happy();Bubble();}
         };
         art.LostMouseCapture+=(s,e)=>{clicked=drag=false;inspect=0;};
@@ -97,6 +97,7 @@ class Living:Window {
         comic.CustomPopupPlacementCallback=(size,target,offset)=>new[]{
             new CustomPopupPlacement(new Point(35-size.Width,88-size.Height),PopupPrimaryAxis.Vertical),
             new CustomPopupPlacement(new Point(132,88-size.Height),PopupPrimaryAxis.Vertical)};
+        home.Activated+=(s,e)=>{comic.IsOpen=false;inspect=0;};
         home.Update=a=>{
             if(a?.knock==true){
                 if(a.token==snap?.token && !pause && !hidden && !full && !clicked && !comic.IsOpen){showProp=bird.Time+8;bird.Knock();}
@@ -130,9 +131,15 @@ class Living:Window {
                 Background=new SolidColorBrush(first?Color.FromRgb(22,96,83):Color.FromRgb(251,236,207)),Foreground=first?Brushes.White:ink};
             button.Click+=(s,e)=>{comic.IsOpen=false;if(snap?.token==a.token){bird.Happy();home.Send(a.token,action);}};
             panel.Children.Add(button);
+            if(caught)break;
+            if(action=="learning" && !String.IsNullOrWhiteSpace(a.learningInfo)){
+                button.ToolTip=a.learningInfo;
+                panel.Children.Add(new TextBlock{Text=a.learningInfo,TextWrapping=TextWrapping.Wrap,Foreground=ink,FontSize=13,Margin=new Thickness(5,4,5,8)});
+            }
         }
         var box=new Border{CornerRadius=new CornerRadius(22,22,5,22),Background=new SolidColorBrush(Color.FromRgb(255,250,237)),BorderBrush=ink,BorderThickness=new Thickness(2),Padding=new Thickness(13),Child=panel};
-        comic.Child=new ScrollViewer{MaxHeight=Max(160,(floor-top)/bird.Scale-35),VerticalScrollBarVisibility=ScrollBarVisibility.Auto,Content=box};comic.IsOpen=true;
+        shortBubble=caught;bubbleSince=clock.Elapsed.TotalSeconds;
+        comic.Child=new ScrollViewer{MaxHeight=Max(160,(floor-top)/bird.Scale-35),VerticalScrollBarVisibility=ScrollBarVisibility.Hidden,Content=box};comic.IsOpen=true;
     }
     void Place(){
         int x=(int)Round(bird.X-84*bird.Scale),y=(int)Round(bird.Y-132*bird.Scale);
@@ -147,35 +154,45 @@ class Living:Window {
         top=area.Top+(int)(125*s);
         int next=Desktop.Floor(screen);
         idle=Desktop.Idle;
-        full=Desktop.Inspect(screen,now,fields,out var r,out long owner);
+        var app=home.IsVisible && home.ShowInTaskbar && home.WindowState==WindowState.Normal?new WindowInteropHelper(home).Handle:IntPtr.Zero;
+        full=Desktop.Inspect(screen,now,fields,app,out var r,out long owner);
         if(hidden||full){
             catchPending=false;comic.IsOpen=false;art.ReleaseMouseCapture();if(IsVisible)Hide();
             floor=next;return;
         }
         if(!IsVisible && !home.Quitting)Show();
-        if(clicked || comic.IsOpen || menu.Visible)return;
+        if(clicked || menu.Visible)return;
+        if(comic.IsOpen){
+            if(shortBubble && (owner!=surface || (owner!=0 && r.Top>=top && Abs(r.Top-ty)>4*s)))comic.IsOpen=false;
+            else return;
+        }
         double pad=72*s;
-        bool onEdge=(follow || (fields && owner<0)) && owner!=0 && r.Top>=top && r.Top<next &&
+        bool onEdge=(follow || (fields && owner<0)) && owner!=0 && r.Top<next &&
             Min(r.Right,area.Right)-Max(r.Left,area.Left)>2*pad;
-        if(snap?.senior==true && owner>0)onEdge=false;
-        if(parked && bird.Time<parkUntil)onEdge=false;
-        else parked=false;
+
         long dest=onEdge?owner:0;
-        bool fell=(surface!=0&&dest!=surface)||(surface==0&&next>floor+8);
+        bool fell=(surface!=0&&dest==0)||(surface==0&&next>floor+8);
         if(onEdge){
             double left=Max(r.Left,area.Left),right=Min(r.Right,area.Right);
-            tx=Motion.Limit(left+(right-left)*anchor,left+pad,right-pad);ty=r.Top;
+            if(dropped)anchor=Motion.Limit((bird.X-left)/(right-left),.1,.9);
+            Motion.Perch(left,right,r.Top,area.Left,area.Right,top,next,s,anchor,out tx,out ty);
         }else{
             tx=Motion.Limit(area.Left+anchor*area.Width,area.Left+pad,area.Right-pad);ty=next;
         }
         if(fell||dest!=surface || next<floor-8)bird.Fly(fell);
-        surface=dest;floor=next;
+        dropped=false;surface=dest;floor=next;
         if(now>tick && !bird.Reduced && !pause && idle>(snap?.senior==true?15:4) && idle<80 && snap!=null && !snap.quiet && !home.IsActive){
             tick=now+4;home.Send(snap.token,"tick");
         }
     }
     void Frame(object sender,EventArgs e){
         double now=clock.Elapsed.TotalSeconds,dt=now-last;last=now;
+        if(comic.IsOpen){
+            var child=comic.Child;
+            if(child.IsMouseOver || (!shortBubble && child.IsKeyboardFocusWithin))bubbleSince=now;
+            child.Opacity=bird.Reduced?(now-bubbleSince>(shortBubble?3.3:13)?0:1):Motion.BubbleOpacity(now-bubbleSince,shortBubble);
+            if(child.Opacity<=0)comic.IsOpen=false;
+        }
         var p=Desktop.Cursor;
         if(now>=inspect){Sense(p,now);inspect=now+((hidden||full) ? .35 : .075);}
         bird.Reduced=reduced||!SystemParameters.ClientAreaAnimation;
@@ -204,6 +221,7 @@ class Living:Window {
     [STAThread] public static void Main(){
         using(var mutex=new System.Threading.Mutex(true,@"Local\ApnaLivingPihu",out bool first)){
             if(!first)return;
+            RenderOptions.ProcessRenderMode=RenderMode.SoftwareOnly;
             new Application{ShutdownMode=ShutdownMode.OnExplicitShutdown}.Run(new Living());
         }
     }

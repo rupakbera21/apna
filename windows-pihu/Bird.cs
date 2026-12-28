@@ -28,7 +28,8 @@ class Bird : Canvas {
         foreach(var kv in parts){
             using(var stream=typeof(Bird).Assembly.GetManifestResourceStream(name+"-"+kv.Key+".png")){
                 var source=BitmapFrame.Create(stream,BitmapCreateOptions.None,BitmapCacheOption.OnLoad);
-                source.Freeze();kv.Value.Source=source;
+                var frame=new FormatConvertedBitmap(source,PixelFormats.Pbgra32,null,0);
+                frame.Freeze();kv.Value.Source=frame;
             }
         }
     }

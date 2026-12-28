@@ -64,13 +64,13 @@ static class Desktop {
         });
         editor=h;edit=box;pending=false;
     }
-    public static bool Inspect(Screen screen,double now,bool fields,out Rectangle edge,out long owner){
+    public static bool Inspect(Screen screen,double now,bool fields,IntPtr app,out Rectangle edge,out long owner){
         edge=Rectangle.Empty;owner=0;
         if(SHQueryUserNotificationState(out int state)==0 && (state==2||state==3||state==4))return true;
         var h=GetForegroundWindow();
         if(h==IntPtr.Zero||h==GetShellWindow()||IsIconic(h)||!IsWindowVisible(h))return false;
         GetWindowThreadProcessId(h,out uint pid);
-        if(pid==self)return false;
+        if(pid==self && h!=app)return false;
         var cls=new System.Text.StringBuilder(80);
         GetClassName(h,cls,cls.Capacity);
         switch(cls.ToString()){
@@ -80,13 +80,13 @@ static class Desktop {
         var r=Rectangle.FromLTRB(b.L,b.T,b.R,b.B);
         if(!screen.Bounds.IntersectsWith(r))return false;
         if(r.Contains(screen.Bounds)&&!IsZoomed(h))return true;
-        if(fields){
+        if(fields && pid!=self){
             if(!pending && now-sampled>.4)Probe(h,pid,now);
             if(editor==h && now-sampled<1 && r.Contains(edit) && edit.Width>=155 && edit.Height>=16 && edit.Height<=220 && edit.Top>screen.WorkingArea.Top+155){
                 edge=edit;owner=~h.ToInt64();return false;
             }
         }
-        if(!IsZoomed(h)&&r.Width>230&&r.Height>110){edge=r;owner=h.ToInt64();}
+        if(r.Width>230&&r.Height>110){edge=r;owner=h.ToInt64();}
         return false;
     }
 }

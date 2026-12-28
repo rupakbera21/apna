@@ -16,6 +16,21 @@ class Motion {
         startX=X;startY=Y;age=0;State=drop?"slip":"launch";
     }
     public static double Limit(double v,double a,double b)=>Max(a,Min(b,v));
+    // Keep feet on the frame. With no headroom, prefer a free outside shoulder.
+    public static void Perch(double l,double r,double y,double left,double right,double top,double floor,double s,double anchor,out double x,out double feet){
+        double pad=68*s;
+        x=Limit(l+(r-l)*anchor,l+pad,r-pad);
+        feet=Limit(y,top,floor);
+        if(y>=top)return;
+        if(right-r>=pad*2)x=r+pad;
+        else if(l-left>=pad*2)x=l-pad;
+        else x=anchor<.5?l+pad:r-pad;
+        feet=Min(floor,top+67*s);
+    }
+    public static double BubbleOpacity(double age,bool caught){
+        double t=Limit((age-(caught?2.4:12))/.9,0,1);
+        return 1-t*t*(3-2*t);
+    }
     static double Ease(double u)=>u*u*u*(10+u*(-15+u*6));
     static double Damp(double from,double to,double k,double dt)=>to+(from-to)*Exp(-k*dt);
     public void Step(double dt,double tx,double ty,double ceiling,double floor,double mx,double my,double idle){

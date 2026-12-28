@@ -2,6 +2,16 @@ using System;
 class Flight{
     static void Expect(bool b){if(!b)throw new Exception("motion regression");}
     static void Main(){
+        foreach(double s in new[]{1,1.25,1.5,2}){
+            Motion.Perch(200*s,590*s,140*s,0,1200*s,125*s,760*s,s,.75,out var x,out var y);
+            Expect(x==492.5*s && y==140*s);
+            Motion.Perch(0,1200*s,0,0,1200*s,125*s,760*s,s,.75,out x,out y);
+            Expect(x==1132*s && y==192*s);
+            Motion.Perch(0,600*s,10,0,1200*s,125*s,760*s,s,.75,out x,out y);
+            Expect(x>600*s && y<300*s);
+        }
+        Expect(Motion.BubbleOpacity(2,true)==1 && Motion.BubbleOpacity(3,true)<.5 && Motion.BubbleOpacity(3.4,true)==0);
+        Expect(Motion.BubbleOpacity(4,false)==1 && Motion.BubbleOpacity(13,false)==0);
         foreach(double hz in new[]{24,30,60,120}){
             var m=new Motion();m.Pin(740,730);m.Fly(true);
             for(int i=0;i<3*hz;i++){

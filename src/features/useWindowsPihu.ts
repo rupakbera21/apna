@@ -1,5 +1,5 @@
 import {useLayoutEffect,useRef} from "react";
-import {markKnock,suggest,perchText,emptyPref,type Choice} from "@/lib/pihu-companion";
+import {learningHint,markKnock,suggest,perchText,emptyPref,type Choice} from "@/lib/pihu-companion";
 import type {Perch} from "./PihuCompanion";
 import {pihuLines} from "@/lib/pihu";
 import {getUiCatalog} from "@/lib/i18n/messages";
@@ -45,7 +45,7 @@ export function useWindowsPihu(p:Context){
       since.current=Date.now();
     }
     const token=generation.current;
-    const payload=JSON.stringify({token,scene:scene.split("-").pop(),locale,senior:p.senior,status:p.status,hello:copy.hello+(p.privateMode || p.signedOut?"":" · "+p.viewer),catchMe:copy.catchMe,
+    const payload=JSON.stringify({token,learningInfo:learningHint(locale),scene:scene.split("-").pop(),locale,senior:p.senior,status:p.status,hello:copy.hello+(p.privateMode || p.signedOut?"":" · "+p.viewer),catchMe:copy.catchMe,
       actions,choice,quiet:perch.quiet,mail:!locked && fresh && !perch.quiet});
     if(payload!==last.current){host.postMessage(payload);last.current=payload}
     const receive=(event:Event)=>{

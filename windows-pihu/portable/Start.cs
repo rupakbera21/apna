@@ -29,19 +29,25 @@ sealed class Launch:Form {
             return hr==0;
         }finally{FreeLibrary(dll);}
     }
+    double scale;
+    int U(double value)=> (int)Math.Round(value*scale);
+    Font Face(int pt,FontStyle style=FontStyle.Regular)=>new Font("Segoe UI",U(pt*96.0/72),style,GraphicsUnit.Pixel);
     Label Line(string text,int y,int size,int h=34){
-        var l=new Label{Text=text,Location=new Point(28,y),Size=new Size(408,h),Font=new Font("Segoe UI",size,size>12?FontStyle.Bold:FontStyle.Regular),AutoEllipsis=true};
+        var l=new Label{Text=text,Location=new Point(U(28),U(y)),Size=new Size(U(408),U(h)),Font=Face(size,size>12?FontStyle.Bold:FontStyle.Regular),AutoEllipsis=true};
         Controls.Add(l);return l;
     }
     Button Choice(string text,int y,string mode){
-        var b=new Button{Text=text,Font=new Font("Segoe UI",11,FontStyle.Bold),Size=new Size(406,48),Location=new Point(28,y),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,BackColor=mode=="guest"?ForeColor:Color.FromArgb(244,231,208),ForeColor=mode=="guest"?Color.White:ForeColor};
+        var b=new Button{Text=text,Font=Face(11,FontStyle.Bold),Size=new Size(U(406),U(48)),Location=new Point(U(28),U(y)),FlatStyle=FlatStyle.Flat,Cursor=Cursors.Hand,BackColor=mode=="guest"?ForeColor:Color.FromArgb(244,231,208),ForeColor=mode=="guest"?Color.White:ForeColor};
         b.FlatAppearance.BorderSize=0;b.Click+=async(s,e)=>await Run(mode);
         Controls.Add(b);return b;
     }
     Launch(){
         Text="APNA  ·  Living Pihu";Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
-        AutoScaleDimensions=new SizeF(96,96);AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(462,490);StartPosition=FormStartPosition.CenterScreen;
+        AutoScaleMode=AutoScaleMode.None;
+        var work=Screen.PrimaryScreen.WorkingArea;
+        using(var g=Graphics.FromHwnd(IntPtr.Zero))
+            scale=Math.Min(g.DpiX/96.0,Math.Min((work.Height-80)/490.0,(work.Width-32)/462.0));
+        ClientSize=new Size(U(462),U(490));StartPosition=FormStartPosition.CenterScreen;
         FormBorderStyle=FormBorderStyle.FixedSingle;MaximizeBox=false;
         BackColor=Color.FromArgb(255,250,238);ForeColor=Color.FromArgb(22,72,62);
         Line("Meet Pihu",22,24,52);Line("A little nudge to call home.",78,12);
@@ -49,14 +55,14 @@ sealed class Launch:Form {
         privateMode=Choice("My family   ·   Sign in",186,"sync");
         offline=Choice("Explore offline",244,"offline");
         hint=Line("No setup needed. Online voice uses Sarvam. Family updates require sign-in.",309,10,50);
-        pick=new Button{Text="Developer options",Location=new Point(28,363),Size=new Size(178,34),FlatStyle=FlatStyle.Flat,Font=new Font("Segoe UI",10),Cursor=Cursors.Hand};
+        pick=new Button{Text="Developer options",Location=new Point(U(28),U(363)),Size=new Size(U(178),U(34)),FlatStyle=FlatStyle.Flat,Font=Face(10),Cursor=Cursors.Hand};
         Controls.Add(pick);
         var menu=new ContextMenuStrip();
         menu.Items.Add("Local voice agent",null,async(s,e)=>await Run("voice"));
         menu.Items.Add("Local family service",null,async(s,e)=>await Run("family"));
         menu.Items.Add("Choose .env.local…",null,(s,e)=>Browse());
         pick.Click+=(s,e)=>menu.Show(pick,new Point(0,pick.Height));
-        info=Line("Click Pihu to open APNA. Right-click to exit.",408,10,70);
+        info=Line("Click Pihu for actions. Right-click for settings and exit.",408,10,70);
         file=Paths.Candidates(AppDomain.CurrentDomain.BaseDirectory,Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory)).FirstOrDefault(File.Exists);
         FormClosing+=(s,e)=>{if(starting && e.CloseReason==CloseReason.UserClosing)e.Cancel=true;};
     }

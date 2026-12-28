@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from "react";
 import type { Perch } from "./PihuCompanion";
 import {
   suggest,
+  learningHint,
   knockDelay,
   mayKnock,
   markKnock,
@@ -680,6 +681,7 @@ export function PihuGuide(p: Props) {
               <label>
                 <input
                   data-testid="perch-learn"
+                  aria-describedby="pi-learn-info"
                   type="checkbox"
                   checked={pref.learn}
                   onChange={() =>
@@ -694,6 +696,7 @@ export function PihuGuide(p: Props) {
                 />
                 {learn}
               </label>
+              <small id="pi-learn-info" style={{gridColumn:"1 / -1",lineHeight:1.5,whiteSpace:"normal"}}>{learningHint(locale)}</small>
               {pref.learn && (
                 <button
                   type="button"

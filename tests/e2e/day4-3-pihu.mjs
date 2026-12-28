@@ -27,6 +27,8 @@ await page.route("**/api/**", (r) => {
 try {
   await page.goto(url, { timeout: 60000 });
   await id("pihu").click();
+  assert(await page.locator("#pi-learn-info").isVisible());
+  assert.equal(await id("perch-learn").getAttribute("aria-describedby"), "pi-learn-info");
   await id("perch-learn").check();
   await id("pi-float").click();
   const bird = id("perch-bird");

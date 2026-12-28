@@ -2,12 +2,14 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
 using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 
 public class Snapshot {
-    public string scene,token,locale,hello,catchMe,choice;
+    public string scene,token,locale,hello,catchMe,choice,learningInfo;
     public bool mail,quiet,knock,senior;
     public string status;
     public Dictionary<string,string> actions;
@@ -31,9 +33,34 @@ class Home:Window {
         Title="APNA   ·   Living Pihu   /   "+(live?(mode=="guest"?"Guest":mode=="voice"?"Sarvam Voice":"Private Family"):"Offline demo");
         StateChanged+=(s,e)=>{if(WindowState==WindowState.Minimized)Suspend();};
         Activated+=(s,e)=>{if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;};
-        Width=460;Height=Math.Min(850,SystemParameters.WorkArea.Height);
-        WindowStartupLocation=WindowStartupLocation.CenterScreen;
-        Content=view;Closing+=(s,e)=>{if(!Quitting){e.Cancel=true;Suspend();Hide();}};
+        WindowStartupLocation=WindowStartupLocation.Manual;
+        WindowStyle=WindowStyle.None;ResizeMode=ResizeMode.NoResize;
+        Background=new SolidColorBrush(Color.FromRgb(22,64,55));
+        FitPhone();
+        var shell=new DockPanel{Margin=new Thickness(5,0,5,5)};
+        var bar=new DockPanel{Height=38,Background=Brushes.Transparent};
+        DockPanel.SetDock(bar,Dock.Top);
+        foreach(string symbol in new[]{"×","−"}){
+            var key=new Button{Content=symbol,FontSize=20,Width=42,Foreground=Brushes.White,
+                Background=Background,BorderThickness=new Thickness(0),ToolTip=symbol=="×"?"Hide APNA":"Minimize"};
+            System.Windows.Automation.AutomationProperties.SetName(key,key.ToolTip.ToString());
+            if(symbol=="×")key.Click+=(s,e)=>Close();
+            else key.Click+=(s,e)=>WindowState=WindowState.Minimized;
+            DockPanel.SetDock(key,Dock.Right);bar.Children.Add(key);
+        }
+        var grip=new Border{Background=Brushes.Transparent,Child=new TextBlock{Text=Title,FontSize=13,
+            FontWeight=FontWeights.SemiBold,Foreground=Brushes.White,VerticalAlignment=VerticalAlignment.Center,Margin=new Thickness(12,0,0,0)}};
+        grip.MouseLeftButtonDown+=(s,e)=>DragMove();
+        bar.Children.Add(grip);shell.Children.Add(bar);shell.Children.Add(view);
+        Content=shell;Closing+=(s,e)=>{if(!Quitting){e.Cancel=true;Suspend();Hide();}};
+    }
+    bool positioned;
+    void FitPhone(){
+        var a=SystemParameters.WorkArea;
+        Width=Math.Min(400,a.Width-16);
+        Height=Math.Min(828,Math.Min(a.Height-12,Math.Max(390,a.Height-150)));
+        Left=a.Left+(a.Width-Width)/2;
+        Top=a.Top+Math.Min(a.Height-Height-6,Math.Max(136,(a.Height-Height)/2));
     }
     public async void Start(){
         // Attach the WebView HWND before explicit initialization, without taking focus.
@@ -44,6 +71,12 @@ class Home:Window {
             var env=await CoreWebView2Environment.CreateAsync(null,profile);
             await view.EnsureCoreWebView2Async(env);
             var core=view.CoreWebView2;
+            await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
+                document.addEventListener('DOMContentLoaded',()=>{
+                    const style=document.createElement('style');
+                    style.textContent='*{scrollbar-width:none!important}::-webkit-scrollbar{display:none!important;width:0!important;height:0!important}';
+                    document.head.appendChild(style);
+                },{once:true});");
             if(!live)core.SetVirtualHostNameToFolderMapping("pihu.example",Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"demo"),CoreWebView2HostResourceAccessKind.DenyCors);
             if(live)await core.AddScriptToExecuteOnDocumentCreatedAsync(@"
               if (window === window.top && navigator.mediaDevices) {
@@ -116,7 +149,7 @@ class Home:Window {
         }catch(Exception){MessageBox.Show("APNA requires Microsoft Edge WebView2 Runtime and the complete extracted folder. Pihu can still perch.","Living Pihu");}
     }
     public void Send(string token,string action){
-        if(action!="tick" && action!="learning" && action!="quiet" && action!="forget"){if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;ShowInTaskbar=true;ShowActivated=true;Show();WindowState=WindowState.Normal;Activate();}
+        if(action!="tick" && action!="learning" && action!="quiet" && action!="forget"){if(view.CoreWebView2!=null)view.CoreWebView2.IsMuted=false;ShowInTaskbar=true;ShowActivated=true;Show();WindowState=WindowState.Normal;if(!positioned){FitPhone();positioned=true;}Activate();}
         if(LoadedApp && token!=null)view.CoreWebView2.PostWebMessageAsJson(json.Serialize(new{token,action}));
     }
     public void Quit(){Quitting=true;view.Dispose();Close();}

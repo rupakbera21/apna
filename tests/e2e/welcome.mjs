@@ -21,6 +21,16 @@ try {
     return p;
   }
   const p = await fresh();
+  // Refresh before finishing onboarding must still play the full launch sequence.
+  await p.reload({ waitUntil: "domcontentloaded" });
+  await p.locator(".welcome-curtain").waitFor();
+  await p.locator(".apna-splash").waitFor();
+  const start = Date.now();
+  await p.locator(".apna-splash.exiting").waitFor();
+  assert(Date.now() - start >= 1800, "Welcome cut the opening animation short");
+  assert.equal(await p.locator("dialog.welcome[open]").count(), 0);
+  await p.locator("dialog.welcome[open]").waitFor();
+  assert.equal(await p.locator(".apna-splash, .welcome-curtain").count(), 0);
   const w = p.locator("dialog.welcome"),
     select = w.locator("select");
   assert.match(

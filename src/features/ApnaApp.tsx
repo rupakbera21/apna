@@ -3598,7 +3598,16 @@ export function ApnaApp({
         />
       )}
 
-      {intro && !isPrivateMode ? <Welcome initialFamily={activeDemoFamilyId} initialLanguage={activeDisplayLocale} finish={finishIntro} allowSetup={allowSetup}/> : showSplash && <SplashScreen onDone={() => setShowSplash(false)} />}
+      {showSplash ? (
+        <>
+          {/* Keep Ghar covered while the splash fades into first-run onboarding. */}
+          {intro && !isPrivateMode && <div className="welcome-curtain" aria-hidden="true" />}
+          <SplashScreen onDone={() => setShowSplash(false)} />
+        </>
+      ) : intro && !isPrivateMode ? (
+        <Welcome initialFamily={activeDemoFamilyId} initialLanguage={activeDisplayLocale}
+          finish={finishIntro} allowSetup={allowSetup} />
+      ) : null}
 
       <div className="apna-desktop-layout">
         {showBottomNav && <div className="wide-nav">

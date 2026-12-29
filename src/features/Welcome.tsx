@@ -115,7 +115,7 @@ export function Welcome({
     void voice.play(greeting(home, lang), lang, home.id);
   };
   const [, color, sun, paper, scene] = themes[locale];
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     const el = dialog.current!;
     el.showModal();
     return () => el.close();

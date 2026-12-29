@@ -1,5 +1,6 @@
 "use client";
 
+import { useUnsentNoteGuard } from "./useUnsentNoteGuard";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Pause, Play, RefreshCw, Send, Sparkles, Users } from "lucide-react";
 import type { ActorId, FamilyMember } from "@/lib/contracts";
@@ -91,6 +92,8 @@ export function ReviewView({
     trimmed: boolean;
   } | null>(null);
   const diff = comparing && refinedText ? refinementDiff(text, refinedText) : null;
+
+  useUnsentNoteGuard(true);
 
   useEffect(() => {
     const audioEl = audioRef.current;

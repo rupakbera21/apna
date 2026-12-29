@@ -26,6 +26,7 @@ await page.route("**/api/**", (r) => {
 });
 try {
   await page.goto(url, { timeout: 60000 });
+  await page.getByRole("button", {name:"Skip intro",exact:true}).click();
   await id("pihu").click();
   assert(await page.locator("#pi-learn-info").isVisible());
   assert.equal(await id("perch-learn").getAttribute("aria-describedby"), "pi-learn-info");

@@ -3,7 +3,7 @@
 .buttons button,
 .buttons a {
   cursor: pointer;
-  color: var(--primary-dark);
+  color: var(--ink);
   background: var(--paper);
   border: 1px solid var(--rule);
   font: inherit;

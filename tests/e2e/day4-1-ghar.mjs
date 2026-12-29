@@ -60,6 +60,7 @@ try {
       timeout: 120000,
       waitUntil: "domcontentloaded",
     });
+    await page.getByRole("button", {name:"Skip intro",exact:true}).click();
     await id("ghar-letter").waitFor();
     await page.locator(".apna-splash").waitFor({ state: "hidden" });
     const family = ["Mili", "Ma"].includes(viewer)
@@ -75,11 +76,7 @@ try {
     }
     if (!["Mili", "Rohan", "Kavin"].includes(viewer)) {
       await page.locator("nav.apna-bottom-nav button").last().click();
-      await page
-        .locator("button.apna-person-row")
-        .filter({ hasText: new RegExp("^" + viewer) })
-        .first()
-        .click();
+      await page.locator(`.family-album [data-portrait="${viewer.toLowerCase()}"]`).click();
     }
     const card = id(label ? "ghar-letter" : "elder-letter");
     await card
@@ -104,7 +101,7 @@ try {
     );
     await page.screenshot({ path: out + "/" + viewer + ".png" });
     await page.locator('[data-tour="listen"]').click();
-    await page.locator("button.apna-play-circle").click();
+
     await page.waitForFunction(()=>window.played>0);
     const slot = {ma:"dadi",paati:"dadi",mili:"rohan",kavin:"rohan"}[sender] ?? sender;
     assert.equal(narrations.length,1);
@@ -112,14 +109,14 @@ try {
     assert.equal(narrations[0].actorId,slot);
     console.log(viewer, "receives", sender, "and plays",family,slot);
     if (label) {
-      await page.getByRole("button", {name:"Back to Ghar"}).click();
+      await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
       assert.match(await id("ghar-author").innerText(), label);
       await id("ghar-call").click();
       assert.match(await page.getByRole("dialog").innerText(), label);
       await page.keyboard.press("Escape");
       await id("ghar-reply").click();
       await page
-        .getByText(/For .*Up to|के लिए/)
+        .getByText(/For .*Up to|के लिए|প্রাপক|பெறுநர்/)
         .first()
         .waitFor();
       assert.match(await page.innerText("body"), label);

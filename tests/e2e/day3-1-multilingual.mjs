@@ -90,6 +90,7 @@ async function run() {
     });
 
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.getByRole("button", {name:"Skip intro",exact:true}).click();
     await page.getByTestId("ghar-lang-btn").waitFor({ state: "visible", timeout: 10000 });
 
     // 1. Check redesigned Ghar elements & zero overflow at 390x844
@@ -157,7 +158,7 @@ async function run() {
 
     // 6. Story bridge: Ask Dadi -> Calls with grounded question
     await page.getByTestId("ghar-ask-dadi").click();
-    await page.getByRole("heading", { name: /Adhuri baat/i }).waitFor({ state: "visible", timeout: 5000 });
+    await page.getByRole("heading", { name: /Call ideas/i }).waitFor({ state: "visible", timeout: 5000 });
     assert(true, "5b. Ask Dadi opened Calls (Adhuri baat) with memory handoff");
 
     // 7. Day 3.1B: Fresh Bengali Listen -> Radio · বাংলা -> /api/narrate bn-IN + DOM playing event
@@ -204,7 +205,7 @@ async function run() {
       });
     });
 
-    await page.getByRole("button", { name: "Ghar", exact: true }).click();
+    await page.getByRole("button", { name: /^(Ghar|Home)$/ }).click();
     await page.getByTestId("ghar-lang-btn").click();
     await page.locator('[data-lang-option="bn-IN"]').click();
     await page.waitForFunction(() => document.documentElement.lang === "bn-IN");
@@ -214,8 +215,8 @@ async function run() {
     await page.getByText("Radio · বাংলা").first().waitFor({ state: "visible", timeout: 5000 });
     assert(true, "7b. Fresh Bengali sample opened with truthful 'Radio · বাংলা' label");
 
-    // Click Play and verify /api/narrate receives bn-IN + Bengali script
-    await page.locator("button.apna-play-circle").click();
+    // Listen starts playback directly.
+    await page.waitForFunction(() => document.querySelector("audio")?.currentTime > 0);
     await page.waitForTimeout(350);
     assert(narratePayloads.length >= 1, `7c. Fresh Bengali Play called /api/narrate (count=${narratePayloads.length})`);
     assert(
@@ -228,11 +229,11 @@ async function run() {
     );
 
     // 8. Typed Bengali note WITH Bengali danda U+0964 -> Dadi -> bn-IN source & target
-    await page.getByRole("button", { name: /Back|ফিরে যান/i }).first().click();
+    await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
     await page.getByTestId("ghar-action-send").click();
-    await page.getByRole("button", { name: /Or type your note/i }).click();
+    await page.getByTestId("type-note").click();
     await page.locator("textarea").fill("আমি দিদার পুরোনো আচারের বয়াম খুঁজে পেয়েছি।");
-    await page.getByRole("button", { name: /Review update/i }).click();
+    await page.getByTestId("review-note").click();
     await page.locator("select").selectOption("dadi");
     await page.getByRole("button", { name: /Send & open radio|Send only/i }).first().click();
     await page.waitForTimeout(350);
@@ -248,7 +249,7 @@ async function run() {
     );
 
     // 9. Switch Ghar to Tamil after sending. The incoming greeting takes precedence over the sender preview.
-    await page.getByRole("button", { name: /Back|ফিরে যান/i }).first().click();
+    await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
     await page.getByTestId("ghar-lang-btn").click();
     await page.locator('[data-lang-option="ta-IN"]').click();
     await page.waitForFunction(() => document.documentElement.lang === "ta-IN");
@@ -262,7 +263,8 @@ async function run() {
     );
 
     // 10. Day 3.1C (fresh demo): Rohan -> Ghar se -> Papa opens Papa's note (NOT Rohan's Friday bulletin!)
-    await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.evaluate(() => localStorage.removeItem("apna.lang.v1:sharma-sandbox:rohan"));
+    await page.reload({ waitUntil: "networkidle" });
     await page.getByTestId("ghar-lang-btn").waitFor({ state: "visible", timeout: 10000 });
     await page.getByRole("button", { name: /Papa/i }).first().click();
     await page.waitForTimeout(300);
@@ -276,7 +278,7 @@ async function run() {
     await page.getByRole("button", { name: /Back/i }).first().click();
     await page.getByRole("button", { name: "Family", exact: true }).click();
     await page.getByRole("button", { name: /Anjali/i }).first().click();
-    await page.getByRole("button", { name: "Ghar", exact: true }).click();
+    await page.getByRole("button", { name: /^(Ghar|Home)$/ }).click();
     await page.getByTestId("ghar-lang-btn").click();
     await page.locator('[data-lang-option="bn-IN"]').click();
     await page.waitForFunction(() => document.documentElement.lang === "bn-IN");
@@ -291,7 +293,7 @@ async function run() {
     );
 
     // 12. Day 3.1C: Radio item-only Tamil override MUST NOT overwrite Anjali's saved bn-IN display/capture prefs!
-    const radioLangBtn = page.locator("header ~ div button.apna-text-link").first();
+    const radioLangBtn = page.locator("button.apna-text-link").first();
     await radioLangBtn.click();
     await page.locator('[data-lang-option="ta-IN"]').click();
     await page.waitForTimeout(250);

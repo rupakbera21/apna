@@ -3,6 +3,7 @@ import { playbackLabels } from "@/lib/i18n/playback";
 import {householdName,placeLabel} from "@/lib/i18n/household";
 import {stories} from "@/lib/i18n/stories";
 import {Pihu} from "@/components/Pihu";
+import {localNoteExample, recorder} from "@/lib/i18n/recorder";
 import {familyText} from "@/lib/i18n/family";
 
 import { WeeklyBrief } from "./WeeklyBrief";
@@ -3659,10 +3660,14 @@ export function ApnaApp({
           {screen === "record" && (
             <RecordView
               replyTo={replyToMember}
+              displayLocale={activeDisplayLocale}
+              recipientLabel={activeDisplayLocale === activeDemoFamily.primaryIndicLocale ? replyToMember?.hindiName : replyToMember?.name}
               familyName={isPrivateMode && privateFamily.family ? privateFamily.family.name : displayFamilyName}
               samplePrompt={
                 isPrivateMode
                   ? undefined
+                  : activeDisplayLocale !== "en-IN"
+                    ? localNoteExample(activeDisplayLocale, activeDemoFamilyId, Boolean(currentMember.simpleView))
                   : replyToMember
                     ? `${replyToMember.name}, ${activeDemoFamilyId === "chatterjee-sandbox" ? "we can have tea after Thursday’s exam." : activeDemoFamilyId === "iyer-sandbox" ? "let’s practise the first line together." : "when can we talk about this?"}`
                     : currentMember.simpleView
@@ -4288,11 +4293,11 @@ export function ApnaApp({
       {/* Reusable Bottom Sheet: Confirm Sample Reset */}
       <BottomSheet
         open={resetSheetOpen}
-        title="Reset sample family?"
+        title={activeDisplayLocale === "en-IN" ? "Reset sample family?" : familyText[activeDisplayLocale].reset}
         onClose={() => setResetSheetOpen(false)}
       >
         <p className="apna-muted" style={{ fontSize: "15px" }}>
-          Clear this demo’s changes and return to the Sharma family. Other demos in this tab keep their updates.
+          {recorder[activeDisplayLocale].reset}
         </p>
         <button
           type="button"
@@ -4300,14 +4305,14 @@ export function ApnaApp({
           style={{ background: "var(--record)" }}
           onClick={confirmResetSampleData}
         >
-          Reset sample data
+          {activeDisplayLocale === "en-IN" ? "Reset sample data" : familyText[activeDisplayLocale].reset}
         </button>
         <button
           type="button"
           className="apna-btn-secondary"
           onClick={() => setResetSheetOpen(false)}
         >
-          Cancel
+          {uiCatalog.common.cancel}
         </button>
       </BottomSheet>
 

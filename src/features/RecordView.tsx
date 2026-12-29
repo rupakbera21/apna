@@ -1,5 +1,8 @@
 "use client";
 
+import { recorder } from "@/lib/i18n/recorder";
+import { getUiCatalog } from "@/lib/i18n/messages";
+import { useUnsentNoteGuard } from "./useUnsentNoteGuard";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowLeft, ArrowRight, Mic, Square } from "lucide-react";
 import type { FamilyMember, SupportedLocale } from "@/lib/contracts";
@@ -36,11 +39,13 @@ interface RecordViewProps {
   replyTo?: FamilyMember;
   familyName?: string;
   samplePrompt?: string;
+  displayLocale?: SupportedLocale;
+  recipientLabel?: string;
   onBack: () => void;
   onComplete: (draft: DraftCapture) => void;
 }
 
-export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, onComplete }: RecordViewProps) {
+export function RecordView({ member, replyTo, familyName, samplePrompt, displayLocale = member.locale, recipientLabel = replyTo?.name, onBack, onComplete }: RecordViewProps) {
   const [isRecording, setIsRecording] = useState(false);
   const [isTranscribing, setIsTranscribing] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -49,19 +54,16 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
   const [showTypeBox, setShowTypeBox] = useState(false);
   const [typedText, setTypedText] = useState("");
   const [opening, setOpening] = useState(false);
+  useUnsentNoteGuard(Boolean(typedText.trim()) || opening || isRecording || isTranscribing);
   const busy = useRef(false);
   const pending = useRef<AbortController | null>(null);
   const resolvedFamilyName = familyName ?? SANDBOX_FAMILY_NAME;
-  const hindi = member.locale === "hi-IN";
-  const sample = samplePrompt
-    ? samplePrompt
-    : replyTo && !hindi
-      ? `${replyTo.name}, when can we talk about this?`
-      : hindi
-        ? "तेल डालने से पहले आम बिल्कुल सूखे होने चाहिए। मसाला कब डालना है, वो अगली बार बताऊँगी।"
-        : member.id === "rohan"
-          ? REFERENCE_ROHAN_NOTE
-          : `${resolvedFamilyName}, shall we catch up this weekend?`;
+  const words = recorder[displayLocale];
+  const english = displayLocale === "en-IN";
+  const sample = samplePrompt ?? (!english ? words.sample
+    : replyTo ? `${replyTo.name}, when can we talk about this?`
+    : member.id === "rohan" ? REFERENCE_ROHAN_NOTE
+    : `${resolvedFamilyName}, shall we catch up this weekend?`);
 
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -146,7 +148,7 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
       typeof MediaRecorder === "undefined"
     ) {
       setMicError(
-        hindi ? "माइक उपलब्ध नहीं है। जवाब लिखें या उदाहरण चुनें।" : "Microphone recording isn’t available in this browser. You can type a note or use a sample below."
+        !english ? words.mic : "Microphone recording isn’t available in this browser. You can type a note or use a sample below."
       );
       setShowTypeBox(true);
       return;
@@ -208,7 +210,7 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         busy.current = false;
         setIsRecording(false);
         setIsTranscribing(false);
-        setMicError(hindi ? "रिकॉर्डिंग रुक गई। कृपया फिर कोशिश करें।" :
+        setMicError(!english ? words.mic :
           "Recording was interrupted. Please try again.");
       };
 
@@ -231,7 +233,7 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         if (blob.size === 0) {
           busy.current = false;
           setIsTranscribing(false);
-          setMicError(hindi ? "आवाज़ नहीं मिली। दोबारा कोशिश करें।" : "No audio was captured. Please try recording again.");
+          setMicError(!english ? words.mic : "No audio was captured. Please try recording again.");
           return;
         }
         const audioUrl = URL.createObjectURL(blob);
@@ -256,7 +258,7 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
       setOpening(false);
       setIsRecording(false);
       const denied = error instanceof DOMException && error.name === "NotAllowedError";
-      setMicError(hindi ? "माइक नहीं खुला। जवाब लिखें या उदाहरण चुनें।" :
+      setMicError(!english ? words.mic :
         denied ? "Microphone permission was denied. You can type your update or use a labelled sample note." :
           "Couldn’t start recording. Try again or type your update below."
       );
@@ -300,10 +302,10 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         <button
           type="button"
           className="apna-icon-btn"
-          data-record-back="" aria-label={hindi ? "वापस जाएँ" : "Back to Ghar"}
+          data-record-back="" aria-label={english ? "Back to Ghar" : getUiCatalog(displayLocale).common.back}
           onClick={() => {
             if ((typedText.trim() || isRecording || isTranscribing || opening) &&
-                !window.confirm(hindi ? "यह अधूरा संदेश हटा दें?" : "Discard this unfinished note?")) return;
+                !window.confirm(words.discard)) return;
             cancelledRef.current = true;
             if (isRecording) stopRecording();
             onBack();
@@ -311,7 +313,7 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         >
           <ArrowLeft size={22} />
         </button>
-        <h1 className="apna-subpage-title">{hindi ? "अपना जवाब" : "Family update"}</h1>
+        <h1 className="apna-subpage-title">{words.title}</h1>
         <span aria-hidden="true" />
       </header>
 
@@ -320,10 +322,10 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
 
         <div>
           <h2 className="apna-heading" style={{ fontSize: "30px" }}>
-            {hindi ? "आप क्या कहना चाहेंगी?" : "What’s new at home?"}
+            {words.question}
           </h2>
           <p className="apna-muted" style={{ marginTop: "6px" }}>
-            {hindi ? `${replyTo?.hindiName ?? resolvedFamilyName} के लिए · ३० सेकंड तक` : `${replyTo ? "For " + replyTo.name : resolvedFamilyName} · Up to ${MAX_RECORDING_SECONDS} sec`}
+            {recipientLabel ? words.recipient.replace("{name}", () => recipientLabel) : resolvedFamilyName} · {words.duration}
           </p>
         </div>
 
@@ -342,7 +344,7 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         <button
           type="button"
           className={`apna-record-ring ${isRecording ? "recording" : ""}`}
-          aria-label={hindi ? (isRecording ? "रिकॉर्डिंग रोकें" : "रिकॉर्ड करें") : isRecording ? "Stop recording" : "Tap to record"}
+          aria-label={isRecording ? words.stop : words.record}
           disabled={isTranscribing || opening}
           onClick={() => {
             if (isRecording) {
@@ -358,19 +360,18 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         </button>
 
         {isTranscribing ? (
-          <ProcessingWave label={hindi ? "आपकी आवाज़ सुन रहे हैं…" : "Listening to your voice…"} />
+          <ProcessingWave label={words.listening} />
         ) : (
           <div>
             <p className="apna-record-timer">
               {isRecording
-                ? `${hindi ? "रिकॉर्डिंग" : "Recording"} · ${formatClock(elapsedSec)} / ${formatClock(MAX_RECORDING_SECONDS)}`
-                : hindi ? "रिकॉर्ड करें" : "Tap to record"}
+                ? `${words.recording} · ${formatClock(elapsedSec)} / ${formatClock(MAX_RECORDING_SECONDS)}`
+                : words.record}
             </p>
             <p className="apna-muted" style={{ marginTop: "4px", fontSize: "13px" }}>
               {isRecording
-                ? (hindi ? "रोकने के लिए फिर दबाएँ" : "Tap again when you finish")
-                : hindi ? "रिकॉर्डिंग रुकते ही आवाज़ लिखने के लिए Sarvam को भेजी जाएगी।"
-                : "When you stop, Sarvam transcribes the clip. Use fictional details."}
+                ? words.finish
+                : words.notice}
             </p>
           </div>
         )}
@@ -378,13 +379,13 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
         {showTypeBox && (
           <div style={{ width: "100%", textAlign: "left", display: "grid", gap: "10px" }}>
             <label htmlFor="typed-note" style={{ fontSize: "14px", fontWeight: 600 }}>
-              {hindi ? "अपना जवाब लिखें" : "Type your family update instead"}
+              {words.type}
             </label>
             <textarea
               id="typed-note"
               className="apna-textarea"
               maxLength={2000}
-              placeholder={hindi ? "यहाँ लिखें…" : "Write a short note for your family…"}
+              placeholder={words.placeholder}
               value={typedText}
               onChange={(e) => setTypedText(e.target.value)}
             />
@@ -392,9 +393,10 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
               type="button"
               className="apna-btn-primary"
               disabled={!typedText.trim() || isRecording || isTranscribing || opening}
+              data-testid="review-note"
               onClick={handleSubmitTyped}
             >
-              {hindi ? "जवाब जाँचें" : "Review update"}
+              {words.review}
             </button>
           </div>
         )}
@@ -407,7 +409,7 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
             onClick={() => handleUseSample(sample)}
           >
             <ArrowRight size={16} />
-            {hindi ? "उदाहरण चुनें" : "Use sample note"}
+            {words.use}
           </button>
 
           <button
@@ -415,9 +417,10 @@ export function RecordView({ member, replyTo, familyName, samplePrompt, onBack, 
             className="apna-text-link"
             style={{ color: "var(--ink-muted)", fontSize: "13px", minHeight: "36px" }}
             disabled={isRecording || isTranscribing || opening}
+            data-testid="type-note"
             onClick={() => setShowTypeBox((prev) => !prev)}
           >
-            {hindi ? (showTypeBox ? "छिपाएँ" : "या जवाब लिखें") : showTypeBox ? "Hide text input" : "Or type your note"}
+            {showTypeBox ? words.hide : words.orType}
           </button>
 
         </div>

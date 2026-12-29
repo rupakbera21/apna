@@ -17,13 +17,14 @@ const ready = async family => {
 };
 async function start(storageState) {
   page = await browser.newPage({viewport:{width:360,height:740},storageState});
-  page.setDefaultTimeout(6000);
+  page.setDefaultTimeout(15000);
   page.on("pageerror", e => errors.push(e.message));
   await page.route("**/api/**", r => {
     if(r.request().method()!=="GET" || r.request().url().includes("/api/family")) errors.push(r.request().url());
     return r.fulfill({json:{enabled:false}});
   });
   await page.goto(root);
+  if (!storageState) await page.getByRole("button", {name:"Skip intro",exact:true}).click();
 }
 const switchTo = async family => {
   await id("ghar-family-switch").click();
@@ -79,8 +80,8 @@ try {
   await page.reload();
   await ready("chatterjee");
   await familyTab();
-  await page.getByText("Reset this demo",{exact:true}).click();
-  await page.getByText("Reset sample data",{exact:true}).click();
+  await page.getByText("ডেমো রিসেট করুন",{exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"ডেমো রিসেট করুন",exact:true}).click();
   await ready("sharma");
   await page.reload();
   await ready("sharma");

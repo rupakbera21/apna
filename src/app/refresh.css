@@ -1,4 +1,19 @@
 /* First visit and moving neighbourhood */
+.welcome-curtain {
+  position: fixed;
+  inset: 0;
+  z-index: 79;
+  background: var(--paper);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .welcome[open] {
+    animation: welcome-arrive 360ms ease-out both;
+  }
+}
+@keyframes welcome-arrive {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 .welcome {
   position: fixed;
   inset: 0;

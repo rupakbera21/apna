@@ -6,11 +6,13 @@
   </picture>
 </p>
 
-https://raw.githubusercontent.com/rupakbera21/apna/main/APNA-Demo.mp4
+<div align="center">
+  <video src="https://github.com/user-attachments/assets/77e8a149-0547-4bb2-aea2-eeaec0c5c294" width="100%" controls autoplay muted loop></video>
+</div>
 
 *Ghar ki awaaz, jahaan bhi ho.*
 
-**Live Demo:** https://apna-home-radio.vercel.app *(no login required)*https://jumpshare.com/share/AaLuwwVNvcd3brmnraLB
+[Try APNA](https://apna-home-radio.vercel.app/) *(no login required)* · [Watch on Jumpshare](https://jumpshare.com/share/AaLuwwVNvcd3brmnraLB) · [Download the full-resolution MP4](https://raw.githubusercontent.com/rupakbera21/apna/main/APNA-Demo.mp4)
 
 ---
 

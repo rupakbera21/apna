@@ -75,6 +75,7 @@ async function run() {
     });
 
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
+    await page.getByRole("button", {name:"Skip intro",exact:true}).click();
     await page.locator(".apna-splash").waitFor({ state: "detached", timeout: 10000 }).catch(() => {});
     await page.getByTestId("ghar-family-switch").waitFor({ state: "visible", timeout: 10000 });
     await waitStable(page);
@@ -90,8 +91,8 @@ async function run() {
     for (const id of ["sharma-sandbox", "chatterjee-sandbox", "iyer-sandbox"]) {
       assert(await page.locator(`[data-family-option="${id}"]`).isVisible(), `2. Picker shows ${id}`);
     }
-    const thumbWidth = await page.locator('[data-family-option="chatterjee-sandbox"] img.apna-story-thumb').evaluate((el) => el.getBoundingClientRect().width);
-    assert(thumbWidth <= 58, `2b. Picker thumbnail fits 56px column (got ${thumbWidth}px)`);
+    const thumbWidth = await page.locator('[data-family-option="chatterjee-sandbox"] img.apna-story-thumb').evaluate((el) => el.offsetWidth);
+    assert(thumbWidth === 56, `2b. Picker thumbnail fits 56px column (got ${thumbWidth}px)`);
     await waitStable(page);
     await page.screenshot({ path: path.join(OUT_DIR, "02-family-picker.png") });
 
@@ -117,9 +118,9 @@ async function run() {
 
     // 3d. Chatterjee -> Yaadein archive has Balcony evening tea & ZERO pickle/recipe buttons
     await page.locator("nav.apna-bottom-nav").getByRole("button", { name: /Yaadein|স্মৃতি/i }).click();
-    await page.getByRole("heading", { name: /Yaadein|यादें/i }).waitFor({ state: "visible", timeout: 5000 });
+    await page.getByRole("heading", { name: /Yaadein|यादें|স্মৃতি/i }).waitFor({ state: "visible", timeout: 5000 });
     const yaadeinChatBody = await page.innerText("body");
-    assert(yaadeinChatBody.includes("Balcony evening tea"), "3d. Chatterjee Yaadein shows Balcony evening tea");
+    assert(yaadeinChatBody.includes("বারান্দায় বিকেলের চা"), "3d. Chatterjee Yaadein shows Balcony evening tea");
     assert(
       !yaadeinChatBody.includes("Try this recipe") && !yaadeinChatBody.includes("mango pickle"),
       "3e. Chatterjee Yaadein hides Sharma pickle & recipe buttons"
@@ -128,16 +129,16 @@ async function run() {
     // 3f. Chatterjee -> Record -> verify household samplePrompt (no pickle/Dadi!) -> type note -> Review dropdown has ONLY Ma
     await page.locator("nav.apna-bottom-nav").getByRole("button", { name: /Home|বাড়ি|Ghar/i }).click();
     await waitStable(page);
-    await page.getByRole("button", { name: /Record|Send a note|বার্তা পাঠান/i }).first().click();
+    await page.getByTestId("ghar-action-send").click();
     await waitStable(page);
     const chatRecordBody = await page.innerText("body");
     assert(
-      /Ma|Thursday|tea/i.test(chatRecordBody) && !/mango pickle|Dadi/i.test(chatRecordBody),
+      /মা|চা|বৃহস্পতিবার/i.test(chatRecordBody) && !/mango pickle|Dadi/i.test(chatRecordBody),
       "3f0. Chatterjee Record samplePrompt is household-specific (no pickle/Dadi)"
     );
-    await page.getByRole("button", { name: /Or type|या जवाब लिखें/i }).click();
+    await page.getByRole("button", { name: /অথবা লিখুন/i }).click();
     await page.locator("textarea").fill("Ma, I will reach on Thursday evening.");
-    await page.getByRole("button", { name: /Review|Continue|পর্যালোচনা/i }).click();
+    await page.getByRole("button", { name: /উত্তর দেখে নিন/i }).click();
     await page.locator("select").waitFor({ state: "visible", timeout: 5000 });
     const chatOptions = await page.locator("select option").allTextContents();
     const realOptions = chatOptions.filter((t) => !/Choose|সদस्य|সদস্য/i.test(t) && t.trim().length > 0);
@@ -148,9 +149,9 @@ async function run() {
     // Send & go back from Radio -> Family -> switch to Ma elder view
     await page.getByRole("button", { name: /Send only|सिर्फ़ जवाब भेजें/i }).click();
     await page.waitForTimeout(400);
-    await page.getByRole("button", { name: /Back to Ghar|^Back$|← Back|वापस/i }).first().click();
+    await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
     await page.locator("nav.apna-bottom-nav").getByRole("button", { name: /Family|পরিবার/i }).click();
-    await page.getByRole("button", { name: /^Ma/i }).first().click();
+    await page.locator('.family-album [data-portrait="ma"]').first().click();
     await page.getByTestId("elder-family-switch").waitFor({ state: "visible", timeout: 5000 });
     await waitStable(page);
     const maBody = await page.innerText("body");
@@ -177,8 +178,8 @@ async function run() {
     await page.getByRole("button", { name: /বেরোন|Exit|बाहर/i }).click();
     await waitStable(page);
     await page.getByTestId("ghar-ask-dadi").click();
-    await page.getByRole("heading", { name: /Adhuri baat|अधूरी बात/i }).waitFor({ state: "visible", timeout: 5000 });
-    await page.getByRole("button", { name: /কলের প্রিভিউ · Ma|Call Ma \(preview\)|Call মা \(preview\)/i }).click();
+    await page.locator('main[data-screen="calls"]').waitFor();
+    await page.getByTestId("call-preview").click();
     await page.getByRole("dialog").waitFor({ state: "visible", timeout: 4000 });
     const previewText = await page.getByRole("dialog").innerText();
     assert(/Ma|মা/.test(previewText) && !/Dadi|दादी/.test(previewText), `3i. Final preview dialog names Ma (got ${previewText.slice(0, 80)})`);
@@ -208,14 +209,14 @@ async function run() {
     await page.setViewportSize({ width: 1440, height: 900 });
     await waitStable(page);
     const railText = await page.locator("aside").innerText();
-    assert(railText.includes("Kavin") && railText.includes("Paati"), "4c. 1440px desktop rail shows Kavin & Paati");
-    assert(!railText.includes("Rohan") && !railText.includes("Anjali") && !railText.includes("Papa"), "4d. 1440px desktop rail hides Sharma personas");
+    assert(railText.includes("கவின்") && railText.includes("பாட்டி"), "4c. 1440px desktop rail shows Kavin & Paati");
+    assert(await page.locator("aside .apna-person-row").count() === 2 && !railText.includes("Rohan") && !railText.includes("Anjali") && !railText.includes("Papa"), "4d. 1440px desktop rail hides Sharma personas");
     await page.screenshot({ path: path.join(OUT_DIR, "07-iyer-desktop-rail.png") });
 
     await page.setViewportSize({ width: 390, height: 844 });
     // 4e. Verify Iyer -> Family -> Paati elder view Exit button is NOT clipped at 390px
     await page.locator("nav.apna-bottom-nav").getByRole("button", { name: /Family|குடும்பம்/i }).click();
-    await page.getByRole("button", { name: /^Paati/i }).first().click();
+    await page.locator('.family-album [data-portrait="paati"]').first().click();
     await page.getByTestId("elder-family-switch").waitFor({ state: "visible", timeout: 5000 });
     await waitStable(page);
     const exitBox = await page.getByRole("button", { name: /வெளியே|Exit/i }).boundingBox();

@@ -34,6 +34,8 @@ try {
       }
     };
   });
+  // Returning visitors see the opening tune instead of the introduction.
+  await page.addInitScript(() => localStorage.setItem("apna.welcome.v1","1"));
   await page.goto(process.env.APNA_BASE_URL || "http://127.0.0.1:45839", {
     timeout: 180000,
   });
@@ -90,8 +92,11 @@ try {
   );
   await page.setViewportSize({ width: 360, height: 740 });
   await pick.click();
+  await page.locator('[data-family-option="sharma-sandbox"]').click();
+  await page.locator('main[data-demo-family="sharma-sandbox"]').waitFor();
+  await pick.click();
   await page.locator(".create-home").click();
-  await page.getByLabel("Family name").fill("Sen family");
+  await page.getByRole("textbox",{name:"Family name"}).fill("Sen family");
   await page.getByLabel("Your name").fill("Tara");
   await page.getByLabel("Your language").selectOption("bn-IN");
   await btn("Portrait 5").click();

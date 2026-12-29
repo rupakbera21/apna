@@ -17,6 +17,7 @@ try {
   const id = (x) => p.getByTestId(x);
   await p.clock.install({ time: new Date("2026-12-28T06:02:00Z") });
   await p.goto(url);
+  await p.getByRole("button", {name:"Skip intro",exact:true}).click();
   await id("pihu").click();
   await id("pi-float").click();
   await p.mouse.move(1, 2);

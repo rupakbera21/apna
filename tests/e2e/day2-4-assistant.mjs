@@ -173,10 +173,11 @@ async function run() {
     });
 
     await page.goto(BASE_URL, { waitUntil: "networkidle" });
-    await page.getByRole("button", { name: "Record a voice note" }).waitFor({ state: "visible", timeout: 8000 });
+    await page.getByRole("button", {name:"Skip intro",exact:true}).click();
+    await page.getByRole("button", { name: "Record voice note" }).waitFor({ state: "visible", timeout: 8000 });
 
     // 1. Rohan types "Dadi, I will call tomorrow at 4 pm." -> Dadi -> Send only
-    await page.getByRole("button", { name: "Record a voice note" }).click();
+    await page.getByRole("button", { name: "Record voice note" }).click();
     await page.getByRole("button", { name: /Or type your note/i }).click();
     await page.locator("textarea").fill("Dadi, I will call tomorrow at 4 pm.");
     await page.getByRole("button", { name: /Review update/i }).click();
@@ -185,12 +186,12 @@ async function run() {
     await page.getByRole("button", { name: /Back|Ghar/i }).first().click();
     await page.getByRole("button", { name: "Calls" }).waitFor({ state: "visible", timeout: 8000 });
     await page.getByRole("button", { name: "Calls" }).click();
-    await page.getByRole("heading", { name: /Adhuri baat/i }).waitFor({ state: "visible" });
+    await page.getByRole("heading", { name: /Call ideas/i }).waitFor({ state: "visible" });
 
     // Disclosure of approved text visible BEFORE explicit analysis
     const beforeAnalysisText = await page.innerText("body");
     assert(
-      beforeAnalysisText.includes("Sends approved text to Sarvam") &&
+      beforeAnalysisText.includes("Ask Sarvam using this text") &&
         beforeAnalysisText.includes("Dadi, I will call tomorrow at 4 pm."),
       "1a. Approved-text disclosure visible before explicit analysis"
     );
@@ -296,7 +297,7 @@ async function run() {
     const playsAfterSuppress = await page.evaluate(() => window.__callsAudioPlays || 0);
     assert(playsAfterSuppress === 0, `7a. Delayed WAV did NOT play after suppression (got ${playsAfterSuppress})`);
     const bodyAfterSuppress = await page.innerText("body");
-    assert(!bodyAfterSuppress.includes("Sends approved text to Sarvam"), "7b. Sensitive excerpt hidden in disclosure after suppression");
+    assert(!bodyAfterSuppress.includes("Ask Sarvam using this text"), "7b. Sensitive excerpt hidden in disclosure after suppression");
     assert(narrateCount <= 1, `7c. At most 1 narrate request sent (got ${narrateCount})`);
     const remindDisabled = await page.getByRole("button", { name: /Remind me/i }).isDisabled();
     assert(remindDisabled, "7d. Sensitive skip disables Remind me and hides evidence");
@@ -313,7 +314,7 @@ async function run() {
       });
     });
     // Send a fresh note so Calls has a clean non-suppressed scope
-    await page.getByRole("button", { name: "Record a voice note" }).click();
+    await page.getByRole("button", { name: "Record voice note" }).click();
     await page.getByRole("button", { name: /Or type your note/i }).click();
     await page.locator("textarea").fill("Dadi, checking in about the garden today.");
     await page.getByRole("button", { name: /Review update/i }).click();
@@ -339,7 +340,7 @@ async function run() {
 
     // 8. Honest Voice guide tap-fallback
     await page.getByRole("button", { name: /Voice guide/i }).click();
-    await page.getByText(/not configured on this server yet/i).waitFor({ state: "visible" });
+    await page.getByText(/Live conversation is unavailable/i).waitFor({ state: "visible" });
     const promptButton = page.getByRole("button", { name: "Play current prompt" });
     assert(await promptButton.isDisabled(), "7f. Voice guide respects the suppressed Calls source");
     await page.getByRole("button", { name: /Open Yaadein/i }).click();
@@ -349,12 +350,12 @@ async function run() {
     assert(familyCalls === 0, `9. Zero /api/family calls in public Demo (got ${familyCalls})`);
 
     // 10. Scoped reminder focus from Ghar -> Dadi card -> leave via Ghar -> regular Calls tab shows Papa
-    await page.getByRole("button", { name: "Ghar" }).click();
+    await page.getByRole("button", { name: /^(Ghar|Home)$/ }).click();
     await page.getByRole("button", { name: "Calls" }).click();
     await page.getByText(/kept quiet for privacy/i).first().waitFor();
     assert(await page.getByRole("button", { name: /^Listen$/i }).isDisabled(), "7g. Suppression survives tab changes");
     // Use a fresh eligible source for reminder focus, never the suppressed one.
-    await page.getByRole("button", { name: "Record a voice note" }).click();
+    await page.getByRole("button", { name: "Record voice note" }).click();
     await page.getByRole("button", { name: /Or type your note/i }).click();
     await page.locator("textarea").fill("Dadi, let's talk about the mango tree.");
     await page.getByRole("button", { name: /Review update/i }).click();
@@ -368,7 +369,7 @@ async function run() {
     await page.getByText("Upcoming reminders").waitFor({ state: "visible" });
 
     // Send a newer note to Papa
-    await page.getByRole("button", { name: "Record a voice note" }).click();
+    await page.getByRole("button", { name: "Record voice note" }).click();
     await page.getByRole("button", { name: /Or type your note/i }).click();
     await page.locator("textarea").fill("Papa, I reached safely.");
     await page.getByRole("button", { name: /Review update/i }).click();
@@ -382,7 +383,7 @@ async function run() {
     assert(true, "10a. Tapping Dadi reminder row in Ghar opens Call Dadi (preview)");
 
     // Leave via Ghar, then open regular Calls tab -> must show Papa for latest note
-    await page.getByRole("button", { name: "Ghar" }).click();
+    await page.getByRole("button", { name: /^(Ghar|Home)$/ }).click();
     await page.getByRole("button", { name: "Calls" }).click();
     await page.getByRole("button", { name: /Call Papa \(preview\)/i }).waitFor({ state: "visible" });
     assert(true, "10b. Regular Calls tab after leaving Ghar shows Call Papa (preview) for latest note");

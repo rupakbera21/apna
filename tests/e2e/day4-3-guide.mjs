@@ -19,15 +19,16 @@ async function browse(){
 try{
   await page.clock.install();
   await page.goto(url);
-  await id("pi-welcome").waitFor();
-  await id("pi-welcome").locator("button").first().click();
+  for (const name of ["60-second demo with Pihu →", "See the memory", "Find a question", "Show me the controls"]) {
+    await page.getByRole("button",{name,exact:true}).click();
+  }
   assert.equal(await id("pi-tour-toggle").getAttribute("aria-checked"),"true");
   await page.waitForTimeout(450);
   if(process.env.APNA_E2E_OUT)await page.screenshot({path:process.env.APNA_E2E_OUT+"/tour.png"});
   for(let i=0;i<5;i++){
     await page.waitForTimeout(160);
     const key=["listen","call","reply","memory","family"][i];
-    const target=await page.locator('[data-tour="'+key+'"]').boundingBox();
+    const target=await page.locator('[data-tour="'+key+'"]').filter({visible:true}).boundingBox();
     const rect=await page.locator(".pi-ring").boundingBox();
     const card=await page.locator(".pi-tour").boundingBox();
     console.log(key,target,rect,card);

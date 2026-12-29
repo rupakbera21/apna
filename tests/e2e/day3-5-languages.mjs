@@ -116,10 +116,12 @@ async function run([short, script], index) {
       errors.push(path);
     return r.fulfill({ status: 404, json: {} });
   });
+  const playMemory = page.locator('[data-saathi-control="memory-play"]');
   async function play(button) {
     const count = spoken.length;
     const before = await page.evaluate(() => window.plays);
     await button.click();
+    if (button === playMemory) await id("approve-passage").click();
     await page.waitForFunction((n) => window.plays > n, before);
     assert.equal(spoken.length, count + 1);
     assert.equal(spoken[count].languageCode, code);
@@ -128,6 +130,7 @@ async function run([short, script], index) {
   }
   try {
     await page.goto(base, { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", {name:"Skip intro",exact:true}).click();
     await id("ghar-lang-btn").click();
     await page.locator('[data-lang-option="' + code + '"]').click();
     await page.waitForFunction(
@@ -138,10 +141,9 @@ async function run([short, script], index) {
     for (const key of ["ghar-ask-dadi", "ghar-see-recipe"])
       assert.match(await id(key).innerText(), native);
     assert.equal(spoken.length, 0);
-    await page.locator(".apna-listen-btn").click();
-    await play(page.locator(".apna-play-circle"));
+    await play(page.locator(".apna-listen-btn"));
     await fit();
-    await page.getByRole("button", { name: "Back to Ghar" }).click();
+    await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
     await id("ghar-see-recipe").click();
     assert.match(await id("read-lines").innerText(), native);
     await id("read-lines").click();
@@ -149,7 +151,7 @@ async function run([short, script], index) {
     await id("next-line").click();
     const panel = id("reading-panel");
     assert.equal(await panel.locator("select").inputValue(), code);
-    const playMemory = page.locator('[data-saathi-control="memory-play"]');
+
     const line = await play(playMemory);
     assert.match(line, /[4४৪੪૪୪]/u);
     assert.equal(translations.length, 0);
@@ -173,13 +175,9 @@ async function run([short, script], index) {
       code,
     );
     await id("ghar-action-send").click();
-    await page
-      .getByRole("button", { name: /Or type your note|या जवाब लिखें/ })
-      .click();
+    await id("type-note").click();
     await page.locator("textarea").fill(question);
-    await page
-      .getByRole("button", { name: /Review update|जवाब जाँचें/ })
-      .click();
+    await id("review-note").click();
     await page.locator("select").selectOption("dadi");
     assert.equal(await page.locator("select").inputValue(), "dadi");
     assert.equal(editions.length, 0);

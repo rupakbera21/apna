@@ -256,7 +256,7 @@ async function testWithdraw(browser) {
   assert(radioText.includes("ट्रेन देर से चल रही है"), "withdraw: opened private Hindi radio");
 
   // Go back to Ghar
-  await page.getByRole("button", { name: "Back to Ghar" }).click();
+  await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
   await page.waitForTimeout(300);
 
   // Now simulate server returning empty authoritative inbox
@@ -350,7 +350,7 @@ async function testWithdraw207(browser) {
   // Open note first so hero & edition cache are populated
   await page.getByText("Dadi, the train is late.").first().click();
   await page.waitForTimeout(400);
-  await page.getByRole("button", { name: "Back to Ghar" }).click();
+  await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
   await page.waitForTimeout(300);
 
   // Withdraw returns HTTP 207
@@ -458,7 +458,7 @@ async function testPageLimit(browser, remainingCount) {
   assert(radioText.includes("ट्रेन देर से चल रही है"), `page-limit-${remainingCount}: opened private Hindi radio`);
 
   // Go back to Ghar
-  await page.getByRole("button", { name: "Back to Ghar" }).click();
+  await page.locator(".apna-subpage-header .apna-icon-btn").first().click();
   await page.waitForTimeout(300);
 
   // Refresh returns remainingCount older notes WITHOUT TRAIN_NOTE

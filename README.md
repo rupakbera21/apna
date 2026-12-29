@@ -24,15 +24,17 @@ APNA helps families living apart turn an update, an old photo or an unfinished s
 
 **3 min 29 sec** · Press play and unmute to hear Dadi, Pihu, Ma and Paati. The walkthrough includes a live Sarvam Voice Agents session with a synthetic spoken command.
 
-[Watch on Jumpshare](https://jumpshare.com/share/AaLuwwVNvcd3brmnraLB) · [Download the full-quality MP4](https://raw.githubusercontent.com/rupakbera21/apna/main/APNA-Demo.mp4)
+[Download the full-quality MP4](https://raw.githubusercontent.com/rupakbera21/apna/main/APNA-Demo.mp4)
+
+**Jump to a moment** · 0:07 Ghar · 0:23 Languages · 0:29 Recipe · 0:43 Calls · 1:07 Cowork · 1:15 Pihu · 1:40 Voice navigation · 2:10 Content Studio · 2:19 Reply · 2:53 Three homes
 
 ## Try it in one minute
 
-1. Open the [public demo](https://apna-home-radio.vercel.app/), choose **Jaipur · Sharma** and tap **Take me home**. For a guided tour, choose **60-second demo with Pihu** instead.
+1. Open the [public demo](https://apna-home-radio.vercel.app/), choose **Jaipur · Sharma**, then tap **Take me home → Explore the Sharma family**. For a guided tour, choose **60-second demo with Pihu** instead.
 2. On **Ghar**, find Dadi’s update. Tap **Listen in English** or read the message on the card. The language button at the top changes your listening preference.
-3. Scroll to **See recipe → Read line by line**. The last step says to dry the mangoes. Ask “When do the spices go in?” and choose **Take to Calls**.
+3. Tap **See recipe → Read line by line**. Use **Next** to find the instruction to dry the mangoes. Type “Dadi, when do the spices go in?” in **Your question**, then tap **Take to Calls**.
 4. Open the **call preview** for Dadi. If you’re busy, choose **Leave a note** or **Remind me later**. The preview never dials a phone number.
-5. To see the other side of the conversation, go to **Ghar → Reply → Or type**. Write a fictional note, review the recipient and send it in the demo. Open **Family → Dadi** in the same tab to see what she receives.
+5. To see the other side of the conversation, go to **Ghar → Reply → Or type**. Type a fictional note, review the recipient and choose **Send only**. From Radio, go **Back to Ghar → Family → Dadi** in the same tab to see what she receives.
 
 > **Use fictional details.** The demo simulates both sides in one tab. A refresh clears new notes, clips, reminders, memories and custom households. The browser can remember your last built-in family, profile and language preferences. **Reset this demo** takes you back to the Sharmas.
 
@@ -92,9 +94,9 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000) in a recent browser. If that port is busy, use the **Local** address printed by Next.js. Keep the terminal open while you explore.
 
-**Check your setup** by typing a reply as Rohan and switching to Dadi in the same tab. You can also browse memories, preview calls and try Pihu’s typed shortcuts without an account, database or API key.
+**Check your setup without a key** in the Sharma demo. Choose **Take me home → Explore the Sharma family**. As Rohan, tap **Reply → Or type your note**, type “Dadi, can we talk on Sunday?” and review it. Look for **For Dadi** before you tap **Send only**. Return from Radio with **Back to Ghar → Family → Dadi**. You should see Rohan’s note in her simple view. You can also browse memories, preview calls and try Pihu’s typed shortcuts without an account, database or API key.
 
-If Radio says it cannot prepare a bulletin after you send a demo note, choose **Back to Ghar** and switch profiles to read the note. Generating new bulletins and spoken audio requires the next step.
+Without a key, Radio can display **Reviewed note · Text** and **Retry radio**. Your note is already in this demo tab. Generating new bulletins and spoken audio requires the next step.
 
 ### 2. Add live narration and transcription (optional)
 
@@ -189,7 +191,7 @@ npm run build
 npm start
 ```
 
-For a mobile layout check, keep the server running. In another terminal, install `playwright-core` with `npm install --no-save --package-lock=false playwright-core`. Set `APNA_BASE_URL` to `http://127.0.0.1:3000` (adjust the port if needed) and `CHROME_PATH` to your Chrome or Chromium executable. Run `node tests/e2e/day5-3-polish.mjs`. It checks all three homes and elder views with simulated API responses. Test real audio separately.
+For a mobile layout check, keep the server running. In another terminal, install `playwright-core` with `npm install --no-save --package-lock=false playwright-core`. Use the standalone Node scripts directly. The `npm run e2e` script does not run these standalone checks. Set `APNA_BASE_URL` to `http://127.0.0.1:3000` (adjust the port if needed) and `CHROME_PATH` to your Chrome or Chromium executable. Run `node tests/e2e/day5-3-polish.mjs`. It checks all three homes and elder views with simulated API responses. Test real audio separately.
 
 See [browser tests](tests/e2e) and [engineering notes](docs/HANDOFF.md) for more coverage.
 

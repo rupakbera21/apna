@@ -6,182 +6,193 @@
   </picture>
 </p>
 
+# APNA · A little reason to call home
+
+*Ghar ki awaaz, jahaan bhi ho.*
+
+**[Try APNA in your browser](https://apna-home-radio.vercel.app/)** · No login required · [Run locally](#run-locally) · [Explore features](#explore-features)
+
+Rohan has Dadi’s handwritten mango pickle recipe, but it stops just before the spices go in. He could guess. Or he could call her.
+
+APNA helps families living apart turn an update, an old photo or an unfinished story into a reason to pick up the phone.
+
+## Watch the demo · From Dadi’s recipe to a family call
+
 <div align="center">
   <video src="https://github.com/user-attachments/assets/77e8a149-0547-4bb2-aea2-eeaec0c5c294" width="100%" controls autoplay muted loop></video>
 </div>
 
-*Ghar ki awaaz, jahaan bhi ho.*
+**3 min 29 sec** · Press play and unmute to hear Dadi, Pihu, Ma and Paati. The walkthrough includes a live Sarvam Voice Agents session with a synthetic spoken command.
 
-[Try APNA](https://apna-home-radio.vercel.app/) *(no login required)* · [Watch on Jumpshare](https://jumpshare.com/share/AaLuwwVNvcd3brmnraLB) · [Download the full-resolution MP4](https://raw.githubusercontent.com/rupakbera21/apna/main/APNA-Demo.mp4)
+[Watch on Jumpshare](https://jumpshare.com/share/AaLuwwVNvcd3brmnraLB) · [Download the full-quality MP4](https://raw.githubusercontent.com/rupakbera21/apna/main/APNA-Demo.mp4)
 
----
+## Try it in one minute
 
-## About APNA
+1. Open the [public demo](https://apna-home-radio.vercel.app/), choose **Jaipur · Sharma** and tap **Take me home**. For a guided tour, choose **60-second demo with Pihu** instead.
+2. On **Ghar**, find Dadi’s update. Tap **Listen in English** or read the message on the card. The language button at the top changes your listening preference.
+3. Scroll to **See recipe → Read line by line**. The last step says to dry the mangoes. Ask “When do the spices go in?” and choose **Take to Calls**.
+4. Open the **call preview** for Dadi. If you’re busy, choose **Leave a note** or **Remind me later**. The preview never dials a phone number.
+5. To see the other side of the conversation, go to **Ghar → Reply → Or type**. Write a fictional note, review the recipient and send it in the demo. Open **Family → Dadi** in the same tab to see what she receives.
 
-**APNA** is a private family voice companion built for **Sarvam Year-End Hackathon 2026 (Track 06: Call Family More)**.
+> **Use fictional details.** The demo simulates both sides in one tab. A refresh clears new notes, clips, reminders, memories and custom households. The browser can remember your last built-in family, profile and language preferences. **Reset this demo** takes you back to the Sharmas.
 
-When families live in different cities, small everyday updates get lost and phone calls feel harder to start. APNA helps loved ones stay close across languages — share a short voice note, hear updates in your own language as a calm family bulletin, keep the speaker's real voice playable, make listening effortless for elders, and carry one grounded question into your next real phone call.
+### Meet the three families
 
----
+Tap the family name on Ghar to switch households. Open **Family** to switch people or replay the introduction.
 
-## Start at Ghar
+| Family | Who you can play | A reason to call |
+| --- | --- | --- |
+| Sharma · Jaipur ↔ Bengaluru | Rohan, Dadi, Anjali, Papa | Ask Dadi when to add the masala. |
+| Chatterjee · Kolkata ↔ Delhi | Mili, Ma | Find a time for Thursday tea with Ma. |
+| Iyer · Chennai ↔ Hyderabad | Kavin, Paati | Rehearse the first line of a school play with Paati. |
 
-1. As Rohan, read Dadi’s request about the spices. Select **Listen in English** and press Play, or use **Call Dadi** to preview a call. The demo never dials.
-2. Tap **Reply**, type or record a note and confirm the recipient. Switch to Dadi via **Family** to see Rohan’s message. Returning to Rohan keeps Dadi’s update on his home screen.
-3. Tap the family name to try Mili and Ma’s balcony tea or Kavin and Paati’s school play. The sample photos are illustrations of fictional stories. No family messages are sent to an image generator.
+## Explore features
 
-Demo updates stay in this tab. The New marker clears when that person opens the update in Radio. Run `node tests/e2e/day4-1-ghar.mjs` against a local public build with `APNA_BASE_URL`, `PW_CORE_PATH` and `CHROME_PATH` set to check the eight profiles.
+| Where to start | What you can do |
+| --- | --- |
+| **Ghar** | See the sender’s portrait, read an incoming update, listen, reply or preview a call from the same card. |
+| **Centre microphone** | Record up to 30 seconds, type or pick a sample. Replay your clip, edit the transcript and check the recipient before sharing. |
+| **Family Radio** | Hear an AI-narrated bulletin in your preferred language. Seek, use the mini-player or switch to the original recording when available. |
+| **Yaadein** | Save a family photo, recipe, letter or voice story. Review suggested captions, extracted text or line breaks before keeping them. |
+| **Virasat** | Read a handwritten page line by line alongside the original. Check names and quantities against the source and take an unanswered question into Calls. |
+| **Calls · Adhuri baat** | Review a question grounded in a note or memory. Confirm or reschedule a reminder, export an `.ics` calendar file or mark **We spoke** and undo it. |
+| **Family · Simple View** | Try Dadi, Ma or Paati for larger controls and familiar faces. Use **A / A+** to change text size. Night mode is available under Family. |
+| **Your week at home** | Catch up on recent notes, pending replies and upcoming calls. Jump back to the item you want to follow up on. |
 
-## Try Virasat in 30 seconds
+**Listening languages** include Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, Odia and English. Some secondary screens still use English or Hindi. Continuous voice conversations support Hindi and English.
 
-1. In the Sharma demo, choose **See recipe → Read line by line**. The prepared sample has four lines. The final instruction stops at drying the mangoes. APNA leaves the missing masala step for Dadi.
-2. Go to line three, **नमक — ४ चम्मच**. Pick a listening language and press Listen. The sample uses prepared wording for this line because the original leaves spoon size open. Try line two to hear Mayura translation followed by Bulbul in another language. Bulbul reads it in an AI voice. Check quantities against the original, which remains available.
-3. Type “Dadi, which spoon did you use?” and choose **Take to Calls**. Check the source quote and **Call Dadi (preview)**. The demo never dials or sends a message.
-4. To use your own fictional example, open **Yaadein → Add a memory → Voice story**. Record a short story for Saaras transcription. **Suggest line breaks** sends the same recording to Sarvam Dictate only on request. APNA accepts spacing changes after review and keeps the original audio. If words or quantities differ, edit the text yourself.
+### Meet Pihu
 
-The public demo remembers the last built-in household and profile on this browser, alongside that profile’s language preferences. Reset this demo returns to Sharma. Custom households, notes, recordings, reminders and new memories still disappear on reload. With storage blocked, the demo starts fresh.
+- **Tap the sparrow** for a tour, help with the current update or a busy reply you can edit. Try **Ask Pihu → Who wrote to me?** followed by **Call them**. You can use typed shortcuts without a key.
+- **Speak** records one question for up to 12 seconds when Sarvam is configured. For unfamiliar phrasing, you can choose to send the question to Sarvam 105B for intent matching.
+- **Talk to Pihu → Start voice** starts a continuous session when enabled. Try “Open my memories”, “Go back” or “मेरी यादें खोलो”. Navigation can happen hands-free. Mute and Stop stay available as you browse. Sending a reply or saving a reminder still needs your confirmation.
+- **Float here** keeps Pihu inside APNA. **Pin Pihu** uses Document Picture-in-Picture where supported. **Fly on desktop** opens a separate popup on supported desktops. Keep the app open for these browser features.
 
-From Ghar, choose a sender’s call preview, or follow the recipe question into Calls. Leave a note opens an editable draft addressed to that person. Remind me later opens a time picker for confirmation. Neither path dials, sends or schedules anything on its own.
+For separate companion builds, see [Windows setup](windows-pihu/BUILD.md), [Windows live preview](windows-pihu/LIVE.md) and the [offline Android widget](android-widget/README.md).
 
-Set `APNA_DEMO_ONBOARDING_ENABLED=false` before building to hide custom demo creation. Signed-out demo access does not enable private accounts. The reader offers ten Indian listening languages plus English. Choose Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi or Odia on Ghar. The line controls, question prompt and call preview disclosure follow your display language. Changing the listening language affects narration only. Some secondary screens still use English or Hindi.
+### Two optional Sarvam workflows
 
-For offline QA run `npm test -- tests/virasat.test.ts`. With Chromium and playwright-core installed, point `APNA_BASE_URL` to the local build and run `node tests/e2e/day3-4-virasat.mjs`. The browser test uses simulated microphone input and mocked provider responses.
+**Cowork** · Open **Your week at home → Sarvam Cowork**. Review the task with names removed, copy it into [Indus Cowork](https://indus.sarvam.ai/cowork) after signing in, then use a returned reference such as `N1` to find the matching note. You choose whom to contact.
 
-For the mobile language checks, run `node tests/e2e/day3-5-languages.mjs` against the same public build. It follows the Sharma demo from Ghar through Radio and the recipe to a call preview in each Indian language. Mock WAV playback checks the browser audio path. It cannot assess pronunciation. `npm test -- tests/reader-locales.test.ts` also checks the script of each household’s sample bulletin.
+**Content Studio** · In **Yaadein → Dub a family clip**, choose a short clip and check the speaker’s permission. In manual mode, you upload the clip to [Content Studio](https://indus.sarvam.ai/creator-studio/dubbing) yourself and bring the result back for review. Use a preset voice unless the speaker has explicitly agreed to voice cloning.
 
-## Local Setup
 
-**Requirements:** Node.js 20+ (LTS) and a [Sarvam AI](https://www.sarvam.ai/) API key.
+## Run locally
 
-```bash
+### 1. Start with the free sample families
+
+Install [Git](https://git-scm.com/downloads) and [Node.js 24 LTS](https://nodejs.org/) with npm. Open Terminal or PowerShell in the folder where you want to keep APNA.
+
+```sh
 git clone https://github.com/rupakbera21/apna.git
 cd apna
-npm install
-cp .env.example .env.local
-```
-
-Add your key in `.env.local` *(never commit this file)*:
-
-```env
-SARVAM_API_KEY=your_sarvam_api_key_here
-```
-
-Start the app:
-
-```bash
+npm ci
 npm run dev
 ```
 
-Open http://localhost:3000.
+Open [localhost:3000](http://localhost:3000) in a recent browser. If that port is busy, use the **Local** address printed by Next.js. Keep the terminal open while you explore.
 
----
+**Check your setup** by typing a reply as Rohan and switching to Dadi in the same tab. You can also browse memories, preview calls and try Pihu’s typed shortcuts without an account, database or API key.
 
-## Live Features
+If Radio says it cannot prepare a bulletin after you send a demo note, choose **Back to Ghar** and switch profiles to read the note. Generating new bulletins and spoken audio requires the next step.
 
-- **Voice Recording & Transcription:** Record up to 30 seconds directly in the browser (`MediaRecorder`) with live **Saaras (`saaras:v4`)** transcription, or type/use a sample note if no mic is available.
-- **Editable Review & Recipient Selection:** Replay your original clip, edit the transcript (edits are labelled separately), preserve tentative wording, and choose the right family member before sharing.
-- **Multilingual Family Radio:** Automatically translates cross-language notes via **Mayura (`mayura:v1`)** before generating a grounded summary with **Sarvam 105B (`sarvam-105b`)** in the selected listening language. Ghar offers ten Indian languages and English.
-- **Spoken Narration & Original Voice Toggle:** Play natural **Bulbul (`bulbul:v4-flash`)** WAV audio with a seekable scrubber and persistent mini-player, or switch back to the speaker's real recorded clip anytime.
-- **Dadi Simple View (`A / A+`):** Large, high-contrast Hindi interface (`खबरें सुनें`, `जवाब भेजें`, `रोहन को फ़ोन करें`) with a persistent text-size toggle for elderly users.
-- **Safe Call Preview & Adhuri baat Assistant:** Surfaces a grounded question from the latest note or Yaadein memory (`Take to Calls`), runs **Sarvam Prism (`sarvam-prism`)** follow-up analysis on demand with approved-text disclosure, pre-fills validated IST reminder proposals (with explicit confirm, reschedule, `We spoke`, `Undo`, and privacy-safe RFC 5545 `.ics` export), and previews the phone handoff without ever dialling automatically.
-- **Three Fictional Demo Families:** Switch directly on **Ghar** (or **Family**) between **Sharma** (Jaipur ↔ Bengaluru, Hindi/English, mango pickle jar), **Chatterjee** (Kolkata ↔ Delhi, Bengali/English, balcony evening tea), and **Iyer** (Chennai ↔ Hyderabad, Tamil/English, school play programme). Each household keeps isolated members, story objects, opening bulletins, notes, audio, and call starters in this browser tab.
+### 2. Add live narration and transcription (optional)
 
-*Demo scope: Notes and recordings live in the current browser tab only (cleared on reload) and reset cleanly per household.*
+Stop the server with **Ctrl+C**. If you don’t already have `.env.local`, copy [the example file](.env.example) once in the project root.
 
----
+| Terminal | Command |
+| --- | --- |
+| Windows PowerShell | `Copy-Item .env.example .env.local` |
+| macOS or Linux | `cp .env.example .env.local` |
 
-## How to Use
+1. Create a key in the [Sarvam dashboard](https://dashboard.sarvam.ai/). Replace the placeholder after `SARVAM_API_KEY=` in `.env.local`. Leave the other settings unchanged for now.
+2. Restart with `npm run dev`. Visit `/api/health` on your local server. `"sarvamConfigured": true` means the server found a key. It does not verify access or credit balance.
+3. On Ghar, choose **Listen in English → Play**. To test transcription, allow microphone access and record a short fictional update. Review the words before sharing.
 
-1. Open **Ghar** and tap the center **red mic button**.
-2. Record a short voice note (or type/pick a sample).
-3. Review the transcript, pick the recipient (e.g. **Dadi**), and tap **Share & open radio**.
-4. Choose a listening language, tap **Play** for spoken narration, or tap **Listen to original voice**.
-5. Open **Yaadein → Dadi’s mango pickle → Take to Calls** to carry the grounded question into **Adhuri baat**, run **Find a follow-up (Sarvam Prism)**, and confirm a reminder with optional `.ics` export.
-6. Open **Family → Dadi** to try the simplified Hindi view (`A / A+`).
+> **Privacy and cost** · Live requests can consume credits. Sarvam may process and retain submitted audio, images or text. Use fictional material for testing. Never commit `.env.local` or put a secret in a `NEXT_PUBLIC_` variable.
 
----
+### 3. Enable only the extras you need
 
-## Environment Variables
+<details>
+<summary><strong>Continuous conversations with Pihu in Hindi or English</strong></summary>
 
-| Variable | Required | Notes |
-| --- | :---: | --- |
-| `SARVAM_API_KEY` | Yes | Server-only key for Sarvam AI (`https://api.sarvam.ai`) |
-| `APNA_DEMO_FAMILIES_ENABLED` | Optional | Defaults to `true`. Set `false` to hide the three fictional demo households |
-| `APNA_VOICE_AGENT_ENABLED` | Optional | Set `true` only when configuring Voice Agents |
-| `SARVAM_VOICE_AGENT_API_KEY` | Optional | Server-only key for optional Voice Agents proxy |
-| `SARVAM_VOICE_ORG_ID` | Optional | Server-only org ID for optional Voice Agents |
-| `SARVAM_VOICE_WORKSPACE_ID` | Optional | Server-only workspace ID for optional Voice Agents |
-| `SARVAM_VOICE_APP_ID` | Optional | Server-only app ID for optional Voice Agents |
-| `SARVAM_VOICE_AGENT_VERSION` | Required for hosted voice | Positive integer identifying a committed agent version |
-| `APNA_VOICE_HOST` | Required for hosted voice | Exact HTTPS hostname for this deployment, without scheme, port or path |
-| `NEXT_PUBLIC_SUPABASE_URL` | Optional | Reserved for persistent family storage |
-| `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` | Optional | Reserved for persistent family storage |
-| `SUPABASE_SECRET_KEY` | Optional | Server-only; never prefix with `NEXT_PUBLIC_` |
+Create a Voice Agent in Sarvam, configure its voice and greeting, and commit a version. Fill in these server-side values in `.env.local` using your own agent’s settings.
 
----
-
-### Meet Pihu on Ghar
-
-Tap the sparrow beside the incoming update. Open the sender’s Radio message, preview a call or choose **Busy? Draft a reply**. Edit the suggested text and check the person before you send. In the demo, only the current tab changes. Drag Pihu for a playful invitation to call.
-
-- Pihu wears a different accessory in each of the three demo homes. Language changes keep the outfit. The guide has 10 Indian languages plus English. The speaker button can send fixed interface phrases to Bulbul. A matching local device voice is a fallback. No microphone is needed for this.
-- **Float here** adds a draggable sparrow within APNA. At rest only Pihu is visible. A knock stays folded until you tap. Tap to expand, drag to play catch or select the speech bubble to open the guide. The desktop perch changes sides when idle. Reduced-motion settings disable autonomous flight.
-- **Pin Pihu** uses Document Picture-in-Picture where supported. **Fly on desktop** opens a separate popup on wide screens with a fine pointer. Keep APNA open. Allow popups to try the travelling window. Browsers and window managers may restrict movement and stacking. Only the pinned option requests an always-on-top window. Both start small. Browsers control the minimum window size and can retain a solid background and window frame.
-- **Quiet for today** pauses proactive prompts through the current IST day. The companion limits timed knocks to two per profile per day, at least an hour apart, using device storage when available. It pauses for APNA edits and dialogs. It never observes other apps. A visible radio or phone opens the update or a call preview. Busy replies always open for review.
-- Catch speech is optional and uses an installed local voice for the selected language. Optional favourites remember three weighted action counts locally per household and profile, overall and across four six-hour periods in device time. A repeated busy preference delays casual prompts. With learning enabled, an unanswered knock gives four hours of quiet. Confirmed due reminders take priority when you open the bubble. Turn the setting off to clear the counts. The companion does not store message bodies or audio.
-- [Android launcher widget](android-widget/README.md) is a separate offline demo. For browser checks run `node tests/e2e/day4-3-pihu.mjs` with APNA_BASE_URL set to your local server.
-- Run `node tests/e2e/day4-2-pihu.mjs` against a local demo build for the mocked walkthrough. The guide never activates a live voice session automatically.
-
-### Ask Pihu in the family demo
-
-On Ghar tap the sparrow, then **Ask Pihu** in your display language. Hindi, Bengali, Tamil, Telugu, Kannada, Malayalam, Marathi, Gujarati, Punjabi, Odia and English have local prompts, examples and short question matching. The outfit belongs to the household. Simple View uses larger type and a respectful greeting.
-
-Try **Who wrote to me?** followed by **Call them** or **I'm busy**. The previous suggestion only lasts inside the sheet. Changing the viewer, home, language or incoming note resets it. A suggestion needs a tap. Calls show a preview and the busy message opens an editable draft. A recognized name points to the family list instead of silently substituting the latest sender.
-
-- Typing and the example buttons work without a key. For unrecognized wording the optional **Sarvam 105B** button sends the current question, locale and previous action label. The server only accepts a high-confidence action label. The model cannot send messages or pick a contact.
-- With a configured general Sarvam key, **Speak** records one short question. Done or 12 seconds ends capture and sends the clip to Saaras. Cancel or close before finishing to discard. The speaker reads prepared guidance using Bulbul when available. Use fictional details. Submitted audio or questions may be retained by the provider.
-- The separate **Hindi / English** live session below uses the committed V5 agent. Short recorded questions do not require a Voice Agents session.
-- For offline QA run `node tests/e2e/day4-2b-turns.mjs` against a local public build with `APNA_BASE_URL`, `PW_CORE_PATH` and `CHROME_PATH` set as below. It uses fake microphone input and intercepts API traffic. Test real audio and pronunciation separately.
-
-### Talk to Pihu
-
-Open **Ghar → Talk to Pihu**, **Calls → Voice guide**, or Dadi’s **पीहू से बोलें**. The sheet offers tap shortcuts even without a voice key. Opening it checks configuration without starting the mic or requesting a signed session.
-
-1. In your local `.env.local`, set the four server-only Voice Agents credentials above, `SARVAM_VOICE_AGENT_VERSION=5` for the committed APNA V5 agent and `APNA_VOICE_AGENT_ENABLED=true`. Keep both private flags off. The general Sarvam key supports intent classification and does not sign voice sessions.
-2. Run `npm run dev` on localhost, choose Hindi or English, tap **Start voice**, then grant microphone access. Use fictional details only. Sarvam may retain voice and transcripts.
-3. Try “मेरी यादें खोलो”, “वापस चलो” and “Open family radio”. Speech and Radio languages are separate. Check Mute and Stop. A call opens a preview and a reminder needs confirmation.
-4. Test on a protected Vercel Preview first. Set the same server-only values, plus `APNA_VOICE_HOST` matching that preview's stable branch domain. Redeploy and visit that exact HTTPS origin. Keep private mode disabled. The host check and in-process throttles are not authentication or a spending limit. Set provider limits and Vercel rate limits before any public activation.
-5. For offline tests use `npm test` and run `tests/e2e/day2-4b-voice-agents.mjs` with Node against a local flag-off production build. Set `APNA_BASE_URL`, `PW_CORE_PATH` (Playwright Core) and `CHROME_PATH` as needed. The test simulates the WebSocket and microphone with the real SDK.
-
-
-## Sarvam AI Models Used
-
-| Product | Model | Purpose |
-| --- | --- | --- |
-| **Saaras** | `saaras:v4` | Speech-to-text (`/api/notes/transcribe`) |
-| **Mayura** | `mayura:v1` | EN ↔ HI translation (`/api/edition`) |
-| **Sarvam 105B** | `sarvam-105b` | Grounded radio summary (`/api/edition`) |
-| **Bulbul** | `bulbul:v4-flash` | Spoken WAV narration (`/api/narrate`) |
-| **Prism** | `sarvam-prism` | Follow-up intent & sensitivity decision (`/api/assistant/follow-up`) |
-| **Voice Agents** | `@sarvam/voice-agents-sdk@0.0.42` | Pihu in Hindi or English, with tap shortcuts when voice is off |
-
----
-
-## Scripts
-
-```bash
-npm run dev         # Start local dev server
-npm run typecheck   # TypeScript strict check
-npm run lint        # ESLint
-npm run test        # Unit tests (Vitest)
-npm run build       # Production build
-npm run start       # Run production build locally
+```dotenv
+APNA_VOICE_AGENT_ENABLED=true
+SARVAM_VOICE_AGENT_API_KEY=
+SARVAM_VOICE_ORG_ID=
+SARVAM_VOICE_WORKSPACE_ID=
+SARVAM_VOICE_APP_ID=
+SARVAM_VOICE_AGENT_VERSION=
 ```
 
+Use the agent’s app ID and the integer version you committed. The Voice Agents key signs sessions. Keep the general Sarvam key for intent matching and Radio. Leave both private flags off.
+
+Restart, open APNA on localhost and choose **Talk to Pihu → Start voice**. Allow microphone access, say “Open my memories”, then try **Mute** and **Stop**. Pihu’s conversation language is separate from Radio’s listening language.
+
+For Vercel, start with a protected preview. Add the values above and set `APNA_VOICE_HOST` to its exact HTTPS hostname without scheme, port or path. Redeploy and use that domain. Configure authentication, rate limits and provider spending limits before granting wider access. The hostname check alone cannot control spending.
+
+</details>
+
+<details>
+<summary><strong>Private family testing with Supabase</strong></summary>
+
+Use a separate test project. Keep private features off in the public demo.
+
+1. Apply all five [SQL migrations](supabase/migrations) in filename order using the Supabase SQL editor. Keep row-level security enabled.
+2. Enable email authentication and configure the email template to send the sign-in code with `{{ .Token }}`.
+3. Set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` and the server-only `SUPABASE_SECRET_KEY` in `.env.local`. Remove the leading `#` on the secret key line.
+4. Set `NEXT_PUBLIC_APNA_PRIVATE_FAMILY_ENABLED=true` and `APNA_VOICE_AGENT_ENABLED=false`. Enable `APNA_PRIVATE_YAADEIN_ENABLED=true` only if you also want private memories.
+5. Restart or rebuild. Test with two separate browser profiles and fictional notes. Verify the intended recipient can open a private reply and an unrelated account cannot.
+
+</details>
+
+<details>
+<summary><strong>Demo settings and Content Studio</strong></summary>
+
+- `APNA_DEMO_FAMILIES_ENABLED` and `APNA_DEMO_ONBOARDING_ENABLED` default to `true`. Set either to `false` before building to hide the family picker or custom demo creation respectively.
+- Leave `APNA_STUDIO_ENABLED=false` for the manual Content Studio workflow. The paid API path is restricted to trusted local testing with a Sarvam key. Only enable it with permission to process the clip.
+
+</details>
+
+## How APNA uses Sarvam
+
+| Task | Service |
+| --- | --- |
+| Transcribe spoken notes and dictation | Saaras (`saaras:v4`) and Dictate (`dictate-v1`) |
+| Translate updates and prepare a bulletin from the source notes | Mayura (`mayura:v1`) and Sarvam 105B (`sarvam-105b`) |
+| Narrate updates aloud | Bulbul (`bulbul:v4-flash`) |
+| Find a follow-up question or flag sensitive topics to skip | Prism (`sarvam-prism`) |
+| Read documents and suggest a story for a photo | Document AI and Gemma 4 vision through Token Factory |
+| Guide hands-free navigation | Sarvam Voice Agents |
+| Prepare a weekly briefing or dub a clip | Cowork and Content Studio through the review steps above |
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| Microphone unavailable | Open localhost or HTTPS, allow microphone access in the browser and check the OS permission. Use **Or type** meanwhile. |
+| Radio won’t play | Check the general key, account credits and model access. Restart after editing `.env.local`. |
+| Typed Pihu works but continuous voice is unavailable | Check the separate Voice Agents credentials, version, feature flag and hostname. Use Hindi or English. |
+| Changes don’t appear after deployment | Set variables in the correct deployment environment and rebuild. Public flags are included at build time. |
+
+## Developer checks
+
+Stop the development server before building. From the project root, run these commands in order.
+
+```sh
+npm run typecheck
+npm run lint
+npm test -- --no-file-parallelism
+npm run build
+npm start
+```
+
+For a mobile layout check, keep the server running. In another terminal, install `playwright-core` with `npm install --no-save --package-lock=false playwright-core`. Set `APNA_BASE_URL` to `http://127.0.0.1:3000` (adjust the port if needed) and `CHROME_PATH` to your Chrome or Chromium executable. Run `node tests/e2e/day5-3-polish.mjs`. It checks all three homes and elder views with simulated API responses. Test real audio separately.
+
+See [browser tests](tests/e2e) and [engineering notes](docs/HANDOFF.md) for more coverage.
+
 ---
 
-## Privacy
-
-- All API keys stay server-side (`.env.local` is gitignored).
-- Audio clips in demo mode stay in the browser tab until sent to Sarvam for transcription.
-- APNA never records phone calls or dials real numbers automatically.
+Built for **Sarvam Year-End Hackathon 2026 · Track 06 — Call Family More**.
